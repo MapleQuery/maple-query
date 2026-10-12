@@ -1,6 +1,7 @@
 import { sourceCitation } from "@/lib/turn-to-block";
 import {
   chartData,
+  chartRenderOptions,
   renderChartSvg,
   resolveChartSpec,
   svgToDataUri,
@@ -120,11 +121,12 @@ function chartMarkdown(
   const spec = resolveChartSpec(rows, overrides);
   if (!spec) return "";
   const data = chartData(rows, spec);
-  const svg = renderChartSvg(data, spec, { valueLabel: spec.valueColumn });
+  const options = chartRenderOptions(data, spec);
+  const svg = renderChartSvg(data, spec, options);
   if (!svg) return "";
   const form = spec.type === "line" ? "Line chart" : "Bar chart";
   // Brackets and parens would terminate the image syntax early.
-  const alt = `${form} of ${spec.valueColumn} by ${spec.categoryColumn}`.replace(
+  const alt = `${form}: ${options.valueLabel ?? ""}`.replace(
     /[[\]()]/g,
     "",
   );

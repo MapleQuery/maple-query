@@ -19,6 +19,7 @@
 import { sourceCitation } from "./turn-to-block";
 import {
   chartData,
+  chartRenderOptions,
   renderChartSvg,
   resolveChartSpec,
 } from "./chart";
@@ -175,9 +176,8 @@ export function buildReport(
       const rows = source?.result?.rows ?? [];
       const spec = resolveChartSpec(rows, b.overrides);
       if (!spec) continue;
-      const svg = renderChartSvg(chartData(rows, spec), spec, {
-        valueLabel: spec.valueColumn,
-      });
+      const data = chartData(rows, spec);
+      const svg = renderChartSvg(data, spec, chartRenderOptions(data, spec));
       const size = svg ? SVG_SIZE_RE.exec(svg) : null;
       if (svg && size) {
         push({

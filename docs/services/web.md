@@ -37,7 +37,8 @@ web/
 │   ├── sse.ts           # POST-capable SSE via @microsoft/fetch-event-source,
 │   │                    # dispatches typed AgentEvent unions after zod-validating
 │   ├── types.ts         # zod schemas mirroring the agent event dataclasses
-│   ├── chart.ts         # rows → SVG string (inference + render), no deps
+│   ├── chart.ts         # rows → SVG string (grouping, inference, render), no deps
+│   ├── fields.ts        # column kinds, plain labels, amendment dedupe, money format
 │   ├── columns.ts       # recognises loader-generated `__col_N` names
 │   ├── notebook.ts      # block-shape helpers: export filter, chart source,
 │   │                    # quick-scope candidates, inline-chart migration
@@ -270,13 +271,36 @@ rasterise it (see "Exported documents"). A chart built as a mounted React
 component would exist on screen and nowhere else, so the report could not
 help but disagree with the app.
 
-Which columns to plot is inferred (`inferChartSpec`): the first column
-that is not mostly numeric is the category, the first numeric one after
-it is the value, and a category that parses as years or fiscal years
-makes it a line instead of bars. A block stores *overrides* only
-(`ChartOverrides`), never a resolved spec, so an untouched block gets the
+What to plot is inferred (`inferChartSpec`) from column *kinds*, which
+`lib/fields.ts` decides once for the chart and the table alike: `id`
+(reference numbers, amendment counters, codes), `time`, `measure`,
+`category` and `text`, from each column's name and values, plus a plain
+label ("Agreement value", "Department", "Fiscal year (start date)").
+A chart **groups and combines**: by default the total of the best money
+measure, by the best-filled date bucketed into fiscal years (or else a
+department, recipient or other short category). Rows the agent already
+summarised have one row per group, so the total is the value as given
+and the caption says "Value", not "Total". Raw grant and contract
+records are collapsed to the latest amendment per `ref_number` first
+(`latestAmendments`): every amendment repeats the agreement's value,
+sometimes as a negative adjustment, and summing them all charted a
+fiscal year at -$7.1M. Identifiers are never picked. A series (one row
+per period) draws as a line; records added up by year draw as bars,
+since their years have gaps. The picker reads "Show [Total agreement
+value] by [Fiscal year (start date)]", with sum, average and count.
+
+A block stores *overrides* only (`ChartOverrides`, now with
+`aggregate`), never a resolved spec, so an untouched block gets the
 inference and a re-run against different columns re-infers rather than
 pointing at a column that no longer exists.
+
+`RowsTable` uses the same profiles: plain-word headers (the raw name on
+hover), dollars formatted, numbers right-aligned, click-to-sort, long
+text clipped with the full cell on hover, bilingual names shown in
+English, and noise columns (row ids, amendment counters, French twins,
+a department code beside its name, empty columns) behind a "Show N more
+columns" toggle. In the notebook it adds a totals row under money
+columns, counting each agreement once.
 
 **A chart is a block, and it holds a reference.** `sourceBlockId` names
 the query block it draws, and the rows are read live on every render. A
@@ -295,8 +319,9 @@ A chart of a *hidden* query still exports. Hiding the working-out is the
 whole point — the chart is the finding, the query behind it is the
 method.
 
-Rows the parse drops and categories past the 12-bar cap are reported in
-the chart's own caption rather than silently omitted.
+Rows the parse drops, groups past the cap (12 bars of names, 24 of
+years), and how many rows were combined into how many groups are all
+reported in the chart's own caption rather than silently omitted.
 
 Single series, so no legend — one validated hue (`#005B9F`, which clears
 the lightness band, chroma floor and 3:1 contrast on both the white card

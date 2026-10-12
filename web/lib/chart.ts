@@ -23,12 +23,35 @@
  * already say what is drawn.
  */
 
+import {
+  cellText,
+  cellValue,
+  derivedKey,
+  englishPart,
+  isNoiseField,
+  latestAmendments,
+  fieldLabel,
+  parseDerived,
+  profileFields,
+  temporalKey,
+  toNumber,
+  type FieldProfile,
+} from "./fields";
+
 export type ChartType = "bar" | "line";
+/** How rows that share a category combine into one bar or point. */
+export type Aggregate = "sum" | "avg" | "count";
+
+/** The value "column" of a count: the number of rows in each group. */
+export const COUNT_COLUMN = "__count";
 
 export interface ChartSpec {
   type: ChartType;
+  /** A column, or a derived time bucket ("fiscal_year:agreement_start_date"). */
   categoryColumn: string;
+  /** A numeric column, or COUNT_COLUMN. */
   valueColumn: string;
+  aggregate: Aggregate;
 }
 
 export interface ChartPoint {
@@ -38,18 +61,24 @@ export interface ChartPoint {
 
 export interface ChartData {
   points: ChartPoint[];
-  /** Rows dropped by the cap below. Rendered, never swallowed. */
+  /** Groups dropped by the cap below. Rendered, never swallowed. */
   omitted: number;
   /** Rows whose value or label would not parse. Also rendered. */
   unusable: number;
+  /** Rows that went into the chart. */
+  rows: number;
+  /** Earlier amendments of the same agreement, left out of the sums. */
+  amendmentsCollapsed?: number;
 }
 
 /** Bars past this stop being a comparison and start being a table. */
 const MAX_BARS = 12;
+/** Years as bars: short labels, so more fit. */
+const MAX_TIME_BARS = 24;
 /** A line can carry more, but not an unbounded number. */
 const MAX_LINE_POINTS = 60;
-/** Share of a column's values that must parse as numbers to plot it. */
-const NUMERIC_SHARE = 0.8;
+/** More categories than this is a list, not something to chart. */
+const MAX_CATEGORY_DISTINCT = 40;
 
 const SERIES = "#005B9F";
 const HAIRLINE = "#D3DADD";
@@ -59,118 +88,158 @@ const SURFACE = "#FFFFFF";
 const FONT =
   "ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
 
+export { toNumber };
+
 // ---------------------------------------------------------------------------
-// Parsing
+// Choosing what to plot
 // ---------------------------------------------------------------------------
 
+/** A category the chart can group by, with what to call it. */
+export interface ChartOption {
+  key: string;
+  label: string;
+  /** Shown first in the picker; the rest sit under "Other columns". */
+  suggested: boolean;
+}
+
+/** Names a reader groups grants, contracts and spending by. */
+const PREFERRED_CATEGORIES =
+  /^(owner_org_title|department|recipient_legal_name|vendor_name|prog_name_en|recipient_province|province|geo|match_basis|recipient_country)$/i;
+
+function timeBucket(f: FieldProfile): string {
+  // Federal money is reported by fiscal year (April to March).
+  const fiscal = /agreement|contract|award|fiscal|start|expend|payment/i.test(f.name);
+  return derivedKey(fiscal ? "fiscal_year" : "year", f.name);
+}
+
+function groupCount(rows: Record<string, unknown>[], key: string): number {
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const v = cellText(cellValue(r, key));
+    if (v) seen.add(v);
+  }
+  return seen.size;
+}
+
+function isTemporalKey(rows: Record<string, unknown>[], key: string): boolean {
+  if (parseDerived(key)) return true;
+  const values = rows.map((r) => cellText(r[key])).filter(Boolean);
+  return values.length > 0 && values.filter((v) => temporalKey(v) !== null).length / values.length >= 0.8;
+}
+
 /**
- * Tolerant numeric read. Values reach the client both as real numbers
- * (`SAFE_CAST(... AS FLOAT64)`) and as strings straight out of
- * `JSON_VALUE`, and the corpus writes them with thousands separators,
- * currency marks, trailing percents and accounting parens for negatives.
+ * A line for a series (one row per period: a StatCan table, a summary
+ * the agent already grouped). Records added up by year are bars: their
+ * years have gaps, and a line through them draws a trend that is not
+ * there.
  */
-export function toNumber(value: unknown): number | null {
-  if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
-  }
-  if (typeof value !== "string") return null;
-  const raw = value.trim();
-  if (!raw) return null;
-  const negated = /^\(.*\)$/.test(raw);
-  // `\s` already covers the two no-break spaces, but this corpus writes
-  // thousands with them often enough to be worth naming.
-  const cleaned = raw.replace(/[()$,\s\u00a0\u202f]/g, "").replace(/%$/, "");
-  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(cleaned)) return null;
-  const n = Number(cleaned);
-  if (!Number.isFinite(n)) return null;
-  return negated ? -Math.abs(n) : n;
+function lineFits(rows: Record<string, unknown>[], key: string): boolean {
+  if (!isTemporalKey(rows, key)) return false;
+  const groups = groupCount(rows, key);
+  return groups >= 3 && groups === latestAmendments(rows).rows.length;
 }
 
-const YEAR_RE = /^(1[89]\d{2}|2[01]\d{2})$/;
-/** `2023-24`, `2023-2024`, `2023/24` — how this corpus writes a fiscal year. */
-const FISCAL_RE = /^(1[89]\d{2}|2[01]\d{2})\s*[-/]\s*(\d{2}|\d{4})$/;
-const ISO_DATE_RE = /^\d{4}-\d{2}(-\d{2})?/;
-
-/** A sortable key for a temporal label, or null if it is not temporal. */
-function temporalKey(label: string): number | null {
-  const s = label.trim();
-  const year = YEAR_RE.exec(s);
-  if (year) return Number(year[1]);
-  const fiscal = FISCAL_RE.exec(s);
-  if (fiscal) return Number(fiscal[1]);
-  if (ISO_DATE_RE.test(s)) {
-    const t = Date.parse(s);
-    if (Number.isFinite(t)) return t;
-  }
-  return null;
-}
-
-function cellToLabel(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value).trim();
-}
-
-// ---------------------------------------------------------------------------
-// Spec inference
-// ---------------------------------------------------------------------------
-
-function numericShare(
+/** Every way the rows could be grouped, best first. */
+export function categoryOptions(
   rows: Record<string, unknown>[],
-  column: string,
-): number {
-  if (rows.length === 0) return 0;
-  let n = 0;
-  for (const row of rows) {
-    if (toNumber(row[column]) !== null) n += 1;
+  fields: FieldProfile[] = profileFields(rows),
+): ChartOption[] {
+  const out: ChartOption[] = [];
+  const add = (key: string, suggested: boolean) => {
+    if (!out.some((o) => o.key === key)) {
+      out.push({ key, label: fieldLabel(key), suggested });
+    }
+  };
+  const usable = fields.filter((f) => !isNoiseField(f, fields));
+  // The best-filled date first: an amendment date exists only on the
+  // rows that were amended, a start date on every agreement.
+  const times = usable
+    .filter((f) => f.kind === "time")
+    .sort(
+      (a, b) =>
+        b.filled - a.filled ||
+        Number(/start|period/i.test(b.name)) - Number(/start|period/i.test(a.name)),
+    );
+  for (const f of times) {
+    if (f.fullDates) {
+      // One bar per agreement date is noise; a year is a comparison.
+      const bucket = timeBucket(f);
+      add(bucket, true);
+      add(derivedKey(bucket.startsWith("fiscal") ? "year" : "fiscal_year", f.name), false);
+    } else {
+      add(f.name, true);
+    }
   }
-  return n / rows.length;
+  const categories = usable
+    .filter((f) => f.kind === "category" && f.distinct > 1)
+    .sort(
+      (a, b) =>
+        Number(PREFERRED_CATEGORIES.test(b.name)) - Number(PREFERRED_CATEGORIES.test(a.name)) ||
+        a.distinct - b.distinct,
+    );
+  for (const f of categories) add(f.name, f.distinct <= MAX_CATEGORY_DISTINCT);
+  for (const f of fields) if (!f.empty) add(f.name, false);
+  return out;
 }
 
-function temporalShare(
-  rows: Record<string, unknown>[],
-  column: string,
-): number {
-  if (rows.length === 0) return 0;
-  let n = 0;
-  for (const row of rows) {
-    if (temporalKey(cellToLabel(row[column])) !== null) n += 1;
+/** Every number the rows could show, best first. */
+export function valueOptions(
+  fields: FieldProfile[],
+): { column: string; label: string; money: boolean }[] {
+  const measures = fields
+    .filter((f) => f.kind === "measure")
+    .sort((a, b) => Number(b.money) - Number(a.money));
+  return [
+    ...measures.map((f) => ({ column: f.name, label: f.label, money: f.money })),
+    { column: COUNT_COLUMN, label: "Number of records", money: false },
+  ];
+}
+
+/** "Total agreement value", "Average salary", "Number of records". */
+export function valueLabel(spec: ChartSpec, combined = true): string {
+  if (spec.valueColumn === COUNT_COLUMN || spec.aggregate === "count") {
+    return "Number of records";
   }
-  return n / rows.length;
+  const label = fieldLabel(spec.valueColumn);
+  // One row per group: nothing was added up, so the value is as given.
+  if (!combined) return label;
+  // Already-summed columns ("Total agreement value") read as they are.
+  if (/^(total|sum|average|number)\b/i.test(label)) return label;
+  return `${spec.aggregate === "avg" ? "Average" : "Total"} ${label.toLowerCase()}`;
+}
+
+/** The caption under a chart: what it shows, grouped by what. */
+export function chartTitle(spec: ChartSpec, combined = true): string {
+  return `${valueLabel(spec, combined)} by ${fieldLabel(spec.categoryColumn).toLowerCase()}`;
 }
 
 /**
- * Choose a category column, a value column and a form, or return null
- * when the rows are not chartable (a single column, no numeric column,
- * nothing but one row).
+ * Choose a grouping, a number and a form, or return null when the rows
+ * have nothing worth plotting.
  *
- * The category is the first column that is *not* mostly numeric — the
- * shape `GROUP BY dimension` produces. When every column is numeric,
- * which is what a `GROUP BY year` looks like, the first column is taken
- * as the category and the next numeric one as the value.
+ * Rows the agent already summarised (one per fiscal year) and raw
+ * records (one per agreement) go through the same rule: group by the
+ * best category, add up the best measure. For a summary each group
+ * holds one row, so the sum is the value as given; for records it is
+ * the comparison the reader wanted. Identifiers and amendment counters
+ * are never chosen.
  */
 export function inferChartSpec(
   rows: Record<string, unknown>[],
 ): ChartSpec | null {
   if (rows.length < 2) return null;
-  const columns = Object.keys(rows[0] ?? {});
-  if (columns.length < 2) return null;
-
-  const numeric = columns.filter(
-    (c) => numericShare(rows, c) >= NUMERIC_SHARE,
+  const fields = profileFields(rows);
+  const category = categoryOptions(rows, fields).find(
+    (o) => o.suggested && groupCount(rows, o.key) >= 2,
   );
-  const nonNumeric = columns.filter((c) => !numeric.includes(c));
-
-  const categoryColumn = nonNumeric[0] ?? columns[0];
-  const valueColumn = numeric.find((c) => c !== categoryColumn);
-  if (!valueColumn) return null;
-
-  // A time axis is a line; anything else is a magnitude comparison, and
-  // horizontal bars are what survive this corpus's category names
-  // ("Department of Crown-Indigenous Relations and Northern Affairs").
-  const type: ChartType =
-    temporalShare(rows, categoryColumn) >= NUMERIC_SHARE ? "line" : "bar";
-  return { type, categoryColumn, valueColumn };
+  if (!category) return null;
+  const value = valueOptions(fields)[0];
+  return {
+    type: lineFits(rows, category.key) ? "line" : "bar",
+    categoryColumn: category.key,
+    valueColumn: value.column,
+    aggregate: value.column === COUNT_COLUMN ? "count" : "sum",
+  };
 }
 
 /**
@@ -182,6 +251,7 @@ export interface ChartOverrides {
   type?: ChartType;
   categoryColumn?: string;
   valueColumn?: string;
+  aggregate?: Aggregate;
 }
 
 /**
@@ -198,10 +268,16 @@ export function resolveChartSpec(
   // preference naming a column that is no longer there has to yield to
   // the fresh inference rather than draw an empty chart.
   const columns = new Set(Object.keys(rows[0] ?? {}));
-  const held = (name: string | undefined): string | undefined =>
-    name && columns.has(name) ? name : undefined;
+  const held = (name: string | undefined): string | undefined => {
+    if (!name) return undefined;
+    if (name === COUNT_COLUMN || columns.has(name)) return name;
+    const d = parseDerived(name);
+    return d && columns.has(d.column) ? name : undefined;
+  };
   const category = held(overrides?.categoryColumn);
   const value = held(overrides?.valueColumn);
+  const aggregate = (v: string, fallback: Aggregate): Aggregate =>
+    v === COUNT_COLUMN ? "count" : (overrides?.aggregate ?? fallback);
 
   const inferred = inferChartSpec(rows);
   if (!inferred) {
@@ -212,59 +288,83 @@ export function resolveChartSpec(
         type: overrides?.type ?? "bar",
         categoryColumn: category,
         valueColumn: value,
+        aggregate: aggregate(value, "sum"),
       };
     }
     return null;
   }
+  const valueColumn = value ?? inferred.valueColumn;
+  const categoryColumn = category ?? inferred.categoryColumn;
+  // A new grouping brings its own form (years draw as a line,
+  // departments as bars) unless the user picked one.
+  const type =
+    overrides?.type ??
+    (categoryColumn === inferred.categoryColumn
+      ? inferred.type
+      : lineFits(rows, categoryColumn)
+        ? "line"
+        : "bar");
   return {
-    type: overrides?.type ?? inferred.type,
-    categoryColumn: category ?? inferred.categoryColumn,
-    valueColumn: value ?? inferred.valueColumn,
+    type,
+    categoryColumn,
+    valueColumn,
+    aggregate: aggregate(
+      valueColumn,
+      valueColumn === COUNT_COLUMN ? "count" : inferred.aggregate === "count" ? "sum" : inferred.aggregate,
+    ),
   };
 }
 
 /**
- * Project rows onto the spec: parse, drop what will not parse, order for
- * the form, and cap. Both the cap and the drops come back as counts so
- * the caller can say what is missing rather than quietly showing less.
+ * Group rows by the spec's category and combine each group's values,
+ * then order for the form and cap. The cap and the drops come back as
+ * counts so the caller can say what is missing rather than quietly
+ * showing less.
  */
 export function chartData(
   rows: Record<string, unknown>[],
   spec: ChartSpec,
 ): ChartData {
-  const parsed: { label: string; value: number; key: number | null }[] = [];
+  const counting = spec.aggregate === "count" || spec.valueColumn === COUNT_COLUMN;
+  const deduped = latestAmendments(rows);
+  const groups = new Map<string, { sum: number; n: number }>();
   let unusable = 0;
-  for (const row of rows) {
-    const value = toNumber(row[spec.valueColumn]);
-    const label = cellToLabel(row[spec.categoryColumn]);
+  for (const row of deduped.rows) {
+    const label = englishPart(cellText(cellValue(row, spec.categoryColumn)));
+    const value = counting ? 1 : toNumber(row[spec.valueColumn]);
     if (value === null || !label) {
       unusable += 1;
       continue;
     }
-    parsed.push({ label, value, key: temporalKey(label) });
+    const g = groups.get(label) ?? { sum: 0, n: 0 };
+    g.sum += value;
+    g.n += 1;
+    groups.set(label, g);
   }
+  const parsed = Array.from(groups, ([label, g]) => ({
+    label,
+    value: spec.aggregate === "avg" && !counting ? g.sum / g.n : g.sum,
+    key: temporalKey(label),
+  }));
 
-  if (spec.type === "line") {
-    // An unordered time axis draws a line that is simply false, so sort
-    // by the parsed key where every point has one; otherwise trust the
-    // order the query returned.
-    if (parsed.length > 0 && parsed.every((p) => p.key !== null)) {
-      parsed.sort((a, b) => (a.key as number) - (b.key as number));
-    }
-    const points = parsed.slice(0, MAX_LINE_POINTS);
-    return {
-      points: points.map(({ label, value }) => ({ label, value })),
-      omitted: parsed.length - points.length,
-      unusable,
-    };
+  const temporal = parsed.length > 0 && parsed.every((p) => p.key !== null);
+  if (temporal) {
+    // A time axis reads left to right (or top to bottom) in time order,
+    // whichever form draws it.
+    parsed.sort((a, b) => (a.key as number) - (b.key as number));
+  } else if (spec.type === "bar") {
+    parsed.sort((a, b) => b.value - a.value);
   }
-
-  parsed.sort((a, b) => b.value - a.value);
-  const points = parsed.slice(0, MAX_BARS);
+  // Bars of years stay readable for longer than bars of names.
+  const cap = spec.type === "line" ? MAX_LINE_POINTS : temporal ? MAX_TIME_BARS : MAX_BARS;
+  // A capped time axis keeps the most recent periods.
+  const points = temporal ? parsed.slice(-cap) : parsed.slice(0, cap);
   return {
     points: points.map(({ label, value }) => ({ label, value })),
     omitted: parsed.length - points.length,
     unusable,
+    rows: deduped.rows.length - unusable,
+    amendmentsCollapsed: deduped.collapsed,
   };
 }
 
@@ -324,10 +424,27 @@ export interface RenderOptions {
   width?: number;
   /** Names the value axis. The block's question names the rest. */
   valueLabel?: string;
+  /** "From 20 rows", when rows were combined into fewer bars. */
+  groupedFrom?: string;
 }
 
 const LABEL_SIZE = 12;
 const VALUE_SIZE = 12;
+
+/**
+ * The caption every surface draws under a chart: what is shown, and how
+ * many rows were combined to get there.
+ */
+export function chartRenderOptions(data: ChartData, spec: ChartSpec): RenderOptions {
+  const groups = data.points.length + data.omitted;
+  const combined = data.rows > groups;
+  return {
+    valueLabel: chartTitle(spec, combined),
+    groupedFrom: combined
+      ? `${data.rows} ${data.amendmentsCollapsed ? "agreements (latest amendment each)" : "rows"} combined into ${groups} groups`
+      : undefined,
+  };
+}
 
 /**
  * Render to a standalone SVG string: no external font, no stylesheet, no
@@ -596,6 +713,7 @@ function captionLines(data: ChartData, options: RenderOptions): string[] {
   const notes: string[] = [];
   // Never a silent cap: what was left out is part of the chart.
   if (data.omitted > 0) notes.push(`${data.omitted} more not shown`);
+  if (options.groupedFrom) notes.push(options.groupedFrom);
   if (data.unusable > 0) notes.push(`${data.unusable} non-numeric skipped`);
   if (notes.length > 0) lines.push(notes.join(" · "));
   return lines;
@@ -616,7 +734,7 @@ function caption(
 
 function chartAltText(data: ChartData, spec: ChartSpec): string {
   const form = spec.type === "line" ? "Line chart" : "Bar chart";
-  return `${form} of ${spec.valueColumn} by ${spec.categoryColumn}, ${data.points.length} of ${data.points.length + data.omitted} categories.`;
+  return `${form}: ${chartTitle(spec, data.rows > data.points.length + data.omitted)}, ${data.points.length} of ${data.points.length + data.omitted} groups.`;
 }
 
 function svgDocument(

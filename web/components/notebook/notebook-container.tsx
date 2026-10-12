@@ -1166,7 +1166,7 @@ function QueryBlock({
           )}
           {block.result.sql && <SqlBlock sql={block.result.sql} status="accepted" />}
           {(block.result.rows?.length ?? 0) > 0 && (
-            <RowsTable rows={block.result.rows} maxRows={20} />
+            <RowsTable rows={block.result.rows} maxRows={200} totals />
           )}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             {(block.result.packageIds?.length ?? 0) > 0 && (

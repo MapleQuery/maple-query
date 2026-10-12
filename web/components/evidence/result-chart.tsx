@@ -3,12 +3,18 @@
 import * as React from "react";
 import { BarChart3, LineChart } from "lucide-react";
 import {
+  COUNT_COLUMN,
+  categoryOptions,
   chartData,
+  chartRenderOptions,
   renderChartSvg,
   resolveChartSpec,
+  valueOptions,
+  type Aggregate,
   type ChartOverrides,
   type ChartType,
 } from "@/lib/chart";
+import { profileFields } from "@/lib/fields";
 
 export interface ResultChartProps {
   rows: Record<string, unknown>[];
@@ -33,23 +39,42 @@ export function ResultChart({ rows, overrides, onChange }: ResultChartProps) {
     () => resolveChartSpec(rows, overrides),
     [rows, overrides],
   );
-  const columns = React.useMemo(
-    () => Object.keys(rows[0] ?? {}),
-    [rows],
-  );
+  const fields = React.useMemo(() => profileFields(rows), [rows]);
+  const groupings = React.useMemo(() => categoryOptions(rows, fields), [rows, fields]);
+  const data = React.useMemo(() => (spec ? chartData(rows, spec) : null), [rows, spec]);
+  // Whether the current grouping adds rows together. When every group
+  // is one row, "total" and "average" are the same number: offer the
+  // value as given.
+  const combined = !!data && data.rows > data.points.length + data.omitted;
+  const measures = React.useMemo(() => {
+    // Each number can be totalled or averaged; counting needs no column.
+    const out: { value: string; label: string }[] = [];
+    for (const m of valueOptions(fields)) {
+      if (m.column === COUNT_COLUMN) {
+        out.push({ value: `count|${COUNT_COLUMN}`, label: m.label });
+        continue;
+      }
+      const summed = /^total\b/i.test(m.label);
+      if (!combined || summed) {
+        out.push({ value: `sum|${m.column}`, label: m.label });
+        continue;
+      }
+      out.push({ value: `sum|${m.column}`, label: `Total ${m.label.toLowerCase()}` });
+      out.push({ value: `avg|${m.column}`, label: `Average ${m.label.toLowerCase()}` });
+    }
+    return out;
+  }, [fields, combined]);
 
-  const svg = React.useMemo(() => {
-    if (!spec) return "";
-    return renderChartSvg(chartData(rows, spec), spec, {
-      valueLabel: spec.valueColumn,
-    });
-  }, [rows, spec]);
+  const svg = React.useMemo(
+    () => (spec && data ? renderChartSvg(data, spec, chartRenderOptions(data, spec)) : ""),
+    [data, spec],
+  );
 
   if (!spec || !svg) {
     return (
       <div className="rounded-xl border border-dashed border-hairline bg-surface-soft/40 px-4 py-6 text-sm text-muted">
-        These rows have no column pair to plot — a chart needs a category
-        and a number.
+        Nothing here to chart: it needs at least two groups (years,
+        departments, recipients) to compare.
       </div>
     );
   }
@@ -73,20 +98,53 @@ export function ResultChart({ rows, overrides, onChange }: ResultChartProps) {
             icon={<LineChart className="h-3.5 w-3.5" />}
           />
         </div>
-        <ColumnSelect
-          label="by"
-          value={spec.categoryColumn}
-          options={columns}
-          onChange={(categoryColumn) =>
-            onChange({ ...overrides, categoryColumn })
-          }
-        />
-        <ColumnSelect
-          label="of"
-          value={spec.valueColumn}
-          options={columns}
-          onChange={(valueColumn) => onChange({ ...overrides, valueColumn })}
-        />
+        <label className="inline-flex items-center gap-1 text-xs text-muted">
+          Show
+          <select
+            value={`${
+              spec.valueColumn === COUNT_COLUMN ? "count" : combined ? spec.aggregate : "sum"
+            }|${spec.valueColumn}`}
+            onChange={(e) => {
+              const [aggregate, valueColumn] = e.target.value.split("|");
+              onChange({ ...overrides, valueColumn, aggregate: aggregate as Aggregate });
+            }}
+            className={SELECT}
+          >
+            {measures.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-flex items-center gap-1 text-xs text-muted">
+          by
+          <select
+            value={spec.categoryColumn}
+            onChange={(e) => onChange({ ...overrides, categoryColumn: e.target.value })}
+            className={SELECT}
+          >
+            {/* The current choice stays listed even when it is one the
+                picker would not suggest. */}
+            {!groupings.some((g) => g.key === spec.categoryColumn) && (
+              <option value={spec.categoryColumn}>{spec.categoryColumn}</option>
+            )}
+            {groupings.filter((g) => g.suggested).map((g) => (
+              <option key={g.key} value={g.key}>
+                {g.label}
+              </option>
+            ))}
+            {groupings.some((g) => !g.suggested) && (
+              <optgroup label="Other columns">
+                {groupings.filter((g) => !g.suggested).map((g) => (
+                  <option key={g.key} value={g.key}>
+                    {g.label}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
       </figcaption>
       {/* The markup is built by our own renderer, which XML-escapes every
           value that comes from the result set; nothing here is raw data. */}
@@ -126,31 +184,5 @@ function TypeButton({
   );
 }
 
-function ColumnSelect({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: string[];
-  onChange: (v: string) => void;
-}) {
-  return (
-    <label className="inline-flex items-center gap-1 text-xs text-muted">
-      {label}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="max-w-[180px] truncate rounded-md border border-hairline bg-white px-1.5 py-1 text-xs text-ink focus:border-navy focus:outline-none"
-      >
-        {options.map((c) => (
-          <option key={c} value={c}>
-            {c}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
+const SELECT =
+  "max-w-[240px] truncate rounded-md border border-hairline bg-white px-1.5 py-1 text-xs text-ink focus:border-navy focus:outline-none";
