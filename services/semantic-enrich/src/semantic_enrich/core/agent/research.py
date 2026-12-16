@@ -43,6 +43,10 @@ _LOG = get_logger("semantic_enrich.agent.research")
 # Cap on tool-result JSON kept per call for the post-pass number corpus.
 _TOOL_TEXT_CAP = 200_000
 
+_NUDGE_LINK = (
+    "Rewrite the answer so every fact carries its source link, copied verbatim from this "
+    "turn's tool results (`cite_as` / `url`). Change nothing else."
+)
 _NUDGE_CITE = (
     "Your answer does not cite any official government source read this turn. Search "
     "official government pages now (search_government_web) and answer from what they say, "
@@ -173,8 +177,14 @@ def run(
                 # Best effort, in code: no turn ends on model memory.
                 cite_forced = True
                 ctx.trace.cite_forced = True
-                pending = [{"role": "user", "content": _NUDGE_CITE}]
-                tool_choice = {"type": "function", "name": "search_government_web"}
+                if any(is_gov_url(u) for u in ctx.state.returned_urls):
+                    # A tool already returned government sources: ask for
+                    # the links, not another paid search.
+                    pending = [{"role": "user", "content": _NUDGE_LINK}]
+                    tool_choice = "none"
+                else:
+                    pending = [{"role": "user", "content": _NUDGE_CITE}]
+                    tool_choice = {"type": "function", "name": "search_government_web"}
                 continue
             return _result(
                 ctx,

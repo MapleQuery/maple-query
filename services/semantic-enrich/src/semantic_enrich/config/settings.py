@@ -224,7 +224,9 @@ class Settings(BaseSettings):
     # Soft dollar ceiling: once a turn has spent this much, research
     # answers with what it has. One more model call can follow, so the
     # hard worst case is roughly this plus one research call.
-    agent_max_turn_dollars: float = 0.50
+    agent_max_turn_dollars: float = 0.35
+    # Paid government web searches per turn (identical queries replay free).
+    agent_max_web_searches: int = 6
     agent_max_sql_executions: int = 6
     agent_turn_timeout_seconds: int = 150
     # Parallel tool-call fan-out ceiling per assistant response.

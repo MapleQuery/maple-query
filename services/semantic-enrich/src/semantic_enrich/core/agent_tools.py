@@ -806,6 +806,8 @@ class LoopState:
     # Dollars spent inside tools (nested model calls, hosted web search),
     # added to the turn's cost.
     extra_dollars: float = 0.0
+    # search_government_web results by normalized query (per-turn dedupe).
+    web_results: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 EmitFn = Callable[[agent_events.AgentEvent], None]

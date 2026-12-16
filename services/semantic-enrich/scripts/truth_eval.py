@@ -73,7 +73,7 @@ JUDGE_MODEL = "gpt-5.4-mini"
 MINI_IN, MINI_OUT = 0.75, 4.50
 # Reserved per agent turn before it runs so --max-dollars holds even with
 # questions in flight. Worst case, not average.
-RESERVE_PER_TURN = 0.80  # agent_max_turn_dollars soft cap + one more research call
+RESERVE_PER_TURN = 0.60  # agent_max_turn_dollars soft cap + one more research call
 
 JURISDICTIONS = [
     "federal",
@@ -861,11 +861,20 @@ def main() -> int:
     ap.add_argument("--generate-only", action="store_true")
     ap.add_argument("--out", type=Path)
     ap.add_argument(
+        "--questions",
+        type=Path,
+        help="run questions saved by --generate-only (so a run can be split into halves)",
+    )
+    ap.add_argument("--range", help="START:END slice of the questions to run, e.g. 0:18")
+    ap.add_argument("--merge", nargs="+", type=Path, help="combine reports of one question set into one")
+    ap.add_argument(
         "--rejudge",
         type=Path,
         help="re-judge an existing report (no agent turns); writes <report>-rejudged.json",
     )
     args = ap.parse_args()
+    if args.merge:
+        return merge(args.merge, out=args.out)
     if args.rejudge:
         return rejudge(args.rejudge, max_dollars=args.max_dollars, concurrency=args.concurrency)
 
@@ -875,14 +884,26 @@ def main() -> int:
     key = openai_key()
     print(f"seed {seed}; {args.n} questions; cap ${args.max_dollars:.2f}", flush=True)
 
-    slots = plan_slots(rng, args.n)
-    generate(slots, seed=seed, key=key, spend=spend)
-    slots = [s for s in slots if s.question]
-    for s in slots:
-        print(f"  [{s.kind[:3]}] {s.question}", flush=True)
+    if args.questions:
+        saved = json.loads(args.questions.read_text())
+        seed = int(saved["seed"])
+        rng = random.Random(seed)
+        slots = [Slot(**x) for x in saved["slots"]]
+    else:
+        slots = plan_slots(rng, args.n)
+        generate(slots, seed=seed, key=key, spend=spend)
+        slots = [s for s in slots if s.question]
     if args.generate_only:
-        print(f"eval spend ${spend.total():.4f}")
+        REPORTS.mkdir(parents=True, exist_ok=True)
+        qpath = args.out or REPORTS / f"questions-seed{seed}.json"
+        qpath.write_text(json.dumps({"seed": seed, "slots": [asdict(s) for s in slots]}, indent=1))
+        print(f"{len(slots)} questions -> {qpath}; eval spend ${spend.total():.4f}")
         return 0
+    if args.range:
+        a, _, b = args.range.partition(":")
+        slots = slots[int(a or 0) : int(b) if b else None]
+    for s in slots:
+        print(f"  [{s.kind[:3]}] #{s.idx}", flush=True)
 
     arms = parse_arms(args.arms)
     token = api_token()
@@ -975,6 +996,41 @@ def print_table(summary: dict[str, Any], gates: dict[str, Any]) -> None:
             g = gates[arm].get(k)
             cells.append(f"{v}{'' if g is None else (' ✓' if g else ' ✗')}")
         print(f"| {k} | " + " | ".join(cells) + " |")
+
+
+def merge(paths: list[Path], *, out: Path | None) -> int:
+    """One report from several runs over the same saved question set."""
+    reports = [json.loads(p.read_text()) for p in paths]
+    seeds = {r["seed"] for r in reports}
+    if len(seeds) != 1:
+        raise SystemExit(f"reports come from different seeds: {sorted(seeds)}")
+    results: dict[str, list[dict[str, Any]]] = {}
+    for r in reports:
+        for arm, rows in r["results"].items():
+            results.setdefault(arm, []).extend(rows)
+    for rows in results.values():
+        rows.sort(key=lambda x: x["idx"])
+    summary = {arm: metrics(rows) for arm, rows in results.items()}
+    gates = {arm: gate_status(m) for arm, m in summary.items()}
+    merged = {
+        "seed": seeds.pop(),
+        "merged_from": [str(p) for p in paths],
+        "arms": reports[0].get("arms"),
+        "eval_dollars": round(sum(r.get("eval_dollars", 0) for r in reports), 4),
+        "agent_dollars": round(sum(r.get("agent_dollars", 0) for r in reports), 4),
+        "skipped_for_budget": [x for r in reports for x in r.get("skipped_for_budget", [])],
+        "summary": summary,
+        "gates": gates,
+        "results": results,
+    }
+    target = out or paths[0].with_name(paths[0].stem + "-merged.json")
+    target.write_text(json.dumps(merged, indent=1, default=str))
+    print_table(summary, gates)
+    print(
+        f"\nseed {merged['seed']}; eval ${merged['eval_dollars']} + agent ${merged['agent_dollars']}; "
+        f"report {target}"
+    )
+    return 0
 
 
 def rejudge(path: Path, *, max_dollars: float, concurrency: int) -> int:

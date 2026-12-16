@@ -147,10 +147,35 @@ def _canon(url: str) -> str:
     return f"{parts.netloc.lower()}{parts.path.rstrip('/')}"
 
 
+def _query_key(query: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", query.lower()))
+
+
 def run_search_government_web(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    """Per-turn guard around the paid search: an identical query replays
+    its earlier result; past the per-turn cap the call is refused."""
     query = str(args.get("query") or "").strip()
     if not query:
         return {"status": "tool_error", "message": "query is required"}
+    state = ctx.state
+    key = _query_key(query)
+    if key in state.web_results:
+        return {**state.web_results[key], "note": "identical query already run this turn; same result"}
+    if len(state.web_results) >= ctx.settings.agent_max_web_searches:
+        return {
+            "status": "budget_exceeded",
+            "message": (
+                f"{ctx.settings.agent_max_web_searches} government web searches already run this "
+                "turn; answer from what you have or read a found page with fetch_gov_document."
+            ),
+        }
+    out = _search(ctx=ctx, query=query)
+    if out.get("status") in ("ok", "no_match"):
+        state.web_results[key] = out
+    return out
+
+
+def _search(*, ctx: ToolContext, query: str) -> dict[str, Any]:
     settings = ctx.settings
     prompt = f"Today is {date.today().isoformat()}.\nQuery: {query}"
     try:

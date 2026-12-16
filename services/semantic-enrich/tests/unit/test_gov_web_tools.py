@@ -73,3 +73,21 @@ def test_redirect_off_allowlist_is_refused() -> None:
 def test_both_tools_registered() -> None:
     names = {t["name"] for t in agent_tools.responses_tool_schemas(Settings())}
     assert {"search_government_web", "fetch_gov_document"} <= names
+
+
+def test_identical_query_replays_and_cap_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def fake_search(*, ctx: Any, query: str) -> dict[str, Any]:
+        calls.append(query)
+        return {"status": "ok", "findings": [], "q": query}
+
+    monkeypatch.setattr(gov_web_tools, "_search", fake_search)
+    ctx = _ctx()
+    ctx.settings = ctx.settings.model_copy(update={"agent_max_web_searches": 2})
+    first = gov_web_tools.run_search_government_web(ctx=ctx, args={"query": "Ontario minimum wage"})
+    again = gov_web_tools.run_search_government_web(ctx=ctx, args={"query": "ontario  minimum-wage!"})
+    assert calls == ["Ontario minimum wage"] and again["q"] == first["q"] and "note" in again
+    gov_web_tools.run_search_government_web(ctx=ctx, args={"query": "b"})
+    over = gov_web_tools.run_search_government_web(ctx=ctx, args={"query": "c"})
+    assert over["status"] == "budget_exceeded" and calls == ["Ontario minimum wage", "b"]

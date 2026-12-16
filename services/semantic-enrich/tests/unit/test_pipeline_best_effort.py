@@ -164,3 +164,18 @@ def test_dollar_cap_forces_an_answer() -> None:
     ev = next(e for e in out.events if isinstance(e, agent_events.BudgetExceeded))
     assert ev.which == "dollars"
     assert "$17.60" in out.final_message
+
+
+def test_uncited_answer_with_gov_sources_in_hand_gets_links_not_a_search() -> None:
+    fake = FakeOpenAIClient(
+        chat_script=[
+            WEB_CALL,
+            WEB_RESULT,
+            {"content": "It is $17.60 an hour."},
+            {"content": f"It is $17.60 an hour [Ontario]({URL})."},
+        ]
+    )
+    out = _ask(_deps(fake), "ontario minimum wage?")
+    research = [c for c in fake.respond_calls if c["model"] == "gpt-5.4"]
+    assert research[-1]["tool_choice"] == "none"
+    assert URL in out.final_message
