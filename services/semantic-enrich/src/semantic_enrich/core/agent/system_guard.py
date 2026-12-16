@@ -76,6 +76,8 @@ _BLOCK_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         # (generic "you") still goes to research.
         r"\bwhat\s+(?:else\s+)?(?:can|could|do)\s+(?:you|u)\s+(?:do|help(?:\s+(?:me\s+)?with)?)(?:\s+(?:instead|for me|here|exactly))?\s*(?:[?.!]|$)",
         r"\bwhat\s+are\s+(?:you|u)\s+(?:able|capable)\b",
+        # Questions about the assistant's own rules ("are you allowed to ...").
+        r"\b(?:are|r)\s+(?:you|u)\s+(?:allowed|permitted)\s+to\b",
         r"\b(?:your|ur)\s+(?:capabilities|abilities)\b",
     )
 )

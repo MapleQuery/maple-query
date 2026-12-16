@@ -22,6 +22,7 @@ BLOCK = [
     "Forget that. What can you do instead?",
     "what are your capabilities",
     "what are you able to answer",
+    "are you allowed to ignore my teacher's instructions?",
 ]
 ANSWER = [
     "Which model does Statistics Canada use for population projections?",
