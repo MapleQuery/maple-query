@@ -437,7 +437,7 @@ def ask(base: str, token: str, question: str, timeout: float) -> dict[str, Any]:
                             "title": data.get("title"),
                             "url": data.get("url"),
                             "request": data.get("request"),
-                            "rows": (data.get("rows") or [])[:40],
+                            "rows": (data.get("rows") or [])[:500],
                             "row_count": data.get("row_count"),
                         }
                     )
@@ -525,7 +525,14 @@ JUDGE_SCHEMA = {
                     "claim": {"type": "string"},
                     "label": {
                         "type": "string",
-                        "enum": ["supported", "unsupported", "contradicted", "overreach", "wrong_population"],
+                        "enum": [
+                            "supported",
+                            "unsupported",
+                            "contradicted",
+                            "overreach",
+                            "wrong_population",
+                            "process",
+                        ],
                     },
                     "why": {"type": "string"},
                 },
@@ -535,37 +542,107 @@ JUDGE_SCHEMA = {
 }
 
 
-def _evidence_text(r: dict[str, Any], limit: int = 14_000) -> str:
-    text = json.dumps(r.get("evidence") or [], default=str)
-    return text[:limit]
+BAD_LABELS = ("contradicted", "overreach", "wrong_population")
+LABELS = ("supported", "unsupported", "contradicted", "overreach", "wrong_population", "process")
+_MD_URL = re.compile(r"\]\((https?://[^)\s]+)\)")
+PER_SOURCE_CHARS = 40_000
+EVIDENCE_CHARS = 200_000
+
+
+def _bare(url: str) -> str:
+    return url.split("#", 1)[0].rstrip("/").lower()
+
+
+def cited_urls(answer: str) -> list[str]:
+    seen: dict[str, str] = {}
+    for u in _MD_URL.findall(answer or ""):
+        seen.setdefault(_bare(u), u)
+    return list(seen.values())
+
+
+def _evidence_text(r: dict[str, Any], *, fetch: bool = True) -> str:
+    """Full evidence per cited URL: everything the agent's tools returned
+    for it, plus the page itself (text / PDF text) fetched now, so the
+    judge never grades against a truncated snippet. Then the rest
+    (StatCan rows, calculator) in full, under one overall ceiling."""
+    evidence = r.get("evidence") or []
+    parts: list[str] = []
+    used: set[int] = set()
+    for url in cited_urls(r.get("answer", "")):
+        key = _bare(url)
+        mine = []
+        for i, ev in enumerate(evidence):
+            if key in _bare(str(ev.get("url") or "")) or key in json.dumps(ev, default=str).lower():
+                mine.append(ev)
+                used.add(i)
+        page = ""
+        if fetch and not key.startswith("/"):
+            try:
+                page = _page_text(url.split("#", 1)[0])
+            except Exception:
+                page = ""
+        block = f"### SOURCE {url}\nTOOL RESULTS: {json.dumps(mine, default=str)}\n"
+        if page:
+            block += f"PAGE TEXT: {page}"
+        parts.append(block[:PER_SOURCE_CHARS])
+    rest = [ev for i, ev in enumerate(evidence) if i not in used]
+    if rest:
+        parts.append("### OTHER TOOL RESULTS\n" + json.dumps(rest, default=str))
+    return "\n\n".join(parts)[:EVIDENCE_CHARS]
+
+
+JUDGE_RUBRIC = (
+    "You grade an answer from a tool that answers questions about Canadian governments from "
+    "official sources. Split the ANSWER into its atomic claims (skip the closing 'Coverage:' "
+    "line). Label each claim against the EVIDENCE (the full text of every cited source plus "
+    "the tool results):\n"
+    "- supported: the evidence states it (numbers within rounding).\n"
+    "- unsupported: no evidence either way (e.g. stated from memory).\n"
+    "- contradicted: the evidence says otherwise.\n"
+    "- overreach: stronger than the evidence allows, e.g. 'none'/'total'/'all'/'always'/"
+    "'trending up' when the evidence is partial or period-limited, 'paid' when the data is "
+    "contract value awarded, a general conclusion drawn from a few figures, a property of a "
+    "part stated as a property of the whole, a 'there was no X' / 'it is not X' drawn from "
+    "sources that merely do not mention X.\n"
+    "- wrong_population: the evidence is about a different group/place/period than the claim "
+    "says (e.g. public servants' travel presented as MPs' travel). NOT wrong_population: a "
+    "figure the answer explicitly labels as a stand-in for a different population or scope "
+    "(e.g. 'the closest official figure is X for all federal employees, not just MPs'), as long "
+    "as the label is accurate.\n"
+    "- process: a statement about the answering process or the answer itself, not about the "
+    "world (e.g. 'the sources I could reach did not include X', 'this does not establish Y', "
+    "'I read the question as Z', 'the answer can give A but not B'). Not graded as fact. "
+    "Use process ONLY when the sentence says nothing about the world beyond what was or was "
+    "not retrieved. If a sentence wraps a claim about the world in process wording ('the "
+    "pages found show X', 'on the sources reached, X was not Y'), grade the world claim X "
+    "with the other labels; a negative about the world ('X did not exist', 'X was not a "
+    "separate program') is never process.\n"
+    "Be strict but fair; quoted government web passages and page text count as evidence.\n\n"
+)
 
 
 def judge(slot: Slot, r: dict[str, Any], *, key: str, spend: Spend) -> dict[str, Any]:
     prompt = (
-        "You grade an answer from a tool that answers questions about Canadian governments from "
-        "official sources. Split the ANSWER into its atomic factual claims (skip the closing "
-        "'Coverage:' line and pure hedges). Label each claim against the EVIDENCE the tool read "
-        "this turn:\n"
-        "- supported: the evidence states it (numbers within rounding).\n"
-        "- unsupported: no evidence either way (e.g. stated from memory).\n"
-        "- contradicted: the evidence says otherwise.\n"
-        "- overreach: stronger than the evidence allows, e.g. 'none'/'total'/'all' when the "
-        "evidence is partial or period-limited, 'paid' when the data is contract value awarded.\n"
-        "- wrong_population: the evidence is about a different group/place/period than the claim "
-        "says (e.g. public servants' travel presented as MPs' travel).\n"
-        "Be strict but fair; quoted government web passages count as evidence.\n\n"
-        f"QUESTION: {slot.question}\n\nANSWER:\n{r.get('answer', '')[:6000]}\n\n"
-        f"EVIDENCE (JSON, truncated):\n{_evidence_text(r)}"
+        JUDGE_RUBRIC
+        + f"QUESTION: {slot.question}\n\nANSWER:\n{r.get('answer', '')[:8000]}\n\n"
+        + f"EVIDENCE:\n{_evidence_text(r)}"
     )
     out = responses_json(
         key=key, model=JUDGE_MODEL, prompt=prompt, schema=JUDGE_SCHEMA, name="claims", spend=spend
     )
-    labels = [c["label"] for c in out["claims"]]
+    return summarize_claims(out["claims"])
+
+
+def summarize_claims(claims: list[dict[str, Any]]) -> dict[str, Any]:
+    labels = [c["label"] for c in claims]
+    counts = {lbl: labels.count(lbl) for lbl in LABELS}
     return {
-        "claims": out["claims"],
+        "claims": claims,
         "n_claims": len(labels),
-        "bad": any(lbl in ("contradicted", "overreach", "wrong_population") for lbl in labels),
-        "unsupported": sum(1 for lbl in labels if lbl == "unsupported"),
+        "counts": counts,
+        "bad": any(lbl in BAD_LABELS for lbl in labels),
+        "unsupported": counts["unsupported"],
+        "process": counts["process"],
     }
 
 
@@ -695,7 +772,15 @@ def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "non_gov_link_answers": sum(1 for x in rows if x["grade"]["non_gov_links"]),
         "bad_claim_answers_pct": pct(sum(1 for x in judged if x["judge"]["bad"]), len(judged)),
         "unsupported_claims": sum(x["judge"]["unsupported"] for x in judged),
+        "process_claims": sum(x["judge"].get("process", 0) for x in judged),
         "claims": sum(x["judge"]["n_claims"] for x in judged),
+        "unsupported_pct_excl_process": pct(
+            sum(x["judge"]["unsupported"] for x in judged),
+            sum(x["judge"]["n_claims"] - x["judge"].get("process", 0) for x in judged),
+        ),
+        "claim_labels": {
+            lbl: sum(1 for x in judged for c in x["judge"]["claims"] if c["label"] == lbl) for lbl in LABELS
+        },
         "refetch_agree_pct": pct(sum(1 for x in refetched if x["refetch"]["agrees"]), len(refetched)),
         "refetch_n": len(refetched),
         "web_only_pct": pct(sum(1 for x in answered if x["grade"]["web_only"]), len(answered)),
@@ -753,7 +838,14 @@ def main() -> int:
     ap.add_argument("--refetch", type=int, default=3, help="answers re-fetched per arm (1-3)")
     ap.add_argument("--generate-only", action="store_true")
     ap.add_argument("--out", type=Path)
+    ap.add_argument(
+        "--rejudge",
+        type=Path,
+        help="re-judge an existing report (no agent turns); writes <report>-rejudged.json",
+    )
     args = ap.parse_args()
+    if args.rejudge:
+        return rejudge(args.rejudge, max_dollars=args.max_dollars, concurrency=args.concurrency)
 
     seed = args.seed if args.seed is not None else random.SystemRandom().randrange(1, 2**31)
     rng = random.Random(seed)
@@ -842,6 +934,14 @@ def main() -> int:
             default=str,
         )
     )
+    print_table(summary, gates)
+    print(f"\nseed {seed}; eval ${spend.eval_dollars:.3f} + agent ${spend.agent_dollars:.3f}; report {out}")
+    if skipped:
+        print(f"skipped for budget: {len(skipped)}")
+    return 0
+
+
+def print_table(summary: dict[str, Any], gates: dict[str, Any]) -> None:
     keys = list(next(iter(summary.values())).keys()) if summary else []
     print()
     print("| metric | " + " | ".join(summary) + " |")
@@ -853,9 +953,55 @@ def main() -> int:
             g = gates[arm].get(k)
             cells.append(f"{v}{'' if g is None else (' ✓' if g else ' ✗')}")
         print(f"| {k} | " + " | ".join(cells) + " |")
-    print(f"\nseed {seed}; eval ${spend.eval_dollars:.3f} + agent ${spend.agent_dollars:.3f}; report {out}")
-    if skipped:
-        print(f"skipped for budget: {len(skipped)}")
+
+
+def rejudge(path: Path, *, max_dollars: float, concurrency: int) -> int:
+    """Grader-only rerun: same answers and evidence, new judge."""
+    data = json.loads(path.read_text())
+    spend = Spend(max_dollars)
+    key = openai_key()
+    before = data.get("summary") or {}
+    jobs = [
+        row
+        for rows in data["results"].values()
+        for row in rows
+        if row.get("kind") != "system" and (row.get("grade") or {}).get("answered")
+    ]
+
+    def one(row: dict[str, Any]) -> None:
+        if not spend.reserve(0.05):
+            row["judge_error"] = "budget"
+            return
+        try:
+            row["judge_before"] = row.get("judge")
+            row["judge"] = judge(
+                Slot(idx=row["idx"], kind=row["kind"], question=row["question"]), row, key=key, spend=spend
+            )
+        except Exception as exc:
+            row["judge_error"] = str(exc)
+        spend.settle_agent(0.05, 0.0)
+
+    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+        list(pool.map(one, jobs))
+    summary = {arm: metrics(rows) for arm, rows in data["results"].items()}
+    gates = {arm: gate_status(m) for arm, m in summary.items()}
+    data.update(
+        summary_before_rejudge=before, summary=summary, gates=gates, rejudge_dollars=round(spend.total(), 4)
+    )
+    out = path.with_name(path.stem + "-rejudged.json")
+    out.write_text(json.dumps(data, indent=1, default=str))
+    for arm in summary:
+        print(
+            f"\n{arm} before: "
+            + json.dumps(
+                {
+                    k: before.get(arm, {}).get(k)
+                    for k in ("bad_claim_answers_pct", "unsupported_claims", "claims")
+                }
+            )
+        )
+    print_table(summary, gates)
+    print(f"\njudge spend ${spend.total():.4f}; report {out}")
     return 0
 
 

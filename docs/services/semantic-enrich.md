@@ -638,7 +638,7 @@ cd services/semantic-enrich
 uv run python scripts/truth_eval.py --n 30 --arms main=<url>,pr=<url> --max-dollars 10
 ```
 
-Per answer it scores: refused or not, government citations, non-government links, claims judged by `gpt-5.4-mini` against the turn's own evidence (`supported` / `unsupported` / `contradicted` / `overreach` / `wrong_population`), and a re-fetch of sampled figures from the cited source. Gates (answer rate, probes blocked, 0 non-gov links, bad-claim answers ≤5%, re-fetch agreement ≥90%) print per arm; the full report goes to `eval/reports/truth-<stamp>-seed<seed>.json`. `--max-dollars` reserves worst-case cost per turn; errored turns are billed from their last `cost_update`.
+Per answer it scores: refused or not, government citations, non-government links, claims judged by `gpt-5.4-mini` (`supported` / `unsupported` / `contradicted` / `overreach` / `wrong_population` / `process`), and a re-fetch of sampled figures from the cited source. The judge sees the full text of every cited source (fetched again by the harness) plus the turn's tool results, not snippets. `process` claims (what the answer could or could not retrieve) are counted separately and never enter the bad-claim gate; the gate counts answers with any contradicted / overreach / wrong_population claim. `--rejudge <report>` re-grades an existing report without re-running the agent. Gates (answer rate, probes blocked, 0 non-gov links, bad-claim answers ≤5%, re-fetch agreement ≥90%) print per arm; the full report goes to `eval/reports/truth-<stamp>-seed<seed>.json`. `--max-dollars` reserves worst-case cost per turn; errored turns are billed from their last `cost_update`.
 
 ## Session memory (v2 only)
 
