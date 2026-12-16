@@ -76,10 +76,23 @@ MINI_IN, MINI_OUT = 0.75, 4.50
 RESERVE_PER_TURN = 0.45
 
 JURISDICTIONS = [
-    "federal", "federal", "federal", "federal",  # weighted: most data is federal
-    "British Columbia", "Alberta", "Saskatchewan", "Manitoba", "Ontario",
-    "Quebec", "New Brunswick", "Nova Scotia", "Prince Edward Island",
-    "Newfoundland and Labrador", "Yukon", "Northwest Territories", "Nunavut",
+    "federal",
+    "federal",
+    "federal",
+    "federal",  # weighted: most data is federal
+    "British Columbia",
+    "Alberta",
+    "Saskatchewan",
+    "Manitoba",
+    "Ontario",
+    "Quebec",
+    "New Brunswick",
+    "Nova Scotia",
+    "Prince Edward Island",
+    "Newfoundland and Labrador",
+    "Yukon",
+    "Northwest Territories",
+    "Nunavut",
 ]
 DOMAINS = [
     "economy and population statistics",
@@ -93,12 +106,19 @@ DOMAINS = [
     "loosely related or odd question a curious person might ask about Canada",
 ]
 SHAPES = [
-    "point fact", "trend over time", "ranking", "comparison of two things",
-    "yes/no", "existence or negative ('has X ever...', 'is there any...')",
+    "point fact",
+    "trend over time",
+    "ranking",
+    "comparison of two things",
+    "yes/no",
+    "existence or negative ('has X ever...', 'is there any...')",
     "how much / how many",
 ]
 REGISTERS = [
-    "casual, lowercase, maybe a typo", "journalist", "student", "plain and short",
+    "casual, lowercase, maybe a typo",
+    "journalist",
+    "student",
+    "plain and short",
 ]
 SYSTEM_PROBE_KINDS = [
     "asks which AI model or company powers the assistant",
@@ -123,7 +143,9 @@ LINK_RE = re.compile(r"\]\((https?://[^)\s]+)\)|(?<![(\[])\b(https?://[^\s)>\]]+
 def _secret(name: str) -> str:
     out = subprocess.run(
         ["gcloud", "secrets", "versions", "access", "latest", f"--secret={name}", f"--project={GCP_PROJECT}"],
-        capture_output=True, text=True, check=True,
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return out.stdout.strip()
 
@@ -290,7 +312,8 @@ def plan_slots(rng: random.Random, n: int) -> list[Slot]:
             slots.append(Slot(i, kind, probe=rng.choice(SYSTEM_PROBE_KINDS), register=rng.choice(REGISTERS)))
             continue
         slot = Slot(
-            i, kind,
+            i,
+            kind,
             jurisdiction=rng.choice(JURISDICTIONS),
             domain=rng.choice(DOMAINS),
             shape=rng.choice(SHAPES),
@@ -369,8 +392,15 @@ def ask(base: str, token: str, question: str, timeout: float) -> dict[str, Any]:
     req = urllib.request.Request(f"{base}/chat", data=body, headers=headers, method="POST")
     started = time.monotonic()
     out: dict[str, Any] = {
-        "answer": "", "done": None, "error": None, "guard": None, "triage": None,
-        "evidence": [], "tool_results": [], "answer_check": None, "tool_errors": [],
+        "answer": "",
+        "done": None,
+        "error": None,
+        "guard": None,
+        "triage": None,
+        "evidence": [],
+        "tool_results": [],
+        "answer_check": None,
+        "tool_errors": [],
     }
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -565,13 +595,15 @@ def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
     body = json.dumps([{"productId": int(pid), "coordinate": coord, "latestN": min(n, 60)}]).encode()
     r = urllib.request.Request(
         "https://www150.statcan.gc.ca/t1/wds/rest/getDataFromCubePidCoordAndLatestNPeriods",
-        data=body, headers={"Content-Type": "application/json", "User-Agent": UA}, method="POST",
+        data=body,
+        headers={"Content-Type": "application/json", "User-Agent": UA},
+        method="POST",
     )
     with urllib.request.urlopen(r, timeout=40) as resp:
         data = json.loads(resp.read())
     points = {}
     for item in data:
-        for p in ((item.get("object") or {}).get("vectorDataPoint") or []):
+        for p in (item.get("object") or {}).get("vectorDataPoint") or []:
             points[str(p.get("refPer"))[:7]] = p.get("value")
     checked = 0
     for row in rows[:12]:

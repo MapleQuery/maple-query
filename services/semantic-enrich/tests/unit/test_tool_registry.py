@@ -11,8 +11,11 @@ from semantic_enrich.core.tool_registry import DuplicateToolError, ToolSpec
 
 def _spec(name: str = "t_probe", **kw: object) -> ToolSpec:
     return ToolSpec(
-        name=name, description="d", parameters={"type": "object", "properties": {}},
-        impl=lambda *, ctx, args: {"status": "ok"}, **kw,  # type: ignore[arg-type]
+        name=name,
+        description="d",
+        parameters={"type": "object", "properties": {}},
+        impl=lambda *, ctx, args: {"status": "ok"},
+        **kw,  # type: ignore[arg-type]
     )
 
 

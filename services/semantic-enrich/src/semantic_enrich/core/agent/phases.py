@@ -26,7 +26,6 @@ from semantic_enrich.clients.bq import BqClient
 from semantic_enrich.clients.openai import OpenAIClient
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import agent_events, agent_history, agent_tools
-from semantic_enrich.core.agent import scope
 from semantic_enrich.core.agent.derivation import Derivation
 from semantic_enrich.core.agent.grounding import GroundingReport
 from semantic_enrich.core.agent_cache import (
@@ -35,6 +34,7 @@ from semantic_enrich.core.agent_cache import (
     cache_key,
 )
 from semantic_enrich.core.agent_request import ChatRequest
+from semantic_enrich.core.coverage import Coverage
 
 
 @dataclass(frozen=True)
@@ -66,8 +66,18 @@ class TurnTrace:
     # One Derivation per successful numeric-yielding run_sql, captured
     # deterministically (no model call). Consumed by grounding/verify.
     derivations: list[Derivation] = field(default_factory=list)
-    # Set when a routed turn reopened every tool after its source missed.
-    route_widened: bool = False
+    # ── best-effort research ──
+    # Coverage blocks from tool results with status ok (answer post-pass).
+    coverages: list[Coverage] = field(default_factory=list)
+    # JSON text of every tool result this turn: the post-pass number
+    # corpus ("every number in the answer appears in a tool output").
+    tool_texts: list[str] = field(default_factory=list)
+    # Last Responses API id, so the post-pass repair call continues the
+    # research conversation (with its tool outputs) instead of starting cold.
+    last_response_id: str | None = None
+    # True when the loop forced one more pass with search_government_web
+    # because the answer cited no government source.
+    cite_forced: bool = False
 
 
 @dataclass(frozen=True)
@@ -98,21 +108,6 @@ class RecallOutcome:
     history_messages: list[dict[str, Any]] = field(default_factory=list)
     # Cache-replay event stream; non-None short-circuits the turn.
     replay: Iterator[agent_events.AgentEvent] | None = None
-
-
-@dataclass(frozen=True)
-class Verdict:
-    action: Literal["accept", "retry"]
-    events: list[agent_events.AgentEvent] = field(default_factory=list)
-    hints: list[SystemHint] = field(default_factory=list)
-    # Accept-with-modification: when set, this text ships instead of
-    # the raw candidate (a template-composed caveat wrapping it, or a
-    # clarifying question replacing a surrender). None = unchanged.
-    composed_message: str | None = None
-    # Overrides the turn record's outcome tag when the composed
-    # message changes the turn's nature ("answered_with_caveat",
-    # "clarify"). None = derive normally.
-    outcome_override: str | None = None
 
 
 @dataclass
@@ -151,15 +146,6 @@ class MemoryPhase(Protocol):
     def commit(self, ctx: TurnContext) -> None: ...
 
 
-class VerifyPhase(Protocol):
-    def check(
-        self,
-        ctx: TurnContext,
-        result: ResearchResult,
-        final: bool = False,
-    ) -> Verdict: ...
-
-
 @dataclass
 class PipelineDeps:
     """Everything the v2 pipeline needs. Field names shared with the
@@ -178,9 +164,6 @@ class PipelineDeps:
     trace_parent: str | None = None
     triage: TriagePhase = field(default_factory=lambda: PassthroughTriage())
     memory: MemoryPhase = field(default_factory=lambda: NoopMemory())
-    verifier: VerifyPhase = field(
-        default_factory=lambda: AlwaysFitsVerifier()
-    )
 
 
 @dataclass
@@ -199,33 +182,12 @@ class TurnContext:
     state: agent_tools.LoopState
     tokens_in_total: int = 0
     tokens_out_total: int = 0
+    cached_in_total: int = 0
     tool_call_count: int = 0
-    verify_retries_used: int = 0
     reformulations_used: int = 0
     # Stamped by the orchestrator after the triage phase so the turn
     # record carries the routing decision.
     triage_category: str = "in_scope"
-    # The request's package scope after validation, or empty for an
-    # ordinary turn. Sanitized once at `begin` so every downstream
-    # predicate reads the same tuple rather than re-validating
-    # client-supplied input.
-    scope_package_ids: tuple[str, ...] = ()
-    # Whether this turn is asking what a dataset *contains* rather than
-    # for a figure from it. Set once by the orchestrator after triage,
-    # from either signal that can carry the intent: a clicked chip's
-    # package scope, or a typed exploratory question the classifier
-    # recognised. The single source of truth for "is this a
-    # description" — predicates key on this, never on scope alone.
-    turn_intent: Literal["answer", "explore"] = "answer"
-    # True when triage fell open, so `turn_intent` is a default rather
-    # than a reading of the question. Checks that depend on knowing what
-    # was asked must not enforce on this turn.
-    turn_intent_known: bool = True
-    # The source this turn is routed to (agent_tools.ROUTE_TOOLS key), or
-    # None for every tool. `route_widened` flips when the routed source
-    # failed to answer and research reopened every tool.
-    route: str | None = None
-    route_widened: bool = False
     turn_start_emitted: bool = False
     history_messages: list[dict[str, Any]] = field(default_factory=list)
     trace: TurnTrace = field(default_factory=TurnTrace)
@@ -247,11 +209,6 @@ class TurnContext:
         state.prior_clarify = (
             last_clarify_record(request.turn_records) is not None
         )
-        scope_ids = (
-            scope.sanitize(request.scope_package_ids)
-            if deps.settings.agent_scoped_turns
-            else ()
-        )
         return cls(
             request=request,
             deps=deps,
@@ -259,16 +216,16 @@ class TurnContext:
             started_monotonic=time.monotonic(),
             snapshot_hash=deps.snapshot_hash_provider(),
             state=state,
-            scope_package_ids=scope_ids,
         )
 
     # ── shared meters ──
 
     def charge_model_call(
-        self, *, tokens_in: int, tokens_out: int
+        self, *, tokens_in: int, tokens_out: int, cached_in: int = 0
     ) -> agent_events.CostUpdate:
         self.tokens_in_total += tokens_in
         self.tokens_out_total += tokens_out
+        self.cached_in_total += min(cached_in, tokens_in)
         return agent_events.CostUpdate(
             tokens_in_total=self.tokens_in_total,
             tokens_out_total=self.tokens_out_total,
@@ -296,20 +253,15 @@ class TurnContext:
     def elapsed_ms(self) -> int:
         return int((time.monotonic() - self.started_monotonic) * 1000)
 
-    def retries_remaining(self) -> bool:
-        return (
-            self.verify_retries_used
-            < self.deps.settings.agent_verify_max_retries
-        )
-
     @property
     def dollars_spent(self) -> float:
         settings = self.deps.settings
+        uncached = self.tokens_in_total - self.cached_in_total
         return (
-            self.tokens_in_total * settings.agent_model_input_rate / 1000.0
-            + self.tokens_out_total
-            * settings.agent_model_output_rate
-            / 1000.0
+            uncached * settings.agent_model_input_rate / 1000.0
+            + self.cached_in_total * settings.agent_model_cached_input_rate / 1000.0
+            + self.tokens_out_total * settings.agent_model_output_rate / 1000.0
+            + self.state.extra_dollars
         )
 
 
@@ -317,26 +269,6 @@ def sql_succeeded(result: ResearchResult | None) -> bool:
     if result is None:
         return False
     return any(run.get("status") == "ok" for run in result.sql_runs)
-
-
-def is_descriptive(
-    ctx: TurnContext, result: ResearchResult | None
-) -> bool:
-    """An exploration that ran no successful SQL — the turn shape judged
-    on description rather than on answer fit.
-
-    Both halves matter. The intent half generalises the earlier
-    scope-only rule so a *typed* exploratory question routes the same
-    way a clicked chip does. The `sql_succeeded` half is the one that is
-    not negotiable: a numeric follow-up ("now sum these columns") is
-    also an explore-intent turn, so dropping it would strip the
-    derivation, grounding, and magnitude protection from exactly the
-    answers guided recovery exists to produce.
-
-    Shared by the orchestrator and the verify phase so the two cannot
-    disagree about what a descriptive turn is.
-    """
-    return ctx.turn_intent == "explore" and not sql_succeeded(result)
 
 
 def last_clarify_record(
@@ -390,18 +322,6 @@ class PassthroughTriage:
 
     def classify(self, ctx: TurnContext) -> TriageOutcome:
         return TriageOutcome(category="in_scope")
-
-
-class AlwaysFitsVerifier:
-    """Every answer fits; never requests a retry."""
-
-    def check(
-        self,
-        ctx: TurnContext,
-        result: ResearchResult,
-        final: bool = False,
-    ) -> Verdict:
-        return Verdict(action="accept")
 
 
 class NoopMemory:

@@ -1,8 +1,8 @@
 """The v2 turn pipeline: an explicit-phase orchestrator.
 
-Five phases — triage, memory, research, verify, answer — with typed
-interfaces. Triage/memory/verify ship as identity stubs here; the
-research phase is the v1 tool loop extracted and cleaned. Flag-gated
+Phases: system guard, memory, research, answer check, with typed
+interfaces (see pipeline.py). The v1 loop stays behind
+a flag as the rollback path. Flag-gated
 (`agent_loop_impl`) so both orchestrators run side by side; neither
 imports the other (enforced by an import-linter contract).
 """

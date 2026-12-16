@@ -128,55 +128,6 @@ _LOG = get_logger("semantic_enrich.agent_tools")
 # ── OpenAI tool schemas (frozen) ──
 
 
-# Tools each route exposes. `calculate` rides with every route; the
-# warehouse route keeps the open.canada.ca catalogue as its own next
-# step (the prompt's "warehouse, then search_open_canada").
-ROUTE_TOOLS: dict[str, frozenset[str]] = {
-    "parliament": frozenset(
-        {"find_politician", "parliament_votes", "find_bills", "politician_speeches", "calculate"}
-    ),
-    "statcan": frozenset(
-        {"search_statcan_tables", "describe_statcan_table", "get_statcan_data", "calculate"}
-    ),
-    "payments": frozenset(
-        {"search_open_canada", "describe_open_canada_table", "query_open_canada", "calculate"}
-    ),
-    "warehouse": frozenset(
-        {
-            "search_datasets",
-            "search_columns",
-            "list_documents",
-            "sample_rows",
-            "run_sql",
-            "describe_corpus",
-            "search_open_canada",
-            "describe_open_canada_table",
-            "query_open_canada",
-            "calculate",
-        }
-    ),
-}
-
-
-def routed_tool_schemas(
-    route: str | None, settings: Settings | None = None
-) -> list[dict[str, Any]]:
-    """`tool_schemas()` narrowed to a route; every tool when the route
-    is None or unknown. Flag-gated tools (person_record) are appended
-    when `settings` enables them and the route is Parliament or open."""
-    allowed = ROUTE_TOOLS.get(route or "")
-    tools = tool_schemas()
-    if allowed is not None:
-        tools = [t for t in tools if t["function"]["name"] in allowed]
-    if (
-        settings is not None
-        and settings.agent_people_enabled
-        and route in (None, "parliament", "mixed")
-    ):
-        tools.append({"type": "function", "function": _PERSON_RECORD})
-    return tools
-
-
 def tool_schemas() -> list[dict[str, Any]]:
     """Return the list of tool definitions wrapped in OpenAI's outer
     `{"type": "function", "function": …}` envelope.
@@ -847,6 +798,14 @@ class LoopState:
     opencanada_tables: dict[str, str] = field(default_factory=dict)
     # Parliament records cited this turn: openparliament.ca URL → label.
     parliament_refs: dict[str, str] = field(default_factory=dict)
+    # ── best-effort research (2026-12) ──
+    # Every http(s) URL any tool returned this turn. The answer
+    # post-pass keeps a link only if it is in here or on the government
+    # allowlist.
+    returned_urls: set[str] = field(default_factory=set)
+    # Dollars spent inside tools (nested model calls, hosted web search),
+    # added to the turn's cost.
+    extra_dollars: float = 0.0
 
 
 EmitFn = Callable[[agent_events.AgentEvent], None]
@@ -2922,3 +2881,15 @@ LIMIT @n
 # `time` and asserting perf inline. Currently only used to defensively
 # stamp tool durations in future work.
 _MONOTONIC = time.monotonic
+
+
+# ── Tool registrations from other modules (one line each) ──
+#
+# Streams add their tools here. Keep this block at the end of the file;
+# on a rebase conflict keep both sides.
+
+from semantic_enrich.core import gov_web_tools  # noqa: E402
+
+tool_registry.register(gov_web_tools.SEARCH_GOVERNMENT_WEB)
+tool_registry.register(gov_web_tools.FETCH_GOV_DOCUMENT)
+

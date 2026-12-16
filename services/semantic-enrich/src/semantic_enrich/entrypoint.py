@@ -1097,8 +1097,7 @@ def parity(
             # measures v2 exactly as it will serve.
             impl_settings = settings.model_copy(
                 update={
-                    "agent_triage_mode": "act",
-                    "agent_verify_mode": "act",
+                    "agent_guard_mode": "act",
                 }
             )
         impl_runs: list[dict[str, Any]] = []

@@ -115,7 +115,10 @@ def build(
         "loop_impl": "v2",
         "tool_call_count": ctx.tool_call_count,
         "reformulations_used": ctx.reformulations_used,
-        "verify_retries_used": ctx.verify_retries_used,
+        "cite_forced": ctx.trace.cite_forced,
+        "coverage_complete": all(c.is_complete() for c in ctx.trace.coverages)
+        if ctx.trace.coverages
+        else None,
         **_grounding_fields(result),
     }
 

@@ -16,7 +16,7 @@ from semantic_enrich.clients.bq import BqClient
 from semantic_enrich.clients.openai import OpenAIClient
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import agent_events, agent_loop
-from semantic_enrich.core.agent import memory, phases, pipeline, triage, verify
+from semantic_enrich.core.agent import memory, phases, pipeline, system_guard
 from semantic_enrich.core.agent_cache import ResponseCache
 from semantic_enrich.core.agent_request import ChatRequest
 from semantic_enrich.core.agent_tracing import (
@@ -100,21 +100,12 @@ def build_loop_handle(
     )
     deps: TracedDeps
     if impl == "v2":
-        # The triage kill switch ("off") falls back to the passthrough
-        # stub; "log" and "act" both classify, so both need the prompt
-        # template present at startup.
+        # The system guard is the only refusal path; "off" answers
+        # everything (the passthrough stub).
         triage_phase: phases.TriagePhase = (
             phases.PassthroughTriage()
-            if settings.agent_triage_mode == "off"
-            else triage.QueryTriage.from_settings(settings)
-        )
-        # Same kill-switch shape for the verify phase: "log" and "act"
-        # both check (and need the template at startup), "off" wires
-        # the always-fits stub.
-        verify_phase: phases.VerifyPhase = (
-            phases.AlwaysFitsVerifier()
-            if settings.agent_verify_mode == "off"
-            else verify.AnswerFitVerifier.from_settings(settings)
+            if settings.agent_guard_mode == "off"
+            else system_guard.SystemGuard.from_settings(settings)
         )
         # v2 memory: digest replay cache + cached snapshot hash. The
         # snapshot queries run at most once per refresh window, and a
@@ -144,7 +135,6 @@ def build_loop_handle(
             system_prompt_tokens=tokens,
             triage=triage_phase,
             memory=memory.SessionMemory(cache=replay_cache),
-            verifier=verify_phase,
         )
     else:
         deps = agent_loop.LoopDeps(

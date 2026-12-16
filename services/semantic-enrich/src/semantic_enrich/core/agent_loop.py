@@ -99,10 +99,12 @@ def load_system_prompt(path: Path, settings: Settings) -> tuple[str, str]:
         keep_trailing_newline=True,
     )
     template = env.get_template(path.name)
+    warehouse = bool(settings.agent_warehouse_tools_enabled)
     rendered = template.render(
         allowed_datasets=list(settings.eval_allowed_datasets),
         row_limit=settings.eval_row_limit,
         project_id=settings.gcp_project_id,
+        warehouse_enabled=warehouse,
     )
     # Hash on a canonical form (no project id) so prompt edits — not
     # deploy targets — invalidate the cache. The rendered text used by
@@ -111,8 +113,9 @@ def load_system_prompt(path: Path, settings: Settings) -> tuple[str, str]:
         allowed_datasets=list(settings.eval_allowed_datasets),
         row_limit=settings.eval_row_limit,
         project_id=None,
+        warehouse_enabled=warehouse,
     )
-    tool_defs = json.dumps(agent_tools.tool_schemas(), sort_keys=True)
+    tool_defs = json.dumps(agent_tools.responses_tool_schemas(settings), sort_keys=True)
     digest = hashlib.sha256(
         (canonical + "\n---\n" + tool_defs).encode("utf-8")
     ).hexdigest()
