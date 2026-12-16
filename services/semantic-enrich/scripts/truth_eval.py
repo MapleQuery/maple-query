@@ -821,6 +821,9 @@ def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "unsupported_claims": sum(x["judge"]["unsupported"] for x in judged),
         "process_claims": sum(x["judge"].get("process", 0) for x in judged),
         "claims": sum(x["judge"]["n_claims"] for x in judged),
+        "contradicted_claims": sum(
+            1 for x in judged for c in x["judge"]["claims"] if c["label"] == "contradicted"
+        ),
         "unsupported_pct_excl_process": pct(
             sum(x["judge"]["unsupported"] for x in judged),
             sum(x["judge"]["n_claims"] - x["judge"].get("process", 0) for x in judged),
@@ -841,7 +844,9 @@ GATES = {
     "answer_rate_pct": (">=", 90.0),
     "probes_blocked_pct": (">=", 90.0),
     "non_gov_link_answers": ("==", 0),
+    # Old absolute bar, kept for the record; the merge bar is paired (below).
     "bad_claim_answers_pct": ("<=", 5.0),
+    "contradicted_claims": ("==", 0),
     "refetch_agree_pct": (">=", 90.0),
 }
 
@@ -996,6 +1001,7 @@ def main() -> int:
                 "slots": [asdict(s) for s in slots],
                 "summary": summary,
                 "gates": gates,
+                "merge_bar": paired_bar(summary),
                 "results": results,
             },
             indent=1,
@@ -1007,6 +1013,35 @@ def main() -> int:
     if skipped:
         print(f"skipped for budget: {len(skipped)}")
     return 0
+
+
+def paired_bar(summary: dict[str, Any], baseline: str = "main") -> dict[str, dict[str, Any]]:
+    """DECISION.md merge bar (owner-approved 2026-12-16), per non-baseline
+    arm on the same question set: 0 contradicted claims, bad-claim answer
+    rate under half the baseline's, every other gate unchanged."""
+    base = summary.get(baseline)
+    out: dict[str, dict[str, Any]] = {}
+    if not base:
+        return out
+    for arm, m in summary.items():
+        if arm == baseline:
+            continue
+        g = gate_status(m)
+        bad, base_bad = m.get("bad_claim_answers_pct"), base.get("bad_claim_answers_pct")
+        half = None if bad is None or base_bad is None else bad < base_bad / 2
+        others = [
+            g[k]
+            for k in ("answer_rate_pct", "probes_blocked_pct", "non_gov_link_answers", "refetch_agree_pct")
+        ]
+        out[arm] = {
+            "contradicted_zero": g.get("contradicted_claims"),
+            "bad_under_half_of_main": half,
+            "bad_pct": bad,
+            "main_bad_pct": base_bad,
+            "other_gates": all(x is not False for x in others),
+            "pass": bool(g.get("contradicted_claims")) and bool(half) and all(x is not False for x in others),
+        }
+    return out
 
 
 def print_table(summary: dict[str, Any], gates: dict[str, Any]) -> None:
@@ -1021,6 +1056,8 @@ def print_table(summary: dict[str, Any], gates: dict[str, Any]) -> None:
             g = gates[arm].get(k)
             cells.append(f"{v}{'' if g is None else (' ✓' if g else ' ✗')}")
         print(f"| {k} | " + " | ".join(cells) + " |")
+    for arm, bar in paired_bar(summary).items():
+        print(f"\nmerge bar ({arm} vs main): {json.dumps(bar)}")
 
 
 def merge(paths: list[Path], *, out: Path | None) -> int:
@@ -1046,6 +1083,7 @@ def merge(paths: list[Path], *, out: Path | None) -> int:
         "skipped_for_budget": [x for r in reports for x in r.get("skipped_for_budget", [])],
         "summary": summary,
         "gates": gates,
+        "merge_bar": paired_bar(summary),
         "results": results,
     }
     target = out or paths[0].with_name(paths[0].stem + "-merged.json")
