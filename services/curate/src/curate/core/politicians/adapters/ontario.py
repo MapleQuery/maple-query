@@ -92,6 +92,11 @@ def tmh_expenses(ctx: AdapterContext) -> list[Draft]:
             r = dict(zip(TMH_COLUMNS, raw, strict=False))
             if not ctx.matches(r["name"]) or str(r["ministry"]).strip() != ministry:
                 continue
+            if str(r.get("title") or "").strip() != "Minister":
+                # Same name, but the row's role is staff ("Staff to Minister",
+                # "Provided support to the Premier"): not his own claim.
+                ctx.quarantine("name_match_but_staff_role", f"{year}:{r['start_date']}")
+                continue
             key = f"{year}:{r['start_date']}:{r['end_date']}:" + _h(
                 r["purpose"], r["destination"], r["total"], r["air_fare"], r["accommodation"], r["meals"]
             )

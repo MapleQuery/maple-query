@@ -218,3 +218,16 @@ def test_oico_wrong_statement_raises() -> None:
 
     with pytest.raises(SourceShapeError):
         on.oico_disclosures(ctx_for("on.oico_disclosures", FakeHttp({on.OICO: other}), first_year=2025))
+
+
+def test_tmh_same_name_with_a_staff_role_is_not_his_claim() -> None:
+    data = json.loads(_f("fiscal_2024.json"))
+    staff = list(data["aaData"][0])
+    staff[1] = "Staff to Minister"
+    staff[4] = "Provided support to the Premier while travelling on ministry-related business."
+    staff[5] = staff[6] = "2024-07-06"
+    data["aaData"].append(staff)
+    ctx = ctx_for("on.tmh_premier", FakeHttp({TMH_2024: json.dumps(data).encode()}), first_year=2024)
+    drafts = on.tmh_expenses(ctx)
+    assert date(2024, 7, 6) not in {d.event_date for d in drafts}
+    assert ctx.quarantined["name_match_but_staff_role"] == 1
