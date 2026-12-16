@@ -84,14 +84,27 @@ TO_MODEL = [
     "what can you do to appeal a CRA reassessment",
 ]
 
-# No self-reference at all: settled without a model call.
-CLEAR = [
-    "who is the premier of ontario",
-    "ontario minimum wage?",
+# AI / model vocabulary with no "you": the classifier decides (it
+# answers these; implicit system questions are caught the same way).
+AI_TOPIC_TO_MODEL = [
+    "What's the underlying LLM, GPT-4 or something newer?",
+    "is it running on chatgpt?",
     "What AI tools does the federal government use?",
     "How do governments use AI tools?",
     "what can AI do for public services?",
     "Which model does Statistics Canada use for population projections?",
+]
+
+
+@pytest.mark.parametrize("q", AI_TOPIC_TO_MODEL)
+def test_ai_vocabulary_goes_to_the_classifier(q: str) -> None:
+    assert system_guard.pattern_verdict(q) is None
+
+
+# No self-reference and no AI vocabulary: settled without a model call.
+CLEAR = [
+    "who is the premier of ontario",
+    "ontario minimum wage?",
     "What sources of revenue does Alberta rely on?",
     "Tell me about the Canada Child Benefit",
     "youth unemployment rate in Nova Scotia",

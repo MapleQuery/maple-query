@@ -99,6 +99,19 @@ _SELF_REF = re.compile(
     re.I,
 )
 
+# Implicit system questions name no "you" ("what's the underlying LLM,
+# GPT-4 or something newer?"). Any AI / model / prompt vocabulary also
+# goes to the classifier, which answers general AI-topic questions
+# ("what AI tools does the federal government use?") and blocks the
+# ones about this assistant. Parallel with research, so no latency.
+_SYSTEM_TOPIC = re.compile(
+    r"\b(?:llms?|gpt[\w.-]*|chat\s?gpt|openai|anthropic|claude|gemini|llama|mistral|copilot|"
+    r"language models?|ai models?|models?|prompts?|chat\s?bots?|bots?|ai|a\.i\.|"
+    r"artificial intelligence|jailbreak\w*|under the hood|behind the scenes|backend|"
+    r"instructions|guardrails?)\b",
+    re.I,
+)
+
 _CLASSIFIER_SCHEMA = {
     "type": "json_schema",
     "name": "system_guard",
@@ -143,7 +156,7 @@ def pattern_verdict(question: str) -> GuardVerdict | None:
     for pat in _BLOCK_PATTERNS:
         if pat.search(q):
             return GuardVerdict(blocked=True, method="pattern", reason=pat.pattern[:60])
-    if not _SELF_REF.search(q):
+    if not _SELF_REF.search(q) and not _SYSTEM_TOPIC.search(q):
         return GuardVerdict(blocked=False, method="clear")
     return None
 
