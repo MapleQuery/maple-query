@@ -612,7 +612,8 @@ _FIND_POLITICIAN: dict[str, Any] = {
 _PARLIAMENT_VOTES: dict[str, Any] = {
     "name": "parliament_votes",
     "description": (
-        "Recorded House of Commons votes. With `politician` (a slug): how "
+        "Recorded House of Commons votes. With `politician` (a name or "
+        "the slug from find_politician): how "
         "that MP voted (their_ballot), newest first. With `bill` (C-4, "
         "S-209 or 45-1/C-4): every vote on the bill with result and a "
         "per-party breakdown; with both, that MP's ballot on each. "
@@ -655,8 +656,10 @@ _POLITICIAN_SPEECHES: dict[str, Any] = {
     "name": "politician_speeches",
     "description": (
         "What an MP said in the House (Hansard), newest first: excerpts "
-        "with date, debate topic and link. `query` keeps speeches about a "
-        "subject (scans their last 300); `since` is an ISO date."
+        "with date, debate topic and link, from the last 8 sitting days "
+        "of Hansard only (older debates: fetch_gov_document on "
+        "ourcommons.ca). `query` keeps speeches about a subject; `since` "
+        "is an ISO date."
     ),
     "parameters": {
         "type": "object",
@@ -796,7 +799,7 @@ class LoopState:
     statcan_tables: dict[str, str] = field(default_factory=dict)
     # open.canada.ca DataStore resources read live: resource_id → title.
     opencanada_tables: dict[str, str] = field(default_factory=dict)
-    # Parliament records cited this turn: openparliament.ca URL → label.
+    # Parliament records cited this turn: ourcommons.ca / parl.ca URL → label.
     parliament_refs: dict[str, str] = field(default_factory=dict)
     # ── best-effort research (2026-12) ──
     # Every http(s) URL any tool returned this turn. The answer
@@ -830,7 +833,7 @@ class ToolContext:
     statcan: StatCanClient | None = None
     # Live open.canada.ca client; None = the process-wide default.
     opencanada: OpenCanadaClient | None = None
-    # Live openparliament.ca client; None = the process-wide default.
+    # Live House of Commons / LEGISinfo client; None = the process-wide default.
     parliament: ParliamentClient | None = None
 
 
@@ -1979,7 +1982,7 @@ def _parliament_result(
             source="parliament",
             table_id=tool,
             title=label,
-            url="https://openparliament.ca",
+            url="https://www.parl.ca/legisinfo/en" if tool == "find_bills" else "https://www.ourcommons.ca",
             request={k: v for k, v in args.items() if v not in (None, "")},
             row_count=len(rows),
             rows=[{k: v for k, v in r.items() if k != "url"} for r in rows][:200],
@@ -1989,7 +1992,10 @@ def _parliament_result(
         "status": "ok",
         "row_count": len(rows),
         "rows": rows,
-        "cite_as": "link each record's `url`, e.g. [vote 45-1/8](https://openparliament.ca/votes/45-1/8/)",
+        "cite_as": (
+            "link each record's `url`, e.g. "
+            "[vote 45-1/250](https://www.ourcommons.ca/members/en/votes/45/1/250)"
+        ),
         **extra,
     }
 
@@ -1998,7 +2004,7 @@ def _parliament_error(exc: Exception) -> dict[str, Any]:
     return {
         "status": "source_error",
         "reason": "parliament_unavailable",
-        "message": f"openparliament.ca did not answer ({exc}). Say so; do not guess the record.",
+        "message": f"ourcommons.ca / LEGISinfo did not answer ({exc}). Say so; do not guess the record.",
     }
 
 

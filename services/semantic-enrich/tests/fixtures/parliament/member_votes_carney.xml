@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trimmed from https://www.ourcommons.ca/members/en/mark-carney(28286)/votes/xml (2026-12-16) -->
+<ArrayOfMemberVote>
+  <MemberVote>
+    <PersonId>28286</PersonId>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-12-08T18:25:46</DecisionEventDateTime>
+    <DecisionDivisionNumber>250</DecisionDivisionNumber>
+    <DecisionDivisionSubject>3rd reading and adoption of Bill C-44, An Act for granting to His Majesty certain sums of money for the federal public administration for the fiscal year ending March 31, 2027</DecisionDivisionSubject>
+    <DecisionResultName>Agreed To</DecisionResultName>
+    <DecisionDivisionNumberOfYeas>168</DecisionDivisionNumberOfYeas>
+    <DecisionDivisionNumberOfNays>151</DecisionDivisionNumberOfNays>
+    <DecisionDivisionNumberOfPaired>8</DecisionDivisionNumberOfPaired>
+    <DecisionDivisionDocumentTypeName>Legislative Process</DecisionDivisionDocumentTypeName>
+    <DecisionDivisionDocumentTypeId>98</DecisionDivisionDocumentTypeId>
+    <BillNumberCode>C-44</BillNumberCode>
+    <PersonOfficialFirstName>Mark</PersonOfficialFirstName>
+    <PersonOfficialLastName>Carney</PersonOfficialLastName>
+    <ProvinceTerritoryName>Ontario</ProvinceTerritoryName>
+    <ConstituencyName>Nepean</ConstituencyName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <VoteValueName>Yea</VoteValueName>
+    <IsVoteYea>true</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+  </MemberVote>
+  <MemberVote>
+    <PersonId>28286</PersonId>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-12-08T18:15:47</DecisionEventDateTime>
+    <DecisionDivisionNumber>249</DecisionDivisionNumber>
+    <DecisionDivisionSubject>Concurrence at report stage of Bill C-44, An Act for granting to His Majesty certain sums of money for the federal public administration for the fiscal year ending March 31, 2027</DecisionDivisionSubject>
+    <DecisionResultName>Agreed To</DecisionResultName>
+    <DecisionDivisionNumberOfYeas>168</DecisionDivisionNumberOfYeas>
+    <DecisionDivisionNumberOfNays>151</DecisionDivisionNumberOfNays>
+    <DecisionDivisionNumberOfPaired>8</DecisionDivisionNumberOfPaired>
+    <DecisionDivisionDocumentTypeName>Legislative Process</DecisionDivisionDocumentTypeName>
+    <DecisionDivisionDocumentTypeId>98</DecisionDivisionDocumentTypeId>
+    <BillNumberCode>C-44</BillNumberCode>
+    <PersonOfficialFirstName>Mark</PersonOfficialFirstName>
+    <PersonOfficialLastName>Carney</PersonOfficialLastName>
+    <ProvinceTerritoryName>Ontario</ProvinceTerritoryName>
+    <ConstituencyName>Nepean</ConstituencyName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <VoteValueName>Yea</VoteValueName>
+    <IsVoteYea>true</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+  </MemberVote>
+  <MemberVote>
+    <PersonId>28286</PersonId>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-12-08T17:55:37</DecisionEventDateTime>
+    <DecisionDivisionNumber>247</DecisionDivisionNumber>
+    <DecisionDivisionSubject>Concurrence in estimates (Supplementary Estimates (B) for the fiscal year ending March 31, 2027)</DecisionDivisionSubject>
+    <DecisionResultName>Agreed To</DecisionResultName>
+    <DecisionDivisionNumberOfYeas>168</DecisionDivisionNumberOfYeas>
+    <DecisionDivisionNumberOfNays>151</DecisionDivisionNumberOfNays>
+    <DecisionDivisionNumberOfPaired>8</DecisionDivisionNumberOfPaired>
+    <DecisionDivisionDocumentTypeName>Supply</DecisionDivisionDocumentTypeName>
+    <DecisionDivisionDocumentTypeId>53</DecisionDivisionDocumentTypeId>
+    <BillNumberCode />
+    <PersonOfficialFirstName>Mark</PersonOfficialFirstName>
+    <PersonOfficialLastName>Carney</PersonOfficialLastName>
+    <ProvinceTerritoryName>Ontario</ProvinceTerritoryName>
+    <ConstituencyName>Nepean</ConstituencyName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <VoteValueName>Yea</VoteValueName>
+    <IsVoteYea>true</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+  </MemberVote>
+</ArrayOfMemberVote>

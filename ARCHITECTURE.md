@@ -21,7 +21,7 @@ never through direct calls.
                            bq.raw.rows          bq.semantic.columns └─────┬─────┘
                            bq.raw.column_index  (summaries+embeddings)    │ live APIs
                                                                           ▼
-                                         StatCan WDS · open.canada.ca DataStore · openparliament.ca
+                                         StatCan WDS · open.canada.ca DataStore · ourcommons.ca / LEGISinfo
 
                    ┌──────────────┐
   openparliament ─▶│ Normalize    │ ──▶ bq.curated.people / person_names /
@@ -59,11 +59,11 @@ in `services/semantic-enrich`) instead of copying them into BigQuery:
   CKAN filters server-side; grouping, sums and amendment de-duplication
   run in `core/opencanada_tools.py` over at most 30,000 matching rows.
 
-- **Live** (openparliament.ca API): the House of Commons record —
-  MPs, recorded votes with per-party breakdowns, bills and their status,
-  Hansard speeches. A volunteer-run mirror of ourcommons.ca / LEGISinfo,
-  so the client identifies itself, caches slow-changing lists and caps
-  detail fetches per call.
+- **Live** (ourcommons.ca XML, LEGISinfo JSON, Hansard sitting XML): the
+  House of Commons record from Parliament's own sites: MPs, recorded
+  divisions with per-party breakdowns, bills and their status, and
+  speeches from the last 8 sitting days. Slow lists are cached and detail
+  fetches are capped per call.
 
 Rule of thumb for a new source: mirror it only when the publisher has no
 query API, or when answering needs joins across its raw rows. Otherwise

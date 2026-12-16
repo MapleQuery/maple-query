@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trimmed from https://www.ourcommons.ca/members/en/votes/45/1/147/xml (2026-12-16) -->
+<ArrayOfVoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Mr.</PersonShortSalutation>
+    <ConstituencyName>Edmonton Manning</ConstituencyName>
+    <VoteValueName>Yea</VoteValueName>
+    <PersonOfficialFirstName>Ziad</PersonOfficialFirstName>
+    <PersonOfficialLastName>Aboultaif</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Alberta</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <IsVoteYea>true</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>89156</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Ms.</PersonShortSalutation>
+    <ConstituencyName>Oakville West</ConstituencyName>
+    <VoteValueName>Nay</VoteValueName>
+    <PersonOfficialFirstName>Sima</PersonOfficialFirstName>
+    <PersonOfficialLastName>Acan</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <IsVoteYea>false</IsVoteYea>
+    <IsVoteNay>true</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>123092</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Mr.</PersonShortSalutation>
+    <ConstituencyName>Parry Sound—Muskoka</ConstituencyName>
+    <VoteValueName>Yea</VoteValueName>
+    <PersonOfficialFirstName>Scott</PersonOfficialFirstName>
+    <PersonOfficialLastName>Aitchison</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <IsVoteYea>true</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>105340</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Mr.</PersonShortSalutation>
+    <ConstituencyName>Mississauga Centre</ConstituencyName>
+    <VoteValueName>Nay</VoteValueName>
+    <PersonOfficialFirstName>Fares</PersonOfficialFirstName>
+    <PersonOfficialLastName>Al Soud</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <IsVoteYea>false</IsVoteYea>
+    <IsVoteNay>true</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>123033</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Mr.</PersonShortSalutation>
+    <ConstituencyName>Okanagan Lake West—South Kelowna</ConstituencyName>
+    <VoteValueName>Yea</VoteValueName>
+    <PersonOfficialFirstName>Dan</PersonOfficialFirstName>
+    <PersonOfficialLastName>Albas</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>British Columbia</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <IsVoteYea>true</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>72029</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Mr.</PersonShortSalutation>
+    <ConstituencyName>Brampton—Chinguacousy Park</ConstituencyName>
+    <VoteValueName>Nay</VoteValueName>
+    <PersonOfficialFirstName>Shafqat</PersonOfficialFirstName>
+    <PersonOfficialLastName>Ali</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <IsVoteYea>false</IsVoteYea>
+    <IsVoteNay>true</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>110339</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Mr.</PersonShortSalutation>
+    <ConstituencyName>Pierre-Boucher—Les Patriotes—Verchères</ConstituencyName>
+    <VoteValueName>Nay</VoteValueName>
+    <PersonOfficialFirstName>Xavier</PersonOfficialFirstName>
+    <PersonOfficialLastName>Barsalou-Duval</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Quebec</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Bloc Québécois</CaucusShortName>
+    <IsVoteYea>false</IsVoteYea>
+    <IsVoteNay>true</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>88422</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Mr.</PersonShortSalutation>
+    <ConstituencyName>St. Catharines</ConstituencyName>
+    <VoteValueName>Yea</VoteValueName>
+    <PersonOfficialFirstName>Chris</PersonOfficialFirstName>
+    <PersonOfficialLastName>Bittle</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <IsVoteYea>true</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>false</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>88934</PersonId>
+  </VoteParticipant>
+  <VoteParticipant>
+    <ParliamentNumber>45</ParliamentNumber>
+    <SessionNumber>1</SessionNumber>
+    <DecisionEventDateTime>2026-06-10T15:35:03</DecisionEventDateTime>
+    <DecisionDivisionNumber>147</DecisionDivisionNumber>
+    <PersonShortSalutation>Ms.</PersonShortSalutation>
+    <ConstituencyName>Kildonan—St. Paul</ConstituencyName>
+    <VoteValueName>Paired</VoteValueName>
+    <PersonOfficialFirstName>Raquel</PersonOfficialFirstName>
+    <PersonOfficialLastName>Dancho</PersonOfficialLastName>
+    <ConstituencyProvinceTerritoryName>Manitoba</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <IsVoteYea>false</IsVoteYea>
+    <IsVoteNay>false</IsVoteNay>
+    <IsVotePaired>true</IsVotePaired>
+    <DecisionResultName>Negatived</DecisionResultName>
+    <PersonId>105521</PersonId>
+  </VoteParticipant>
+</ArrayOfVoteParticipant>

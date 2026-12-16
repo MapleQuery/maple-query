@@ -1,0 +1,359 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trimmed from https://www.ourcommons.ca/Content/House/451/Debates/182/HAN182-E.XML (2026-12-16) -->
+<Hansard xml:lang="EN" id="13774127">
+  <ExtractedInformation>
+    <ExtractedItem Name="InstitutionDebate">House of Commons Debates</ExtractedItem>
+    <ExtractedItem Name="Volume">Volume 152</ExtractedItem>
+    <ExtractedItem Name="Number">No. 182</ExtractedItem>
+    <ExtractedItem Name="Session">1st SESSION</ExtractedItem>
+    <ExtractedItem Name="Parliament">45th PARLIAMENT</ExtractedItem>
+    <ExtractedItem Name="Date">Wednesday, December 9, 2026</ExtractedItem>
+    <ExtractedItem Name="SpeakerName">Speaker: The Honourable Francis Scarpaleggia</ExtractedItem>
+    <ExtractedItem Name="Institution">HOUSE OF COMMONS</ExtractedItem>
+    <ExtractedItem Name="Country">CANADA</ExtractedItem>
+    <ExtractedItem Name="TOCNote">(Table of Contents appears at back of this issue.)</ExtractedItem>
+    <ExtractedItem Name="HeaderTitle">COMMONS DEBATES</ExtractedItem>
+    <ExtractedItem Name="HeaderDate">December 9, 2026</ExtractedItem>
+    <ExtractedItem Name="MetaDocumentCategory">DEBATES</ExtractedItem>
+    <ExtractedItem Name="MetaTitle">No. 182</ExtractedItem>
+    <ExtractedItem Name="MetaTitleEn">No. 182</ExtractedItem>
+    <ExtractedItem Name="MetaTitleFr">N<Sup>o</Sup> 182</ExtractedItem>
+    <ExtractedItem Name="MetaVolumeNumber">Volume 152</ExtractedItem>
+    <ExtractedItem Name="MetaNumberNumber">182</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumDay">09</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumMonth">12</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumYear">2026</ExtractedItem>
+    <ExtractedItem Name="MetaCreationTime">2026/12/09 14:00:00</ExtractedItem>
+    <ExtractedItem Name="InstitutionDebateFr">Débats de la Chambre des communes</ExtractedItem>
+    <ExtractedItem Name="InstitutionDebateEn">House of Commons Debates</ExtractedItem>
+    <ExtractedItem Name="MetaInstitution">House Of Commons</ExtractedItem>
+    <ExtractedItem Name="SessionNumber">1</ExtractedItem>
+    <ExtractedItem Name="ParliamentNumber">45</ExtractedItem>
+    <ExtractedItem Name="InCameraNote">
+    </ExtractedItem>
+  </ExtractedInformation>
+  <HansardBody>
+    <OrderOfBusiness id="13774136" Rubric="StatementsByMembers">
+      <OrderOfBusinessTitle>Statements by Members</OrderOfBusinessTitle>
+      <SubjectOfBusiness id="13774143">
+        <SubjectOfBusinessTitle>Holiday Greetings</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Sawatzky" id="13774144">
+            <PersonSpeaking>
+              <Affiliation DbId="318139" Type="2">Jake Sawatzky (New Westminster—Burnaby—Maillardville, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634298"> Mr. Speaker, I rise today to wish a merry Christmas and happy holidays to my wonderful constituents in New Westminster—Burnaby—Maillardville. As we wrap up 2026, I want to thank all of them for their support. Through hundreds of events and meetings, and thousands of emails, I have had the opportunity to connect with so many of them, and I look forward to continuing that work in the year ahead.</ParaText>
+              <ParaText id="9634299">Whether it was securing $85 million for supportive housing in Burnaby, up to $4.3 million for active transportation in Queensborough and New Westminster, or $3 million for public safety in Coquitlam and New Westminster, we have worked hard to make sure that our community's priorities are heard and supported.</ParaText>
+              <Timestamp Hr="14" Mn="05">(1405)</Timestamp>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774152">
+        <SubjectOfBusinessTitle>Holiday Greetings</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Roberts" id="13774153">
+            <PersonSpeaking>
+              <Affiliation DbId="317781" Type="2">Anna Roberts (King—Vaughan, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634309">Mr. Speaker, as Christmas approaches, Canadians across our great country are preparing to gather with family and friends to celebrate this special time of year. The heart of Christmas is the birth of Jesus Christ, a story that reminds us of the importance of faith, hope, love and kindness.</ParaText>
+              <ParaText id="9634310">While many of us are fortunate enough to celebrate surrounded by our loved ones, let us remember those who are alone, those who are struggling and those who are spending their first Christmas without someone they love. Let us carry the spirit of Christmas into our communities by lending a hand to those in need. Let us also recognize our first responders, who will be on call to keep us safe.</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+    </OrderOfBusiness>
+    <OrderOfBusiness id="13774309" Rubric="OralQuestionPeriod">
+      <OrderOfBusinessTitle>Oral Questions</OrderOfBusinessTitle>
+      <SubjectOfBusiness id="13774256">
+        <Timestamp Hr="14" Mn="25">(1425)</Timestamp>
+        <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+        <SubjectOfBusinessTitle>The Economy</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774255">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634364"> Merry Christmas, Mr. Speaker. Unfortunately, Canadians got a lump of coal in their stockings today. The Liberal <Affiliation DbId="314774" Type="1">Prime Minister</Affiliation>'s inflationary policies forced the Bank of Canada to raise interest rates on Canadians, who are already carrying too much debt. This means higher mortgage payments and higher car payments.</ParaText>
+              <ParaText id="9634365">The Governor of the Bank of Canada said that Canadians are struggling to pay their bills because of inflation. Children will be getting fewer presents, and their Christmas stockings will be empty.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774259">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634367">Mr. Speaker, I would like to wish the Leader of the Opposition and all members of the House happy holidays.</ParaText>
+              <ParaText id="9634368">The Governor of the Bank of Canada is always right, and today the Governor of the Bank of Canada said that the Canadian economy is resilient, that the economy will pick up next year, that the Canadian economy is creating good jobs in the private sector and that our exports will diversify at a pace never seen before.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774261">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634369">Mr. Speaker, the Prime Minister is telling Canadians that if they are paying more on their mortgages or if they are paying more on their debts, which are at record levels among G7 countries, that means times are good and we should celebrate the rising costs.</ParaText>
+              <ParaText id="9634370">Could the Prime Minister be any more out of touch with reality? According to the Governor of the Bank of Canada, many Canadians are already having trouble keeping up with the cost of living. They do not need the added burden of high inflation.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774264">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634372">Mr. Speaker, as the Governor of the Bank of Canada said, global inflation is the cause of inflation here in Canada.</ParaText>
+              <ParaText id="9634373">Canada's inflation rate is one percentage point below the United States. Our economy is more resilient and will pick up next year. Canada is strong. Canada is good.</ParaText>
+            </Content>
+          </Intervention>
+          <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774266">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634374">Mr. Speaker, I wish a merry Christmas to everyone, but today, the Prime Minister delivered indebted Canadians another lump of coal in their stockings. Increased interest rates are the result of Liberal inflation, which forced the Bank to respond today. According to the Bank governor, “Many Canadians are...having trouble keeping up with the cost of living. They don't need the added burden of high inflation”, but unfortunately, that is exactly what they got. Inflation has now risen for four months in a row faster than wages. </ParaText>
+              <ParaText id="9634375">That means fewer gifts for kids. Is that the <Affiliation DbId="314774" Type="1">Prime Minister</Affiliation>'s Christmas present to Canadians?</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774271">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634376"> Mr. Speaker, the Grinch is back. I hope Cindy-Boo Who meets him before the end of question period. </ParaText>
+              <ParaText id="9634377">What the Governor of the Bank of Canada said today is that the Canadian economy “is on a better footing.” The Canadian economy is resilient. The Canadian economy is going to accelerate next year. We have interest rates at a neutral level. Also quoting the Governor of the Bank of Canada, we are at a level one percentage point below the United States, with a Canadian economy that is growing, transforming and becoming more independent, more resilient and better for all.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774273">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634378"> Mr. Speaker, indeed the Grinch is back. I did not want to call the Prime Minister that directly on this festive occasion, but I will note that it is not so festive for Canadians. As the governor said, inflation is too high. Colleagues should know we are becoming concerned that it is not going to come back down by itself. We know this is going to hurt people. It is going to be difficult. Allowing inflation to keep running well above the target is going to hurt all Canadians. That means empty stockings, empty stomachs and empty chairs around the Christmas dinner table.</ParaText>
+              <ParaText id="9634379">Will the Prime Minister really look Canadians in the eye and say it is good news? </ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="14" Mn="30">(1430)</Timestamp>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774276">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634380"> Mr. Speaker, the government is transforming the Canadian economy, which was just confirmed by the Governor of the Bank of Canada. He just confirmed that the economy is on a better footing. He just confirmed that the economy is more resilient. He just confirmed that the bank expects the economy to accelerate next year.</ParaText>
+              <ParaText id="9634381">We have the highest non-U.S. exports in over four decades. Business investment is accelerating. Productivity is accelerating. Per capita incomes are growing. Canadians are getting to work, and we are just getting started.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774278">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634382">Mr. Speaker, that they are just getting started is precisely what Canadians have to worry about most. He stated an absolute falsehood that the per capita incomes are growing. Actually, they are shrinking. They have shrunk for four months in a row as inflation has outpaced income growth. That is a real pay cut for Canadians. </ParaText>
+              <ParaText id="9634383">In fact, the Prime Minister says the economy is good. The economy is grocery bills. It is mortgage payments. It is the bank balance the single mom has when she opens up to check if she can afford gifts for her kids. On all those fronts, the economy is worse and worse.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774281">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634385"> Mr. Speaker, south of the border, they have been attacking our economy. They have tried to take presents away from Canadians. The government has been helping with Canadians to build this economy. </ParaText>
+              <ParaText id="9634386">Let me remind the leader of the opposition of something called the private sector. The private sector has created a quarter of a million jobs on net since this government came into place. We are just getting started investing in this economy and building Canada strong.</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774607">
+        <Timestamp Hr="15" Mn="00">(1500)</Timestamp>
+        <SubjectOfBusinessTitle>The Economy</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Vis" id="13774437">
+            <PersonSpeaking>
+              <Affiliation DbId="317906" Type="2">Brad Vis (Mission—Matsqui—Abbotsford, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634488"> Mr. Speaker, despite promising to amend the $1-million threshold for the regional tariff response initiative, the regional development agencies have failed to do so. Secondly, processing times for applications are still beyond what the government promised to do. </ParaText>
+              <ParaText id="9634489">Why?</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Joly" id="13774439">
+            <PersonSpeaking>
+              <Affiliation DbId="318681" Type="96">Hon. Mélanie Joly (Minister of Industry and Minister responsible for Canada Economic Development for Quebec Regions, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634490">Mr. Speaker, we have been able to support more than 15,000 businesses across the country. We have also been able to protect 60,000 jobs because of the support of the RDAs. That is exactly why, as the trade war continues, we will be there supporting many businesses and supporting workers.</ParaText>
+              <ParaText id="9634491">I am looking forward to working with my colleague, because this should not be a partisan issue. This should be us working together to make sure that we are building Canada strong but also fighting this trade war.</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+      <SubjectOfBusiness id="13774500">
+        <SubjectOfBusinessTitle>The Economy</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Roberts" id="13774499">
+            <PersonSpeaking>
+              <Affiliation DbId="317781" Type="2">Anna Roberts (King—Vaughan, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634536"> Mr. Speaker, Feed Ontario's 2026 report reflects that the fastest-growing users were older adults aged 65 and older, of whom 56% were women. </ParaText>
+              <ParaText id="9634537">More Ontarians are being forced to rely on food banks because of the Liberal government's affordability crisis. It promotes its grocery benefit, which is nothing more than a band-aid solution.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="McLean (Esquimalt—Saanich—Sooke)" id="13774502">
+            <PersonSpeaking>
+              <Affiliation DbId="318706" Type="5">Hon. Stephanie McLean (Secretary of State (Seniors), Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634539"> Mr. Speaker, the government is addressing food poverty and ensuring that seniors are taken care of across this country in several ways, not only through the groceries and essentials benefit that I was happy to hear the member opposite finally talk about, but also through the federal fuel excise tax suspension. This is helping people right at the pumps. </ParaText>
+              <ParaText id="9634540">Automatic tax filing will help ensure that vulnerable people and seniors across Canada get the benefits they deserve. This helps put money in their pockets, particularly during tough economic times like our country is facing right now with the sovereignty crisis and tariffs from the United States.</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+    </OrderOfBusiness>
+    <OrderOfBusiness id="13774527" Rubric="RoutineProceedings">
+      <OrderOfBusinessTitle>Routine Proceedings</OrderOfBusinessTitle>
+      <SubjectOfBusiness id="13774554">
+        <SubjectOfBusinessTitle>Sovereignty, Cybersecurity and AI</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Carney" id="13774533">
+            <PersonSpeaking>
+              <Affiliation DbId="314774" Type="1">Right Hon. Mark Carney (Prime Minister, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634556"> Mr. Speaker, I rise today to address how our government is responding to new determinants of Canadian sovereignty, particularly the threats from cyber and artificial intelligence. For generations, Canada's security and prosperity have rested on three international foundations: our geography, our deep integration with the United States and the rules-based international order. Each of these foundations is now being shaken. New technologies and weapons systems are shrinking distance, economic integration is being weaponized and power is increasingly contested, multipolar and unconstrained. As a result, the determinants of sovereignty have changed.</ParaText>
+              <Timestamp Hr="15" Mn="20">(1520)</Timestamp>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <ParaText id="9634557">A country that cannot ensure its own food or energy supply or its own defence has few options. To ensure our sovereignty, we must also be able to secure our communications, protect our data, and safeguard the infrastructure and systems on which our modern economies depend.</ParaText>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <Timestamp Hr="15" Mn="25">(1525)</Timestamp>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+            </Content>
+          </Intervention>
+          <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13774540">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634575">Mr. Speaker, the Conservative opposition is committed to protecting Canadians from new and traditional threats, including technological threats.</ParaText>
+              <ParaText id="9634576">That is why I am rising here today to speak to the current situation and the government's response to these threats.</ParaText>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="15" Mn="30">(1530)</Timestamp>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774545">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634586">It is obviously inappropriate, but I did not see who uttered that remark. </ParaText>
+              <ParaText id="9634587">The hon. Leader of the Opposition may continue. </ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Interjection" ToC="No" id="13774546">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634588">The <Affiliation DbId="317577" Type="2">Prime Minister</Affiliation> should ask his caucus to take national security more seriously than to try to shut us down.</ParaText>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <ParaText id="9634589">The Prime Minister is prioritizing huge handouts worth billions of dollars to corporations tied to the Liberal government, while at the same time cutting funding to the security services that are responsible for protecting Canadians from cyber-attacks.</ParaText>
+              <Timestamp Hr="15" Mn="35">(1535)</Timestamp>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+            </Content>
+          </Intervention>
+          <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Blanchet" id="13774549">
+            <PersonSpeaking>
+              <Affiliation DbId="317824" Type="2">Yves-François Blanchet (Beloeil—Chambly, BQ)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634599">Mr. Speaker, there is an allegory titled <I>The Sorcerer's Apprentice</I> that was written by Goethe in 1797 and adapted by Disney in 1940. It is the story of a dangerous act of recklessness. I invite everyone to watch the film. I think it may make them laugh, but above all, I hope it makes them think. What the <Affiliation DbId="314774" Type="1">Prime Minister</Affiliation>'s statement really seems to be saying is that starting next year, the Liberal government intends to step on the gas when it comes to artificial intelligence, without the caution that everyone is calling for.</ParaText>
+              <ParaText id="9634600">People often forget that, right alongside all this, there is the question of human intelligence, the social sciences, ethics and prudence when dealing with a creature that, by its creators' own admission, is beyond our understanding.</ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="15" Mn="40">(1540)</Timestamp>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774553">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634607">I must interrupt the hon. member.</ParaText>
+              <ParaText id="9634608">There are a lot of conversations going on in the House. This is an important subject, and we need to listen to what the parties have to say.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Interjection" ToC="No" id="13774555">
+            <PersonSpeaking>
+              <Affiliation DbId="317824" Type="2">Yves-François Blanchet</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634610">Mr. Speaker, the <Affiliation DbId="314774" Type="1">Prime Minister</Affiliation> wanted us to see his speech as a declaration of independence from the American AI giants. We saw this play out before when the topic was culture, a culture that AI is copying, cannibalizing and homogenizing for a couple of bucks. We say no thanks, because we are also picking up hints about removing the checks and balances put in place to guard against the possibility of an executive branch that is determined to decide everything on its own, in the interest of private companies, and is unwilling to be held accountable by elected officials.</ParaText>
+              <ParaText id="9634611">The Prime Minister also talked about cybersecurity, but without grasping the issue. Considering the recent cyber-attacks on the federal government, Canadian businesses and Canadian financial institutions, improving cybersecurity is a must. However, maybe he should be talking about laws and protections. We might have to wait a long time, though, if that would mean slowing down, limiting or compromising his cronies' profits. </ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="15" Mn="45">(1545)</Timestamp>
+          <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774556">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634615">Again, I would just remind members to keep the noise level down as much as possible.</ParaText>
+              <ParaText id="9634616">I see the hon. member for Vancouver Kingsway rising on a point of order.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Interjection" ToC="No" id="13774557">
+            <PersonSpeaking>
+              <Affiliation DbId="318235" Type="2">Don Davies</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634617">Mr. Speaker, I request unanimous consent to respond to the ministerial statement on behalf of the New Democratic Party.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774560">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634618">Is it agreed?</ParaText>
+              <ParaText id="9634619">
+                <B>Some hon. members:</B> Agreed</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="Yes" ToCText="Davies (Vancouver Kingsway)" id="13774561">
+            <PersonSpeaking>
+              <Affiliation DbId="318235" Type="2">Don Davies (Vancouver Kingsway, NDP)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634620">Mr. Speaker, the assumptions that have guided Canadian foreign policy for decades are in need of serious reconsideration. The world is confronting a level of instability, violent conflict and geopolitical tension not seen in generations. In Davos, the <Affiliation DbId="314774" Type="1">Prime Minister</Affiliation> rightly acknowledged that the certainties of the past can no longer be taken for granted and that nostalgia is not a strategy, yet the government's approach to strategic autonomy seems to be leaning heavily on a nostalgia of its own.</ParaText>
+              <ParaText id="9634621"> Strategic autonomy demands that Canada reclaim control over our economic future. Instead, the Liberal government's reliance on tax cuts for the wealthy, deregulation and trickle-down theory embraces the very orthodoxy that diminished our economic sovereignty and left us more vulnerable to external shocks in the first place. We see that mindset reflected in Bill <Document DbId="14223396" Type="3">C-39</Document>, where the government is prepared to violate workers' rights, environmental protections and indigenous rights to please and court foreign investment.</ParaText>
+              <Timestamp Hr="15" Mn="50">(1550)</Timestamp>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="15" Mn="55">(1555)</Timestamp>
+          <Intervention Type="Interjection" ToC="No" id="13774568">
+            <PersonSpeaking>
+              <Affiliation DbId="317902" Type="2">Elizabeth May</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634635">Mr. Speaker, I stand on a point of order. I would be deeply grateful for the opportunity to reply.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774569">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634636"> All those opposed to the hon. member speaking, please say nay.</ParaText>
+              <ParaText id="9634637">It is agreed.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Statement" ToC="Yes" ToCText="May" id="13774570">
+            <PersonSpeaking>
+              <Affiliation DbId="317902" Type="2">Elizabeth May (Saanich—Gulf Islands, GP)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634639"> Mr. Speaker, I thank all the members, and I apologize that I am not there in person. I much prefer, as all of my dear colleagues will know, to be able to speak with them in person.</ParaText>
+              <ParaText id="9634640">I am aware there is a lot of noise in the chamber. As the hon. member for <Affiliation DbId="318235" Type="2">Vancouver Kingsway</Affiliation> was speaking, I realized that even though he was present in the chamber, it was an obstacle.</ParaText>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+              <Timestamp Hr="16" Mn="00">(1600)</Timestamp>
+              <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+              <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+            </Content>
+          </Intervention>
+          <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13774577">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9634658">It is my duty, pursuant to Standing Order 38, to inform the House that the questions to be raised tonight at the time of adjournment are as follows: the hon. member for <Affiliation DbId="317903" Type="2">Nanaimo—Ladysmith</Affiliation>, Government Priorities; the hon. member for <Affiliation DbId="318212" Type="2">Kitchener South—Hespeler</Affiliation>, Health.</ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+    </OrderOfBusiness>
+  </HansardBody>
+</Hansard>
