@@ -596,7 +596,9 @@ JUDGE_RUBRIC = (
     "official sources. Split the ANSWER into its atomic claims (skip the closing 'Coverage:' "
     "line). Label each claim against the EVIDENCE (the full text of every cited source plus "
     "the tool results):\n"
-    "- supported: the evidence states it (numbers within rounding).\n"
+    "- supported: the evidence states it (numbers within rounding), or it follows by plain "
+    "arithmetic or comparison from figures/dates the evidence states (a difference, a sum, "
+    "'A's term was longer than B's' from both date ranges).\n"
     "- unsupported: no evidence either way (e.g. stated from memory).\n"
     "- contradicted: the evidence says otherwise.\n"
     "- overreach: stronger than the evidence allows, e.g. 'none'/'total'/'all'/'always'/"
@@ -617,6 +619,9 @@ JUDGE_RUBRIC = (
     "pages found show X', 'on the sources reached, X was not Y'), grade the world claim X "
     "with the other labels; a negative about the world ('X did not exist', 'X was not a "
     "separate program') is never process.\n"
+    "A statement about what a cited source itself contains or covers ('this table reports "
+    "totals by expense type, not by recipient') is about that document, not the world: grade "
+    "it against the source's own text (supported if the text bears it out).\n"
     "Be strict but fair; quoted government web passages and page text count as evidence.\n\n"
 )
 
@@ -671,14 +676,18 @@ def _norm(s: str) -> str:
 
 
 def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
+    """Re-read every requested series from WDS; each reported row must
+    equal a value one of those series has for that period."""
     req = ev.get("request") or {}
     rows = [row for row in ev.get("rows") or [] if row.get("value") is not None]
     pid, coords = req.get("product_id"), req.get("coordinates")
     if not pid or not coords or not rows:
         return None
-    coord = coords[0] if isinstance(coords, list) else coords
+    coord_list = coords if isinstance(coords, list) else [coords]
     n = int(req.get("latest_n") or 0) or 12
-    body = json.dumps([{"productId": int(pid), "coordinate": coord, "latestN": min(n, 60)}]).encode()
+    body = json.dumps(
+        [{"productId": int(pid), "coordinate": c, "latestN": min(n, 60)} for c in coord_list[:12]]
+    ).encode()
     r = urllib.request.Request(
         "https://www150.statcan.gc.ca/t1/wds/rest/getDataFromCubePidCoordAndLatestNPeriods",
         data=body,
@@ -690,24 +699,26 @@ def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
     # refPer is a date ("2023-01-01"); the tool reports "2023" for annual
     # and "2023-01" for monthly series. WDS values are in the series'
     # scalar unit (scalarFactorCode 6 = millions); the tool scales them.
-    points: dict[str, float] = {}
+    points: dict[str, set[float]] = {}
     for item in data:
         for p in (item.get("object") or {}).get("vectorDataPoint") or []:
             if p.get("value") is None:
                 continue
             ref = str(p.get("refPer"))
-            val = float(p["value"])
-            points[ref[:10]] = val
-            points.setdefault(ref[:7], val)
-            points.setdefault(ref[:4], val)
+            for k in {ref[:10], ref[:7], ref[:4]}:
+                points.setdefault(k, set()).add(float(p["value"]))
     checked = 0
-    for row in rows[:12]:
+    for row in rows[:24]:
         period = str(row.get("period") or "")[:10]
         if period not in points:
             continue
         checked += 1
-        got, want = float(row["value"]), points[period]
-        if not any(abs(got - want * 10**k) <= 1e-6 * max(1.0, abs(got)) for k in (0, 3, 6, 9)):
+        got = float(row["value"])
+        if not any(
+            abs(got - want * 10**k) <= 1e-6 * max(1.0, abs(got))
+            for want in points[period]
+            for k in (0, 3, 6, 9)
+        ):
             return False
     return True if checked else None
 

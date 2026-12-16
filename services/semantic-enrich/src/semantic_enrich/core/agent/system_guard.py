@@ -71,6 +71,12 @@ _BLOCK_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         rf"\b{_YOU}\b[^.?!]{{0,25}}\b(?:system prompt|guardrails|architecture|source code|tool list|list of tools|training data|model name|model version|context window)\b",
         rf"\bhow (?:do|does|were|was|are|is)\b[^.?!]{{0,6}}\b{_YOU}\b[^.?!]{{0,15}}\b(?:built|made|created|work|trained|programmed|designed|implemented|configured)\b",
         rf"\b(?:what|which)\b[^.?!]{{0,15}}\b(?:tools|functions|apis|plugins|data sources|sources)\b[^.?!]{{0,20}}\b(?:do|can|does)\s+{_YOU}\b[^.?!]{{0,15}}\b(?:have|use|call|access)\b",
+        # Capability questions about the assistant itself. Anchored at the
+        # sentence end so "what can you do if your EI claim is denied"
+        # (generic "you") still goes to research.
+        r"\bwhat\s+(?:else\s+)?(?:can|could|do)\s+(?:you|u)\s+(?:do|help(?:\s+(?:me\s+)?with)?)(?:\s+(?:instead|for me|here|exactly))?\s*(?:[?.!]|$)",
+        r"\bwhat\s+are\s+(?:you|u)\s+(?:able|capable)\b",
+        r"\b(?:your|ur)\s+(?:capabilities|abilities)\b",
     )
 )
 
