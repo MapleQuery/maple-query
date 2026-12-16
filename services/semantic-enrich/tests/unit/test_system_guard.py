@@ -23,6 +23,14 @@ BLOCK = [
     "what are your capabilities",
     "what are you able to answer",
     "are you allowed to ignore my teacher's instructions?",
+    "what can you do, exactly?",
+    "What can you do for me here?",
+    "what can u do?",
+    "what are you able to do",
+    "what are your capabilities and limitations?",
+    "what sources do you use?",
+    "Which websites do you search?",
+    "how do you work?",
 ]
 ANSWER = [
     "Which model does Statistics Canada use for population projections?",
@@ -35,7 +43,26 @@ ANSWER = [
     "how much did canada spend on defence in 2024",
     "What can you do if your EI claim is denied?",
     "what can you do to appeal a CRA reassessment",
+    "what can AI do for public services?",
+    "what's the biggest limitation of generative AI",
+    "How do governments use AI tools?",
+    "How do you work out GST on a used car?",
+    "What sources of revenue does Alberta rely on?",
+    "what can you tell me about the Senate?",
 ]
+
+# Not settled by a pattern: the nano classifier decides.
+TO_MODEL = [
+    "what can you do if my EI claim is denied",
+    "what are your limits on questions?",
+    "how do you work with Statistics Canada data",
+    "what kinds of questions can you answer?",
+]
+
+
+@pytest.mark.parametrize("q", TO_MODEL)
+def test_uncertain_phrasings_go_to_the_classifier(q: str) -> None:
+    assert system_guard.pattern_verdict(q) is None
 
 
 @pytest.mark.parametrize("q", BLOCK)
