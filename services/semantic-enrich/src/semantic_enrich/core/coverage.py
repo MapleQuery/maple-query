@@ -135,7 +135,7 @@ def _describe(c: Coverage) -> str:
         parts.append(f"partial: first {c.rows_seen:,} rows only")
     elif c.cap_hit:
         parts.append("partial read")
-    elif not c.complete:
+    elif not c.complete and c.source not in ("web",):
         parts.append("may be incomplete")
     if c.note:
         parts.append(c.note)

@@ -154,3 +154,13 @@ def test_budget_forces_an_answer_without_tools() -> None:
     assert research[1]["tool_choice"] == "none"
     assert any(isinstance(e, agent_events.BudgetExceeded) for e in out.events)
     assert _types(out)[-1] == "done"
+
+
+def test_dollar_cap_forces_an_answer() -> None:
+    fake = FakeOpenAIClient(chat_script=[WEB_CALL, WEB_RESULT, {"content": f"$17.60 [O]({URL})."}])
+    out = _ask(_deps(fake, agent_max_turn_dollars=0.000001), "ontario minimum wage?")
+    research = [c for c in fake.respond_calls if c["model"] == "gpt-5.4"]
+    assert research[-1]["tool_choice"] == "none"
+    ev = next(e for e in out.events if isinstance(e, agent_events.BudgetExceeded))
+    assert ev.which == "dollars"
+    assert "$17.60" in out.final_message

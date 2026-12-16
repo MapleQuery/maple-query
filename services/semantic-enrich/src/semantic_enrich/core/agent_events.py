@@ -221,9 +221,9 @@ class CostUpdate(_EventBase):
 
 @dataclass(frozen=True)
 class BudgetExceeded(_EventBase):
-    which: Literal["tool_calls", "sql_executions"]
-    value: int
-    cap: int
+    which: Literal["tool_calls", "sql_executions", "dollars"]
+    value: float
+    cap: float
 
     @property
     def event_type(self) -> EventType:

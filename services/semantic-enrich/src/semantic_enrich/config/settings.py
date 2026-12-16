@@ -213,14 +213,18 @@ class Settings(BaseSettings):
     eval_run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
 
     # ── 5.1 agent loop ──
-    # Per-turn budgets. Tool-call and SQL-execution caps are the runtime
-    # tripwires. There is intentionally no per-turn dollar cap — cost
-    # enforcement lives at OpenAI's daily-usage dashboard.
+    # Per-turn budgets. Tool-call, SQL-execution and dollar caps are the
+    # runtime tripwires; hitting one forces an answer from what the turn
+    # has gathered (never a refusal).
     # Tuned for v1's four-step happy path at 6; raised for the v2
     # pipeline, whose policy phases (reformulate → list → sample → sql
     # with a verify retry possible) legitimately need more headroom —
     # the parity run showed budget-forced surrenders at 6.
     agent_max_tool_calls: int = 25
+    # Soft dollar ceiling: once a turn has spent this much, research
+    # answers with what it has. One more model call can follow, so the
+    # hard worst case is roughly this plus one research call.
+    agent_max_turn_dollars: float = 0.50
     agent_max_sql_executions: int = 6
     agent_turn_timeout_seconds: int = 150
     # Parallel tool-call fan-out ceiling per assistant response.
@@ -316,6 +320,9 @@ class Settings(BaseSettings):
     agent_reasoning_effort: Literal["none", "low", "medium", "high"] = "medium"
     # Responses `max_output_tokens` covers reasoning + visible text.
     agent_research_max_output_tokens: int = 12_000
+    # Per research call; reasoning over a long tool transcript can take
+    # well over the 30 s client default.
+    agent_research_call_timeout_s: float = 120.0
     # The system guard: deterministic patterns first, then this model for
     # questions the patterns can't settle. Fails OPEN (answers) on any
     # error or timeout. "off" skips the guard entirely.

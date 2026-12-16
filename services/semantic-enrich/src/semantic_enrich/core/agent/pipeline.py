@@ -116,6 +116,14 @@ def run_turn(
     yield record(agent_events.PhaseStart(phase="research"))
     result = yield from _record_stream(ctx, research.run(ctx, hints=list(recall.hints)))
     if result.terminal_reason in ("error", "timeout") and not result.candidate_answer:
+        # Final meter reading first, so a failed turn's spend is visible.
+        yield record(
+            agent_events.CostUpdate(
+                tokens_in_total=ctx.tokens_in_total,
+                tokens_out_total=ctx.tokens_out_total,
+                dollars_spent=round(ctx.dollars_spent, 6),
+            )
+        )
         yield record(_terminal_error_event(result))
         return
 

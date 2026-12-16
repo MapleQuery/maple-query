@@ -73,7 +73,7 @@ JUDGE_MODEL = "gpt-5.4-mini"
 MINI_IN, MINI_OUT = 0.75, 4.50
 # Reserved per agent turn before it runs so --max-dollars holds even with
 # questions in flight. Worst case, not average.
-RESERVE_PER_TURN = 0.45
+RESERVE_PER_TURN = 0.80  # agent_max_turn_dollars soft cap + one more research call
 
 JURISDICTIONS = [
     "federal",
@@ -189,11 +189,16 @@ class Spend:
         return self.eval_dollars + self.agent_dollars
 
     def reserve(self, amount: float) -> bool:
-        with self._lock:
-            if self.total() + self.reserved + amount > self.cap:
-                return False
-            self.reserved += amount
-            return True
+        """Reserve `amount`, waiting for in-flight turns to settle when
+        they hold the headroom. False only when the cap itself is hit."""
+        while True:
+            with self._lock:
+                if self.total() + self.reserved + amount <= self.cap:
+                    self.reserved += amount
+                    return True
+                if self.reserved <= 0 or self.total() + amount > self.cap:
+                    return False
+            time.sleep(1.0)
 
     def settle_agent(self, reserved: float, actual: float) -> None:
         with self._lock:
@@ -417,6 +422,8 @@ def ask(base: str, token: str, question: str, timeout: float) -> dict[str, Any]:
                     out["answer"] += data.get("delta", "")
                 elif name == "done":
                     out["done"] = data
+                elif name == "cost_update":
+                    out["last_cost"] = float(data.get("dollars_spent") or 0.0)
                 elif name == "error":
                     out["error"] = data.get("reason") or data.get("message")
                 elif name == "guard_result":
@@ -445,7 +452,9 @@ def ask(base: str, token: str, question: str, timeout: float) -> dict[str, Any]:
     except Exception as exc:  # a failed turn is a result, not a crash
         out["error"] = f"transport: {exc}"
     out["secs"] = round(time.monotonic() - started, 1)
-    out["dollars"] = round(float((out["done"] or {}).get("total_dollars") or 0.0), 4)
+    # An errored turn has no `done`; its last cost_update still counts.
+    done_dollars = (out["done"] or {}).get("total_dollars")
+    out["dollars"] = round(float(done_dollars if done_dollars is not None else out.get("last_cost", 0.0)), 4)
     return out
 
 

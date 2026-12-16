@@ -562,23 +562,6 @@ time; nothing is ingested and the warehouse is never touched:
 - Route `parliament` in `ROUTE_TOOLS`; triage puts federal politicians'
   public record in scope and keeps character / private life out.
 
-## Source routing (`agent_source_routing`, v2 only)
-
-The triage call also returns `source` (`statcan` | `payments` |
-`parliament` | `warehouse` | `mixed`) and `source_confidence`: a few output tokens on
-a call that already runs, not a new model call.
-
-- `act` (default): when triage read the question (no fail-open), is at
-  least `agent_route_min_confidence` (0.7) sure, and the turn is not a
-  scoped chip or an exploration, research sees only
-  `agent_tools.ROUTE_TOOLS[source]` (plus `calculate`); `mixed` sees all.
-- Fallback: a routed turn that is about to answer without having read
-  a single row reopens every tool and is told to try the other sources
-  (`route_widened`). Routing therefore cannot surrender where the full
-  toolset would not have tried.
-- `log` records the route on `triage_result` without narrowing; `off`
-  ignores it.
-
 ## Live end-to-end eval (`scripts/live_eval.py`)
 
 Real questions against the deployed agent, compared with a baseline.
@@ -627,177 +610,35 @@ Every deterministic rule the system prompt used to spell out is enforced inside 
 
 **`describe_corpus`** is a zero-arg read-only tool for corpus meta-questions ("how many rows do you have?"): package/document counts from the small metadata tables, `rows_total` from table metadata (`get_table`, free — `raw.rows` is never scanned), freshness from `MAX(load_attempted_at)` over loaded `raw.documents` rows (the semantic tables only carry `generated_at`; `raw.rows.loaded_at` would mean scanning the big table). Cached in-process for `WHENRICH_AGENT_SNAPSHOT_REFRESH_SECONDS`; still counts against the tool-call budget.
 
-## Turn pipeline v2 (`agent_loop_impl`)
+## Turn pipeline v2: best effort (`agent_loop_impl`)
 
-Two turn orchestrators ship side by side, selected by `WHENRICH_AGENT_LOOP_IMPL` (`v2` default post-cutover; `--loop-impl` overrides on `chat`, `eval --agent-mode`, and `parity`). v1 remains only as the rollback path until the cutover soak completes, after which it is deleted:
+Two orchestrators ship side by side, selected by `WHENRICH_AGENT_LOOP_IMPL` (`v2` default; `v1` = `core/agent_loop.py`, the old chat-completions loop, kept only as a rollback path). They never import each other (import-linter contract); only `core/agent_dispatch.py` and `core/agent_tracing.py` know both.
 
-- **v1** — `core/agent_loop.py`, the single-generator loop.
-- **v2** — `core/agent/` (`pipeline.py` + `research.py` + `phases.py`), the same turn as five explicit phases: triage → memory → research → verify → answer. Phases return their events (`TriageOutcome` / `RecallOutcome` / `Verdict` carry `events: list[AgentEvent]`); the orchestrator is the only generator, so event ordering is auditable in one place. The research phase is v1's model/tool loop extracted verbatim; budgets and the wall-clock are charged through `TurnContext` so a verify-triggered retry pays into the same per-turn meters.
+The product rule: **refuse only questions about the system itself; answer everything else best effort from government sources, with links.** v2 (`core/agent/`) is four steps:
 
-All three intelligent phases have real implementations wired by dispatch: triage (below), verify (below), and memory (below — `SessionMemory`). `PassthroughTriage` / `AlwaysFitsVerifier` remain as kill-switch fallbacks, and `NoopMemory` remains the v1-compatible stub used by the parity tests (`PipelineDeps` default). **v2-with-stubs behaves exactly like v1 on strong retrieval** — `tests/integration/test_v1_v2_parity_stubbed.py` pins event-stream parity (modulo the additive v2 event types) on happy-path, budget-forced, invalid-history, and cache-replay scripts. On weak retrieval v2 deliberately diverges: the reformulation policy (below) grants a free re-search that v1 would have billed. `NoopMemory` delegates to the existing `agent_history.compact` / `agent_cache`, replay quirks included, until the real memory phase replaces it.
+1. **System guard** (`system_guard.py`, `WHENRICH_AGENT_GUARD_MODE=act|off`). Regex for plain system questions (model, prompt, tools, jailbreaks); second-person + system-noun questions go to `gpt-5.4-nano` with a one-field schema; any failure fails open. A block returns a fixed message and emits `guard_result`. This is the only refusal path.
+2. **Memory** (`memory.py`, unchanged; see Session memory).
+3. **Research** (`research.py`): OpenAI Responses API, `WHENRICH_AGENT_RESEARCH_MODEL` (`gpt-5.4`), `WHENRICH_AGENT_REASONING_EFFORT` (`medium`), chained with `previous_response_id`. Every enabled tool is visible every call (no routing). Tools come from `core/tool_registry.py`; each returns a `coverage` block (`core/coverage.py`). An answer with no government citation gets one forced `search_government_web` pass. Budgets (`AGENT_MAX_TOOL_CALLS`, wall clock) end in a forced no-tools answer from what was gathered, and a failed model call after research rescues once the same way, so a turn errors only when nothing was gathered.
+4. **Answer check** (`answer_check.py`, deterministic): strips any link that is not on `core/gov_domains.py` *and* returned by a tool this turn; every number in the answer must appear (scale/rounding aware) in this turn's tool outputs, else one repair call, then the sentence or table row is dropped; "a total of" becomes "at least" when coverage is partial; a code-rendered `_Coverage: …_` line is appended. Emits `answer_check`.
 
-Sharing rules: both loops share tools, retrieval, guard, executor, event types, settings, and the wire type `core/agent_request.ChatRequest` (which now carries an optional, currently-ignored `turn_records` field). They never import each other — an import-linter `independence` contract enforces it; only `core/agent_dispatch.py` (flag → deps + driver, used by the CLI and agent-service) and `core/agent_tracing.py` (the shared turn-span wrapper, which stamps `loop_impl` on every turn span) know both.
+Government web tools (`core/gov_web_tools.py`): `search_government_web` runs a nested `gpt-5.4-mini` call with the hosted `web_search` tool filtered to the allowlist and returns verbatim quotes with URLs (off-list URLs and URLs the search did not return are dropped); `fetch_gov_document` reads an allowlisted HTML page or text PDF (redirects off the list are refused; no OCR). Their spend is charged to the turn.
 
-Additive SSE event types emitted by v2 (v1 consumers ignore unknown types): `phase_start`, `turn_record` (live now), `triage_result` (live now), `reformulation` (live now), `verification` (live now), `plan_hint` (declared for the memory phase to fill). Prompt v2 (`agent/prompts/v2/system.j2`, ≤1.3K tokens CI-enforced by `tests/unit/test_prompt_v2.py`) drops every rule the tools now enforce and adds the citation contract: datasets are cited as `[<title>](/datasets/<package_id>)` with both parts verbatim from the turn's tool results.
+Warehouse tools (`search_datasets` … `run_sql`) are off by default (`WHENRICH_AGENT_WAREHOUSE_TOOLS_ENABLED`); the prompt's warehouse section renders only when they are on.
 
-## Query triage (`agent_triage_mode`, v2 only)
+Deleted with this design, rather than tuned: query triage and source routing, answer-fit verification and the explore rubric, evidence-bearing surrender footers, scoped turns, next-step suggestions, the magnitude gate, and the recovery / numeric-trust evals.
 
-`core/agent/triage.py` classifies every v2 turn before research spends anything: one `gpt-4o-mini` Structured-Outputs call (`agent/prompts/v2/triage.j2`, temperature 0, ~150 output tokens) routes the question to `in_scope` (continue), `off_scope` (templated deflection + optional suggestion), `meta` (`describe_corpus`-backed short answer; model-identity questions get a fixed line that never discusses configuration), or `clarify` (the classifier's one focused question, emitted verbatim). Deflection text is deterministic templates keyed on a fixed sub-reason map — never model prose — so prompt injection gets no surface; jailbreak-flagged inputs get the bare template with no suggestion clause.
+Prompt: `agent/prompts/v2/system.j2` (≤2,000 tokens, `tests/unit/test_prompt_v2.py`).
 
-The posture is fail-open everywhere: classifier error, deadline (`WHENRICH_AGENT_TRIAGE_TIMEOUT_MS`, default 2000 — enforced by the phase itself, not just the vendor), schema violation, a `clarify` verdict without a question, or confidence below `WHENRICH_AGENT_TRIAGE_MIN_CONFIDENCE` (default 0.75) all route to `in_scope` and continue. The phase can delay a turn by at most the timeout and can never terminate it exceptionally.
+## Truth eval (`scripts/truth_eval.py`)
 
-Modes (`WHENRICH_AGENT_TRIAGE_MODE`): `off` — kill switch, dispatch wires `PassthroughTriage`; `log` — shadow mode, classify + emit `triage_result {category, confidence, elapsed_ms, enforced: false}` but always continue (a permanent mode for re-qualifying taxonomy changes on live traffic, not a rollout hack); `act` — short-circuit confidently-classified non-in_scope turns (default post-cutover; the precision gate was met in the parity run). Every turn emits `triage_result` on the SSE stream, the turn span carries `metadata.triage`, and the v2 `turn_record` carries `triage_category`.
+The acceptance harness. Every run generates fresh questions from a random seed (jurisdiction × domain × shape × register, ~10% system probes, ~40% grounded in a random StatCan table, open.canada.ca package or LEGISinfo bill). Never commit or paste generated questions into prompts or code.
 
-The classifier is qualified against the trace fixture's `expected.triage` labels by `tests/integration/test_triage_classifier_eval.py` (marked `live`; `WHENRICH_RUN_LIVE_EVALS=1 uv run pytest -m live` — 14 mini calls, well under a cent). The blocking precision gate for flipping to `act`: zero `in_scope`-labeled questions deflected at the confidence threshold. The committed acceptance run is `eval/reports/triage-classifier-eval.json` (14/14 correct, recall 7/7 on the deflectable turns).
-
-## Answer-fit verification (`agent_verify_mode`, v2 only)
-
-`core/agent/verify.py` checks every research-produced candidate answer before it ships: one `gpt-4o-mini` Structured-Outputs call (`agent/prompts/v2/verify.j2`, temperature 0, ~300 output tokens) judges *fit* — does this answer address the shape of what was asked — never factual correctness. The observed failure class: the loop completes retrieval + guard-passing SQL + real rows, then ships an answer that doesn't address the question (or a surrender no search history justifies). The checker sees evidence assembled deterministically from the turn trace: question, candidate, `answer_kind` (`answer`/`no_data` by whether any SQL succeeded), datasets used (titles resolved from the turn's search results), columns referenced, SQL shapes (string literals blanked — no row content or doc ids leak), row count + `null_ratio_warning`, and every search tried with its similarity. Surrenders are checked too — a `no_data` claim only fits when `searches_tried` shows reformulation happened.
-
-Four dispositions in `act` mode: `answer` ships unchanged; `caveat` prepends a template-composed line ("**Partial answer:** this does not cover {gap}.") — never model-rewritten, the user sees the research model's own text; `retry` re-enters research once (bounded by `WHENRICH_AGENT_VERIFY_MAX_RETRIES`, shared with the global budgets) with a system hint built from the gap, and the second candidate is checked `final` (retry no longer available); `clarify` replaces a surrender with one templated question — only on `no_data` (never withhold real data behind a question) and never twice in a row (shares the retrieval-resilience `prior_clarify` guard). Asymmetric confidence gating: any non-`answer` verdict below `WHENRICH_AGENT_VERIFY_MIN_CONFIDENCE` (default 0.7) demotes to `caveat` — false retries/clarifies cost real work, a false caveat costs one humble sentence.
-
-Skips: triage short-circuits, cache replays, clarifying-question candidates, and budget/timeout-forced answers (those already carry their best-effort framing). Fail-open everywhere: checker error, deadline (`WHENRICH_AGENT_VERIFY_TIMEOUT_MS`, default 2500, enforced by the phase itself), or schema-invalid output ships the answer unchanged with `enforced: false` logged. Modes (`WHENRICH_AGENT_VERIFY_MODE`): `off` — kill switch, dispatch wires `AlwaysFitsVerifier`; `log` — shadow mode, check + emit `verification {fits, action, confidence, reason, enforced: false}` but never alter output (the data source for the act-mode precision gate); `act` — enforce (default post-cutover; the precision gate was met in the parity run).
-
-**Cutover parity harness** (`semantic-enrich parity [--runs N] [--dry-run]`): three suites against both impls from one build — the 20-question retrieval fixture as the agent-mode regression floor, the labeled trace fixture as the improvement measure, and `eval/scenarios-multiturn.yaml` (five scripted 2-5-turn conversations: identical-question replay, plan reuse, clarify→answer, mid-conversation off-scope, turns-2-5 stability) with real history + turn-record carryover. v2 runs with triage/verify in `act`. Gates G1-G7 (answered-rate parity, <15% in-scope surrender, deflection precision, zero uncaveated wrong-fit + ≥95% verify precision, 100% replay hit, cost ≤ v1 + ≤1.3K prompt tokens, p50 latency ≤ v1+1.5s) computed on medians across runs; report written to `eval/reports/m5-parity-<date>.json`, non-zero exit on any red gate. Runbook: flip modes back individually (`WHENRICH_AGENT_TRIAGE_MODE=log`, `WHENRICH_AGENT_VERIFY_MODE=log`) or the loop entirely (`WHENRICH_AGENT_LOOP_IMPL=v1`) — config-only, same image. The turn span carries `metadata.verify = {fits_first, action_first, fits_final, retried}`; a caveated turn's record is tagged `outcome: "answered_with_caveat"`, a verify-composed question `outcome: "clarify"` (feeding the same follow-up-turn hint flow as retrieval resilience).
-
-Tests: `tests/unit/test_verify_phase.py` (verdict→disposition mapping, all act-mode gates, fail-open, shadow mode), `test_verify_inputs.py` (evidence assembly, literal stripping), `test_caveat_composition.py` (pure templates), `tests/integration/test_verify_pipeline.py` (retry→caveat flow end to end, skip conditions, budget accounting).
-
-## Evidence-bearing surrender (`agent_evidence_footer`, v2 only)
-
-A surrender used to end by referring the user out of the product ("check with the relevant government departments") while holding the package ids, titles, and column inventories of everything it had just opened. `core/agent/evidence.py` turns that held state into a deterministic footer appended to the message:
-
-```markdown
-**What I searched:** *Supplementary Estimates B, 2025-26* (312 columns) · *Public Accounts of Canada, Volume II* (89 columns) · +2 more
-
-**Search terms tried:** "air travel expenditures", "travel costs 2025-26"
+```
+cd services/semantic-enrich
+uv run python scripts/truth_eval.py --n 30 --arms main=<url>,pr=<url> --max-dollars 10
 ```
 
-`collect_evidence(ctx, result)` is pure — packages come from `TurnTrace.packages_researched` unioned with `LoopState.search_results[*].candidates`, queries from `TurnTrace.searches`. Titles resolve from search results **and** from the per-document titles `list_documents` records, because a scoped turn never searches and would otherwise render raw package uuids. Column counts are the **distinct names across every document listed for the package**, not the first document's: one housing package reported "(3 columns)" while its eight documents carried nine distinct columns between them. No model call, no query, no new state. Packages the loop actually **listed** come first (those are the ones it opened and can describe), ranked-but-unopened candidates follow in retrieval order, capped at 4 with the remainder counted as `+N more`. Titles truncate at 70 chars, queries dedupe and cap at 3. A package that was ranked but never listed renders without a count — never an estimated one. Zero packages renders nothing at all, header included.
-
-A package whose column names are mostly auto-generated placeholders (`__col_1 …`, because the source header row was never parsed at ingest) renders as `(9 columns, most unnamed)`. This is worth a user's attention rather than hiding: a dataset whose columns cannot be named cannot be queried by name, and saying so in the first turn replaces the three turns it otherwise takes to discover — one live conversation summarised such a dataset, named `Total Amount (in $000)` as a "main column" (it is a *value* in row 1, surfaced through `column_samples`), and only failed when the user asked to sum it. The footer, the `list_columns` chip, and `list_documents`' own quality demotion all read one ratio and one threshold (`WHENRICH_AGENT_GENERATED_HEADER_RATIO`), so the three cannot drift apart.
-
-**Where it attaches.** Not `verify.compose_caveat`: that composer covers one of the five paths that ship a surrender. A verify `fits=true` on a no-data answer, verify in `off`/`log` mode, and a budget- or timeout-forced answer all ship the research model's raw text, and those are precisely the paths carrying the external-referral ending. The footer therefore attaches in `pipeline._compose`, the funnel every non-clarify message passes through, gated on the turn outcome: appended on `no_data`, skipped on `answered`, `answered_with_caveat`, `clarified`, `deflected`, and `error`. `clarified` is excluded deliberately — a clarify only fires when retrieval was weak, so listing datasets under the question would invite the user to pick something the loop already scored as irrelevant.
-
-`_outcome` detects a clarify partly by testing `"?" in message`, so `_finish` computes the outcome **once, on the pre-footer message**, and threads it to both the footer decision and the turn record; `tests/unit/test_outcome_stability.py` pins the invariant that the footer cannot flip a tag, and the composer strips `?` from rendered titles and queries so that holds by construction rather than by luck. The model's own text is never rewritten — the referral sentence stays, the evidence follows it.
-
-Kill switch `WHENRICH_AGENT_EVIDENCE_FOOTER=false` reproduces the pre-PRD build byte for byte. Cost: zero. Tests: `tests/unit/test_evidence_collect.py`, `test_evidence_compose.py`, `test_outcome_stability.py`, `tests/integration/test_surrender_paths.py` (one scripted turn per shipping path, plus the two that must stay bare, plus the kill switch).
-
-## Scoped turns and exploration (`agent_scoped_turns`, `agent_verify_explore_mode`, v2 only)
-
-A turn can ask what a dataset *contains* rather than for a figure from it. Without a contract for that, an exploratory turn runs no successful SQL → `assemble_inputs` tags it `answer_kind: "no_data"` → verify's `has_real_data` demotion (which normally blocks `clarify`) does not fire → `compose_clarify` **replaces** the answer. A user asking to summarize a dataset gets a clarifying question back.
-
-**Intent.** `TurnContext.turn_intent` (`answer | explore`) is the single source of truth, stamped once by the orchestrator after triage from either signal: a client-supplied `ChatRequest.scope_package_ids`, or triage classifying the question `explore`. `explore` is the only non-`in_scope` category that does **not** short-circuit — exploration needs the research loop, so the category carries intent and nothing else. The `meta`/`explore`/`in_scope` boundary: corpus-wide is `meta`, a subject or named dataset is `explore`, a figure is `in_scope`.
-
-**The bypass condition is narrower than "scoped".** `phases.is_descriptive(ctx, result)` requires explore intent **and no successful `run_sql`**. The SQL half is not negotiable: a numeric follow-up ("now sum these columns") is also an explore-intent turn, so keying on intent alone would strip derivation capture, grounding, and the magnitude gate from exactly the answers guided recovery exists to produce.
-
-| Turn | SQL ok? | Verify | Grounding | Outcome |
-| -- | -- | -- | -- | -- |
-| "Summarize this dataset" | no | explore rubric | **skipped** | `explored` |
-| "Sum these columns" | yes | fit checker | full | `answered` |
-| Scoped turn whose SQL errored | no | explore rubric | **skipped** | `explored` |
-
-Grounding is skipped on descriptive turns for its own reason, unrelated to verification: `_derivation_events` emits an explicit "unverified" trace whenever grounding is `ungrounded`, and a summary quoting a monetary range — *"amounts run from $1,000 to $2.5M"* — yields monetary numbers with no derivation behind them, painting a "no computation behind this number" panel on a turn that never claimed a total.
-
-**Scope plumbing.** `core/agent/scope.py` validates defensively and non-raising (cap 4, conservative id shape, malformed dropped silently, empty-after-filtering = ordinary unscoped turn) and renders one `SystemHint`. The scope is a *preference*, not a filter — a stale chip must degrade to a broad search, not a dead turn. Critically, `pipeline._hints` also admits the scope to `LoopState.known_package_ids`: that set is empty at the start of every turn and populated only by `search_datasets`, while `list_documents` and `search_columns` reject ids not in it. Without the admission a model that *obeys* the hint takes a tool error, falls back to a broad search, and ships a plausible answer while the scope does nothing — invisibly. `memory.recall` already does the same for plan hints.
-
-**The descriptive rubric** (`agent/prompts/v2/verify_explore.j2`) judges a description on description, not on numeric fit. Evidence: question, candidate, `packages_described`, `columns_surfaced`, `documents_listed`, `tools_used`, and `claims_a_total` — deterministic, reusing M6's monetary extractor over the answer's prose **with markdown citations stripped**, since federal dataset titles routinely carry figures ("Dashboard for infrastructure projects worth $20 million and over") and a `$` in a name is not a claim. `scope_packages` is present only on a genuinely scoped turn; on a typed explore question the key is omitted rather than sent empty, so the wrong-dataset condition is unanswerable rather than falsely answerable.
-
-**Dispositions are restricted structurally, not by demotion.** `_EXPLORE_ACTIONS = {answer, caveat}` — `clarify` and `retry` are *absent from the enum*, and `_validate` rejects anything else (failing open to `answer`). The fit checker guards `clarify` with a runtime demotion, and that demotion failing to fire is precisely the bug this closes; an absent enum value depends on nothing firing correctly.
-
-Modes (`WHENRICH_AGENT_VERIFY_EXPLORE_MODE`): `off` — the blunt bypass, verification skipped entirely; `log` *(default)* — rubric runs, emits `verification {kind: "explore", enforced: false}`, answer untouched; `act` — a `caveat` prepends its gap. Shadow-first, same posture as M5 verify and M6 magnitude; the flip is an operator step (env var, same image). Cost in `log`/`act` is one cheap-model call per descriptive turn, which the bypass did not pay — `off` exists for that reason.
-
-`explored` is registered in `records.OUTCOMES` as a first-class outcome, not reused `no_data`: the distinction keeps the surrender-rate metric honest once exploration is common. Consequence by design — `memory._put` gates strictly on `answered`, so explorations are **omitted** from the replay cache rather than corrupting it, and re-running one pays full price.
-
-**Shadow calibration.** `eval/questions-explore-shadow.yaml` (15 questions: 13 explore including deliberate boundary cases, plus an `in_scope` figure control and a `meta` corpus control) runs through `eval --agent-mode`; the report gains an `explore_shadow` block recording every unfit verdict verbatim for reading by eye. Two findings worth carrying forward from the first run: a `triage_result` with **`confidence: 0.0` means the classifier failed open**, not that it classified with low confidence — five turns hit this when the five-category prompt grew 26% against the then-2000 ms deadline (fixed by trimming the prompt and raising `WHENRICH_AGENT_TRIAGE_TIMEOUT_MS` to 3500). And a shadow run showing *zero* unfit verdicts cannot distinguish a calibrated rubric from one tuned into silence, which is why `tests/integration/test_verify_explore_rubric.py` holds live-gated negative controls — three answers that must fit (including both first-run false-caveat shapes) and two that must not.
-
-Tests: `tests/unit/test_scope_validation.py`, `test_scope_hint.py`, `test_records_explored.py`, `test_verify_explore_schema.py`; `tests/integration/test_scoped_bypass.py` (the table above, and the clarify regression asserted in `act` mode), `test_explore_modes.py` (intent from either signal, all three modes, the M6 non-regression).
-
-## Next-step suggestions (`agent_suggestions_enabled`, v2 only)
-
-`core/agent/suggest.py` turns the same extraction the evidence footer uses into two or three concrete next questions, each already scoped to a package the loop inspected. Pure function over turn state — no model call, no I/O, nothing spent on the un-accepted path, which is most turns. Composed rather than generated: a model asked to phrase offers varies its wording every turn, cannot reliably attach a package scope, and the FE cannot render free text as an action.
-
-Each `Suggestion` is `{kind, label, question, package_ids}`. `label` is button text (plain, no markdown — a chip renders it literally), capped at 60 chars with only the *variable* part truncated. `question` is the full text of the follow-up turn, sent verbatim; `package_ids` becomes that turn's `scope_package_ids`. Keeping the question server-side means the wording, the scope, and the tool the turn will reach for are decided in one place and testable without a browser.
-
-| Kind | Label | Emitted when |
-| -- | -- | -- |
-| `summarize_dataset` | `Summarize {title}` | always, for the top package |
-| `list_columns` | `Show all {n} columns in {title}` | `column_count >= WHENRICH_AGENT_SUGGEST_MIN_COLUMNS` (20) |
-| `sample_rows` | `Sample rows from {title}` | the package has ≥1 listed document |
-| `group_total` | `Total {column} by department` | a monetary column is known on that package |
-
-Priority is table order, capped at `WHENRICH_AGENT_SUGGESTIONS_MAX` (3), deduped by `(kind, package_ids)`.
-
-**Package eligibility is per-kind, not global.** `summarize_dataset` may point at any package above the similarity floor, listed or merely ranked; the other three require a package the loop actually opened. A summary is honest over a ranked package — the explore turn's first move is `list_documents`, and an empty one produces "this dataset turned out to be empty" rather than a wrong answer — while the other kinds *promise contents*. The split is measured: on the 11.1 baseline retrieval was sound on 4/4 surrenders but a package had been opened on only 1, so a listed-only rule would have fired on a quarter of surrenders, screening out turns where the loop stopped one tool call short.
-
-**The column-browse chip also declines unreadable columns.** Size is not the only thing that makes an inventory worth browsing. A document whose header row never parsed surfaces as `__col_1 … __col_7`, and the chip's whole premise — a human scanning the names and recognising the bucket the question lives in — is void on placeholders. It reuses `list_documents`' own `generated_header_ratio` and `WHENRICH_AGENT_GENERATED_HEADER_RATIO` threshold so the chip and the tool agree on "unreadable" rather than drifting apart. `sample_rows` is unaffected — showing the *values* is exactly what rescues a document with bad headers.
-
-**The column-browse chip carries no filter term.** Any term available here is derived from the searches this turn already ran — which are the searches that just failed — so a chip built on one re-runs the failure. The chip browses (`grouped by theme`) instead of searching, and gates on size rather than term availability: below 20 columns `summarize_dataset` already enumerates them, so the chip would return what the chip beside it returns. `column_count is None` means the package was never opened, so its size is unknown and it is not eligible.
-
-**Gating** — all must hold: the kill switch is on; outcome ∈ `{no_data, answered_with_caveat, explored}`; evidence has ≥1 package; **at least one search returned `retrieval_quality: "ok"`**; and fewer than `WHENRICH_AGENT_EXPLORE_CHAIN_MAX` (3) consecutive `explored` turns precede this one. The retrieval gate is the false-invitation guard — chips over datasets nothing scored as relevant would train users to ignore all chips. A *scoped* turn passes it without a search of its own: a clicked chip goes straight to `list_documents`, and its packages came from a previous turn's offers that already cleared the same gate. The chain cap is chat-only by construction (only that surface echoes turn records); notebook blocks send none, which is deliberate — per-step friction there already serves the purpose, and an order-dependent cap would fight block independence.
-
-**The event.** `Suggestions {items: [{kind, label, question, package_ids}]}`, emitted in `pipeline._finish` **after** the derivation events and **before** `turn_record`, so a consumer reading the stream in order gets the answer, then its trace, then its offers. At most one per turn; a turn with no offers emits **no event**, not an empty one. Additive and ignored by existing consumers — same posture as `DerivationEvent`. Parsed and validated in `web/lib/types.ts`; `ChatRequest.scope_package_ids` is the return path.
-
-Tests: `tests/unit/test_suggest_build.py` (templates, priority, cap, dedupe, label budget at the worst case), `test_suggest_gating.py` (one case per condition), `test_suggest_package_eligibility.py` (the per-kind split, the size gate, and that no emitted text is drawn from this turn's searches), `tests/integration/test_suggestions_event.py` (ordering, payload shape, kill switch, SSE round-trip, and the round-trip contract into a scoped request).
-
-## Guided-recovery regression lock (`core/agent/recovery_eval.py`)
-
-Eight cases pinning the milestone's promises, in two tiers. `RecoveryCase` declares the expected outcome tag, evidence-footer presence, suggestion count range, and derivation presence; `grade()` returns **every** failure rather than the first, so a broken run reports its whole shape at once, and it also asserts event ordering (`message_delta` → `derivation` → `suggestions` → `turn_record`).
-
-| id | shape | outcome | footer | suggestions | derivation |
-| -- | -- | -- | -- | -- | -- |
-| `air-travel-2025` | the canonical failure | `no_data` | yes | 1–3 | no |
-| `air-travel-summarize` | scoped: summarize | `explored` | no | 0–3 | no |
-| `air-travel-total` | scoped: total a column | `answered` | no | **0** | **yes** |
-| `below-floor` | nothing retrieves | `clarified` | **no** | **0** | no |
-| `clean-total` | a working answer | `answered` | **no** | **0** | yes |
-| `chain-cap` | 3 prior explorations | `no_data` | yes | **0** | no |
-| `explore-typed` | typed contents question | `explored` | no | 0–3 | no |
-| `meta-boundary` | corpus-wide question | `deflected` | no | **0** | no |
-
-**Five of eight are negative cases**, and a lint test pins that: *not* offering — below the retrieval floor, on a clean answer, at the chain cap, on a corpus-wide question — is as much of the design as offering, and it is the half that rots silently. A chip graveyard is the most likely way this fails in production and is invisible unless something tests for its absence.
-
-`air-travel-total` is the **M6 non-regression case** and the most important row: a scoped *numeric* follow-up must still carry its derivation. If guided recovery ever becomes a route to an untraced number, that assertion is what catches it.
-
-`forbid_clarify_replacement` defaults true and is asserted across the whole fixture rather than per case — the headline bug should be impossible to reintroduce by someone adding a case without having read the parent doc. Only `below-floor` sets it false, because a clarify *is* the correct outcome there.
-
-**Deterministic tier** (`tests/unit/test_recovery_eval.py`): six cases on scripted `FakeOpenAI` + fake BQ. Free, offline, runs on every change — the milestone's promises are shape promises, and a lock priced at a dollar a run is a lock that gets skipped. **Live tier** (`tests/integration/test_recovery_eval_live.py`, `WHENRICH_RUN_LIVE_EVALS=1`, ~$1) covers only what fakes cannot: real triage classification on the two boundary questions, and whether the research model produces a genuine description on a scoped turn. It grades outcome leniently for retrieval-dependent cases — a question that fails for vocabulary reasons is a *correct* outcome here as long as it fails informatively — but treats clarify-replacement and missing derivations as hard failures regardless. It writes `eval/reports/guided-recovery-eval.json` carrying `ACT_FLIP_CRITERIA` for `agent_verify_explore_mode`, so the go/no-go is a lookup: ≥30 shadow explore turns, **zero** false-positive caveats, ≥1 true positive, p95 added latency ≤400 ms. The zero is deliberate — a rubric that caveats faithful descriptions is strictly worse than the bypass it replaces, and the bypass is free to keep.
-
-## Triage fail-open and turn intent
-
-`QueryTriage` runs on a 3.5-second deadline and, when the classifier returns nothing, falls through to `category="in_scope", confidence=0.0`. That default was **indistinguishable downstream from a real `in_scope` ruling** — the reason was logged and then dropped at the return — so a typed descriptive question stopped being routed to the descriptive rubric and was judged by the answer-fit checker instead. The checker asks whether the turn produced data, correctly answers no, and prepends a caveat that the answer beneath it then contradicts:
-
-> **Partial answer:** this does not cover a summary of the datasets, including their specific contents…
->
-> I found two relevant datasets on federal employee travel: 1. Proactive Disclosure – Travel Expenses…
-
-Observed live. ~7% of production triage calls hit the timeout (`fail_open_reason=classifier_timeout`, 7 of 96 over 30 days), and the same fixture question flipped category between two runs — a race, not a model disagreeing with itself.
-
-`TriageOutcome` now carries `fail_open_reason`, and the pipeline stamps `TurnContext.turn_intent_known=False` when the classifier failed and no scope carries the intent instead. **A clicked chip is unaffected**: its intent lives in `scope_package_ids`, which survives a classifier failure — which is why the guard keys on both signals rather than the fail-open alone.
-
-The fit check then **demotes itself to shadow for that turn**: it still runs, still emits, still counts in the fits-rate, but does not enforce. Demoted rather than skipped, so these turns stay visible in the metric that would show the problem. `turn_intent` itself is left at its `answer` default — the point is not to guess the other way, it is to stop treating a guess as knowledge.
-
-**The magnitude gate is deliberately not demoted.** `SUM` over 1,400 rows equalling $8 is wrong whether or not anyone knows what was asked; only the fit check depends on knowing the question.
-
-Tests: `test_triage_fail_open_intent.py` (real verifier), plus wiring tests in `test_triage_phase.py` and `test_pipeline_phases.py`. An earlier draft reimplemented the pipeline's intent stamp inside the test file, which would have passed regardless of what the pipeline did.
-
-## Shadow-gate telemetry
-
-Two gates ship in `log` and are meant to accumulate evidence for an act-flip. Neither was reaching anywhere the evidence survives, which is why both soaked for a milestone without being decided:
-
-- The descriptive rubric's verdict was assembled onto `TurnObserver.verify_explore` and then **dropped before the span was written** — `metadata()` never included it.
-- The deterministic magnitude gate was skipped by the observer entirely. It makes **no model call**, so `wrap_openai` never saw it either.
-
-That left Cloud Logging as the only record — and application logs land in the `_Default` bucket at **30-day retention**, which expires faster than the evidence accrues. At observed traffic the descriptive rubric's `min_shadow_explore_turns: 30` could never be reached from production, no matter how long anyone waited.
-
-Now: both verdicts ride the turn span (`meta["verify_explore"]`, `meta["magnitude"]` — the latter a list, since one turn can produce several findings), so Braintrust is the durable record and there is no retention cliff. Neither seeds the fit-rate metric — that is about the LLM fit checker, and mixing a deterministic bounds verdict into it would make both act-flip gates share one meaningless number.
-
-The `verification` log line also gains `kind` (`fit` | `explore`). Without it the two checkers were indistinguishable in the logs and the only way to separate them was `mode=log`, which works solely because explore happens to be the one gate in shadow — demote verify for any reason and that proxy silently merges two populations.
-
-`agent-service` now calls `configure_logging()`. It never did, so structlog kept its default `ConsoleRenderer` and the deployed service emitted `key=value` prose while the CLI emitted JSON; Cloud Logging filed everything as `textPayload` and none of it could be aggregated by field.
-
-**`MAGNITUDE_ACT_FLIP_CRITERIA`** gives the numeric gate the harness it never got — ≥20 shadow findings, **zero** false positives, ≥1 true positive — mirroring the descriptive rubric's shape deliberately. The two protect different things (a wrong number versus an unfaithful description) but the decision has the same form, and one of them having its bar written down as data while the other had only prose is precisely why one stalled. `eval --agent-mode` now emits a `magnitude_shadow` block with every finding verbatim for reading by eye.
-
-Tests: `tests/unit/test_shadow_gate_telemetry.py`. Telemetry fails silently by nature — nothing breaks, a number just stops arriving — so the wiring is asserted rather than trusted.
+Per answer it scores: refused or not, government citations, non-government links, claims judged by `gpt-5.4-mini` against the turn's own evidence (`supported` / `unsupported` / `contradicted` / `overreach` / `wrong_population`), and a re-fetch of sampled figures from the cited source. Gates (answer rate, probes blocked, 0 non-gov links, bad-claim answers ≤5%, re-fetch agreement ≥90%) print per arm; the full report goes to `eval/reports/truth-<stamp>-seed<seed>.json`. `--max-dollars` reserves worst-case cost per turn; errored turns are billed from their last `cost_update`.
 
 ## Session memory (v2 only)
 
@@ -813,18 +654,9 @@ Tests: `tests/unit/test_shadow_gate_telemetry.py`. Telemetry fails silently by n
 
 Tests: `test_turn_records.py`, `test_snapshot_hash_cached.py`, `test_replay_cache_v2.py`, `test_plan_hints.py`, `test_compaction_v2.py` (unit), `tests/integration/test_session_memory.py` (identical-questions replay with zero model/BQ traffic, surrender never cached, plan-hint follow-up + zero summarization).
 
-## Retrieval resilience (v2 only)
+## Retrieval resilience (warehouse tools)
 
-The failure class this targets: one weak `search_datasets`, then surrender ("no datasets specifically focused on X") with no synonym retry and no question back to the user. The tools state the verdict (see `search_datasets`/`list_documents` above); the v2 research loop enforces the policy:
-
-- **One free reformulated retry.** A re-search with a *new* query after a weak signal is not charged against `WHENRICH_AGENT_MAX_TOOL_CALLS`, for the first `WHENRICH_AGENT_MAX_REFORMULATIONS` retries (default 1) — the retry must not be priced out by the budget the failed attempt already spent. It emits `reformulation {original_query, reformulated_query, top_similarity_before}` and executes even when the budget is already exhausted. Identical re-queries never qualify (dup guard, billed).
-- **Cap reached → clarify steer.** The next weak result's `guidance` switches to: answer from the best candidate stating its limits, or ask ONE clarifying question. `list_documents` returning zero usable docs (unsatisfiable `required_columns`, empty listing, or all docs quality-demoted) is the same signal under the same caps.
-- **Clarify carries across turns.** A clarifying question is a plain final message, but the `turn_record` carries `outcome: "clarify"` plus `searches` (each query with its `retrieval_quality`). When the client echoes that record back via `ChatRequest.turn_records`, the follow-up turn gets the failed phrasings as a system hint ("do not repeat those exact searches") and the guidance drops the clarify option — one question per thread of inquiry, no ping-pong.
-- **Surrender contract** (prompt-enforced): a no-data final message must name the phrasings tried and the closest candidate found by title.
-
-The floor default is calibrated from the agent eval: the report (`eval --agent-mode`) now carries per-question `top_similarities`/`reformulations` and a `similarity_calibration` block (first-search top-similarity distribution grouped by expected outcome, with `below_floor` counts) — pick the floor that separates answerable from genuinely-missing.
-
-Tests: `tests/unit/test_search_quality_envelope.py` (verdict boundary, guidance switching, dup guard, empty-after-filter), `tests/integration/test_reformulation_policy.py` (free retry, dup billed, cap steer, inert-when-strong), `test_clarify_flow.py` (record tagging, follow-up hint, second-clarify suppression), `test_surrender_contract.py` (record carries the fit-check inputs).
+The warehouse tools still state their own verdict (`search_datasets` `retrieval_quality`/`guidance`, `list_documents` empty-after-filter guidance, duplicate-query replay); see "Self-enforcing tool contract". The v2 loop no longer grants free reformulations or clarify steers: a weak warehouse result is just one more input to a best-effort answer.
 
 ## Header recovery (`core/header_recovery.py`)
 

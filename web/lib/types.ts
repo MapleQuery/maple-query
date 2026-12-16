@@ -119,7 +119,7 @@ const CostUpdate = z.object({
 });
 
 const BudgetExceeded = z.object({
-  which: z.enum(["tool_calls", "sql_executions"]),
+  which: z.enum(["tool_calls", "sql_executions", "dollars"]),
   value: z.number(),
   cap: z.number(),
 });

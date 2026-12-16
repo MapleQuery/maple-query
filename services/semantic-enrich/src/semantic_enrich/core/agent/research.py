@@ -110,6 +110,7 @@ def run(
     tool_choice: str | dict[str, Any] = "auto"
     budget_forced = False
     cite_forced = False
+    rescued = False
     has_web = tool_registry.get("search_government_web") is not None
 
     while True:
@@ -137,9 +138,18 @@ def run(
                 parallel_tool_calls=settings.agent_parallel_tool_calls > 1,
                 reasoning_effort=settings.agent_reasoning_effort,
                 max_output_tokens=settings.agent_research_max_output_tokens,
+                timeout_s=_call_timeout(ctx),
             )
         except Exception as exc:
             _LOG.error("respond_failed", error=str(exc)[:500])
+            if previous_id is not None and not rescued:
+                # Research is in hand: one rescue call, no tools, to
+                # answer from it rather than fail the turn.
+                rescued = True
+                budget_forced = True
+                pending = [*pending, {"role": "user", "content": _NUDGE_BUDGET}]
+                tool_choice = "none"
+                continue
             result = _result(ctx, answer="", reason="error")
             result.error_message = str(exc)
             result.error_retryable = _is_openai_retryable(exc)
@@ -191,16 +201,32 @@ def run(
         ctx.charge_tool_calls(len(batch))
         for tc in refused:
             outputs.append(_budget_refusal(tc))
-        if refused or ctx.remaining_tool_calls() <= 0:
-            yield agent_events.BudgetExceeded(
-                which="tool_calls",
-                value=ctx.tool_call_count + len(refused),
-                cap=settings.agent_max_tool_calls,
-            )
+        over_dollars = ctx.dollars_spent >= settings.agent_max_turn_dollars
+        if refused or ctx.remaining_tool_calls() <= 0 or over_dollars:
+            if over_dollars and not refused and ctx.remaining_tool_calls() > 0:
+                yield agent_events.BudgetExceeded(
+                    which="dollars",
+                    value=round(ctx.dollars_spent, 4),
+                    cap=settings.agent_max_turn_dollars,
+                )
+            else:
+                yield agent_events.BudgetExceeded(
+                    which="tool_calls",
+                    value=ctx.tool_call_count + len(refused),
+                    cap=settings.agent_max_tool_calls,
+                )
             outputs.append({"role": "user", "content": _NUDGE_BUDGET})
             tool_choice = "none"
             budget_forced = True
         pending = outputs
+
+
+def _call_timeout(ctx: TurnContext) -> float:
+    """Per-call deadline: the configured ceiling, shrunk to what is left
+    of the turn's wall clock (plus room for the final answer)."""
+    settings = ctx.deps.settings
+    left = settings.agent_turn_timeout_seconds - ctx.elapsed_ms() / 1000.0
+    return max(30.0, min(settings.agent_research_call_timeout_s, left + 30.0))
 
 
 def _budget_refusal(tc: ChatToolCall) -> dict[str, Any]:
