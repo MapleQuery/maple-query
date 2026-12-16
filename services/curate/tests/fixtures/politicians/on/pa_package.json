@@ -1,0 +1,22 @@
+{
+ "success": true,
+ "result": {
+  "resources": [
+   {
+    "name": "2025-2026",
+    "format": "CSV",
+    "url": "https://data.ontario.ca/dataset/56c9a95f-c7b6-40ee-a4b8-d2343e51c83d/resource/3ab37bb7-4f51-4d90-951b-b9d566f65898/download/tbs-public-accounts-detailed-schedule-payments-2025-26-en.csv"
+   },
+   {
+    "name": "2025-2026",
+    "format": "CSV",
+    "url": "https://data.ontario.ca/dataset/56c9a95f-c7b6-40ee-a4b8-d2343e51c83d/resource/3d9a456c-f74a-4f8b-9d0a-a0bdec34b59f/download/tbs-public-accounts-detailed-schedule-payments-2025-26-fr.csv"
+   },
+   {
+    "name": "2014-15",
+    "format": "CSV",
+    "url": "https://data.ontario.ca/x/2014-15-en.csv"
+   }
+  ]
+ }
+}

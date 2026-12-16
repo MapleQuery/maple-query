@@ -408,8 +408,7 @@ def elections_canada_contributions(ctx: AdapterContext) -> list[Draft]:
             Draft(
                 record_type="contributions_summary",
                 title=f"{entity[:-1]} return, {event or _event_fallback(entity, party, report_date)}: "
-                f"contributions from {ctype or 'contributors'}"
-                + (f" ({report})" if report else ""),
+                f"contributions from {ctype or 'contributors'}" + (f" ({report})" if report else ""),
                 source_url="https://www.elections.ca/content.aspx?section=fin&dir=oda&document=index&lang=e",
                 locator=hashlib.sha256("|".join(key).encode()).hexdigest()[:24],
                 extraction="csv",

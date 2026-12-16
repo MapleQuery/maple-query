@@ -1,0 +1,87 @@
+# Québec sources: Premier Paul St-Pierre Plamondon. Format: see ca.toml.
+
+[[source]]
+key = "qc.mce_premier_expenses"
+person = "paul-st-pierre-plamondon"
+category = "executive_expenses"
+publisher = "Ministère du Conseil exécutif (dépenses du cabinet de la première ministre / du premier ministre)"
+url = "https://www.quebec.ca/gouvernement/ministeres-organismes/conseil-executif/acces-information/depenses"
+status = "not_published"
+reason = "The Conseil exécutif publishes premier's-office travel, hospitality and office expenses quarterly as PDFs (art. 16-25). The latest published quarter (Q2 2026-27, July-September 2026) predates his swearing-in (about 2026-10-21) and lists his predecessor; his first quarter (Q3 2026-27, October-December 2026) is not published yet."
+next_expected = "2027-02"
+
+[[source]]
+key = "qc.assnat_member_expenses"
+person = "paul-st-pierre-plamondon"
+category = "member_expenses"
+publisher = "Assemblée nationale du Québec (rapports de dépenses des députés)"
+url = "https://www.assnat.qc.ca/en/deputes/st-pierre-plamondon-paul-19289/depenses.html"
+adapter = "quebec.assnat_member_expenses"
+  [source.params]
+  member_slug = "st-pierre-plamondon-paul-19289"
+  since_year = 2022
+
+[[source]]
+key = "qc.seao_mce_contracts"
+person = "paul-st-pierre-plamondon"
+category = "contracts"
+publisher = "Secrétariat du Conseil du trésor (SEAO open data, Données Québec)"
+url = "https://www.donneesquebec.ca/recherche/dataset/systeme-electronique-dappel-doffres-seao"
+adapter = "quebec.seao_contracts"
+  [source.params]
+  since = "2026-10-21"
+  buyers = ["Le Ministère du Conseil exécutif", "Ministère du Conseil exécutif"]
+  empty_reason = "No SEAO contract award by the Ministère du Conseil exécutif signed since he became premier in the monthly files published so far."
+
+[[source]]
+key = "qc.assnat_bills"
+person = "paul-st-pierre-plamondon"
+category = "legislative"
+publisher = "Assemblée nationale du Québec"
+url = "https://www.assnat.qc.ca/en/deputes/st-pierre-plamondon-paul-19289/projetsDeLoi.html"
+adapter = "quebec.assnat_bills"
+names = ["St-Pierre Plamondon, Paul"]
+  [source.params]
+  member_slug = "st-pierre-plamondon-paul-19289"
+  empty_reason = "The Assemblée nationale lists no bill introduced by Paul St-Pierre Plamondon."
+
+[[source]]
+key = "qc.assnat_votes"
+person = "paul-st-pierre-plamondon"
+category = "legislative"
+publisher = "Assemblée nationale du Québec (Registre des votes)"
+url = "https://www.assnat.qc.ca/fr/travaux-parlementaires/registre-des-votes/index.html"
+status = "pending"
+reason = "The Registre des votes is a JavaScript search with no reachable data endpoint; recorded divisions are otherwise only inside the Journal des débats HTML (French, per sitting), which v1 does not parse."
+
+[[source]]
+key = "qc.electionsquebec_contributions"
+person = "paul-st-pierre-plamondon"
+category = "contributions"
+publisher = "Élections Québec (données sur les contributions politiques)"
+url = "https://donnees.electionsquebec.qc.ca/production/provincial/financement/contribution/contributions-pro-fr.csv"
+adapter = "quebec.electionsquebec_contributions"
+names = ["St-Pierre-Plamondon, Paul", "St-Pierre Plamondon, Paul"]
+name_note = "Matched on the 'Personne candidate' column only (contributions to his own campaigns)."
+
+[[source]]
+key = "qc.ced_declarations"
+person = "paul-st-pierre-plamondon"
+category = "ethics"
+publisher = "Commissaire à l'éthique et à la déontologie (sommaires des déclarations des intérêts personnels)"
+url = "https://www.ced-qc.ca/fr/registres-publics/sommaires-des-declarations-des-interets-personnels/22-membres-du-conseil-executif-et-deputes"
+adapter = "quebec.ced_declarations"
+names = ["St-Pierre Plamondon, Paul", "PAUL ST-PIERRE PLAMONDON"]
+  [source.params]
+  index_url = "https://www.ced-qc.ca/fr/registres-publics/sommaires-des-declarations-des-interets-personnels/22-membres-du-conseil-executif-et-deputes"
+
+[[source]]
+key = "qc.ced_gifts"
+person = "paul-st-pierre-plamondon"
+category = "ethics"
+publisher = "Commissaire à l'éthique et à la déontologie (dons, avantages et marques d'hospitalité)"
+url = "https://www.ced-qc.ca/fr/registres-publics/dons-marques-d-hospitalite-et-autres-avantages/20-membres-du-conseil-executif-et-deputes"
+adapter = "quebec.ced_gifts"
+names = ["St-Pierre Plamondon, Paul", "Paul St-Pierre Plamondon"]
+  [source.params]
+  index_url = "https://www.ced-qc.ca/fr/registres-publics/dons-marques-d-hospitalite-et-autres-avantages/20-membres-du-conseil-executif-et-deputes"

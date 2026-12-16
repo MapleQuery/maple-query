@@ -1,0 +1,83 @@
+# New Brunswick sources: Premier Susan Holt. Format: see ca.toml.
+
+[[source]]
+key = "nb.senior_executive_expenses"
+person = "susan-holt"
+category = "executive_expenses"
+publisher = "Finance and Treasury Board (Senior Executive Expenses, GNB open data)"
+url = "https://www.gnb.ca/en/gov/expenses.html"
+adapter = "new_brunswick.senior_executive_expenses"
+names = ["Holt, Susan", "HOLT, SUSAN"]
+  [source.params]
+  since_year = 2024
+
+[[source]]
+key = "nb.legnb_constituency"
+person = "susan-holt"
+category = "member_expenses"
+publisher = "Legislative Assembly of New Brunswick (constituency office expenses)"
+url = "https://legnb.ca/en/members/expenses"
+adapter = "new_brunswick.legnb_constituency"
+names = ["Holt, Susan", "Holt, Hon./l'hon. Susan"]
+  [source.params]
+  since_year = 2023
+
+[[source]]
+key = "nb.legnb_member_expenses"
+person = "susan-holt"
+category = "member_expenses"
+publisher = "Legislative Assembly of New Brunswick (members' expenses)"
+url = "https://legnb.ca/en/members/expenses"
+adapter = "new_brunswick.legnb_member_expenses"
+names = ["Holt, Susan", "Holt, Hon./l'hon. Susan"]
+  [source.params]
+  since_year = 2023
+  empty_reason = "Susan Holt is not listed in the annual members' expenses reports read (members of the Executive Council are not listed in every year)."
+
+[[source]]
+key = "nb.contracts"
+person = "susan-holt"
+category = "contracts"
+publisher = "Government of New Brunswick (procurement)"
+url = "https://www.gnb.ca/en/org/finance-treasury-board/ftb-publications.html"
+status = "not_published"
+reason = "No contract-award data can be tied to the Office of the Premier: the Combined Supplier and Grant Payments datasets on gnb.socrata.com have no department column, and the NBON tender portal is an interactive session application, not open data."
+
+[[source]]
+key = "nb.legnb_bills"
+person = "susan-holt"
+category = "legislative"
+publisher = "Legislative Assembly of New Brunswick"
+url = "https://www.legnb.ca/en/legislation/bills/61/3"
+adapter = "new_brunswick.legnb_bills"
+names = ["Hon. Susan HOLT", "Susan HOLT"]
+  [source.params]
+  sessions = ["61/1", "61/2", "61/3"]
+  empty_reason = "No bill in the 61st Legislature lists Susan Holt as sponsor."
+
+[[source]]
+key = "nb.legnb_votes"
+person = "susan-holt"
+category = "legislative"
+publisher = "Legislative Assembly of New Brunswick (Journals)"
+url = "https://www.legnb.ca/en/house-business/journals/61/2"
+status = "pending"
+reason = "Recorded divisions are only in the Journals, one PDF per sitting, with names in running text; v1 does not parse them."
+
+[[source]]
+key = "nb.contributions"
+person = "susan-holt"
+category = "contributions"
+publisher = "Elections New Brunswick (political financing)"
+url = "https://www.electionsnb.ca/content/enb/en/political-financing/status-report-on-financial-returns.html"
+status = "not_published"
+reason = "Elections NB publishes contributions as data only per registered party (contributions-allparties XLSX, 2020-26), not per candidate or leadership contestant; candidate and leadership returns are filed as PDF forms. Party lists are not about the person and are not ingested."
+
+[[source]]
+key = "nb.disclosure_statements"
+person = "susan-holt"
+category = "ethics"
+publisher = "Legislative Assembly of New Brunswick (members' disclosure statements, Integrity Commissioner)"
+url = "https://www.legnb.ca/en/members/disclosures"
+status = "pending"
+reason = "Annual disclosure statements (e.g. content/members/disclosure_statements/2025/Holt Susan EN.pdf) are scanned images with no text layer; OCR is not in v1."

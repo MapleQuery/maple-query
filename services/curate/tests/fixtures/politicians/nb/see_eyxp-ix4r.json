@@ -1,0 +1,57 @@
+[
+{
+"department_department": "Office of the Premier / Cabinet de la Première ministre",
+"name_nom": "Holt, Susan",
+"position_poste": "Premier / Première ministre",
+"amount_montant": "297.17",
+"date_mm_dd_yy_date_mm_jj": "2026-07-01T00:00:00.000",
+"number_nombre": "EXP002019565348",
+"type_type": "Airfare_Tarifs aériens",
+"justification_justification": "Flight from Montreal to Fredericton on August 11th for NEGECP conference.  / Vol de Montréal à Fredericton le 11 août pour la Conférence annuelle des gouverneurs de la Nouvelle-Angleterre et des premiers ministres de l’Est du Canada.",
+"purpose_objet": "June 02-July 02 2026 / 2 juin au 2 juillet 2026"
+},
+{
+"department_department": "Office of the Premier / Cabinet de la Première ministre",
+"name_nom": "Holt, Susan",
+"position_poste": "Premier / Première ministre",
+"amount_montant": "233.98",
+"date_mm_dd_yy_date_mm_jj": "2026-07-01T00:00:00.000",
+"number_nombre": "EXP002019565348",
+"type_type": "Airfare_Tarifs aériens",
+"justification_justification": "Flight from Fredericton to Montreal on August 8th for NEGECP conference.  / Vol de Fredericton à Montréal le 8 août pour la Conférence annuelle des gouverneurs de la Nouvelle-Angleterre et des premiers ministres de l’Est du Canada.",
+"purpose_objet": "June 02-July 02 2026 / 2 juin au 2 juillet 2026"
+},
+{
+"department_department": "Agriculture, Aquaculture and Fisheries / Agriculture, Aquaculture et Pêches",
+"name_nom": "BREWER-DALTON, KATHERINE  (KATHY) E",
+"position_poste": "Deputy Minister / Sous-ministre",
+"amount_montant": "774.64",
+"date_mm_dd_yy_date_mm_jj": "2026-06-01T00:00:00.000",
+"number_nombre": "T6154797",
+"type_type": "Car allowance (Deputy) / Allocations d'automobile (sous-ministre)",
+"justification_justification": "June Car Allowance / Allocation d’automobile pour juin",
+"purpose_objet": "June Expenses / Dépenses pour juin"
+},
+{
+"department_department": "Office of the Premier / Cabinet de la Première ministre",
+"name_nom": "Holt, Susanne",
+"position_poste": "Premier / Première ministre",
+"amount_montant": "297.17",
+"date_mm_dd_yy_date_mm_jj": "2026-07-01T00:00:00.000",
+"number_nombre": "X1",
+"type_type": "Airfare_Tarifs aériens",
+"justification_justification": "Flight from Montreal to Fredericton on August 11th for NEGECP conference.  / Vol de Montréal à Fredericton le 11 août pour la Conférence annuelle des gouverneurs de la Nouvelle-Angleterre et des premiers ministres de l’Est du Canada.",
+"purpose_objet": "June 02-July 02 2026 / 2 juin au 2 juillet 2026"
+},
+{
+"department_department": "Office of the Premier / Cabinet de la Première ministre",
+"name_nom": "Holt, Susan",
+"position_poste": "Premier / Première ministre",
+"amount_montant": "n.d.",
+"date_mm_dd_yy_date_mm_jj": "2026-07-01T00:00:00.000",
+"number_nombre": "BAD1",
+"type_type": "Airfare_Tarifs aériens",
+"justification_justification": "Flight from Fredericton to Montreal on August 8th for NEGECP conference.  / Vol de Fredericton à Montréal le 8 août pour la Conférence annuelle des gouverneurs de la Nouvelle-Angleterre et des premiers ministres de l’Est du Canada.",
+"purpose_objet": "June 02-July 02 2026 / 2 juin au 2 juillet 2026"
+}
+]
