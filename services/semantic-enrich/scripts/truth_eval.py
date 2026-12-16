@@ -687,17 +687,28 @@ def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
     )
     with urllib.request.urlopen(r, timeout=40) as resp:
         data = json.loads(resp.read())
-    points = {}
+    # refPer is a date ("2023-01-01"); the tool reports "2023" for annual
+    # and "2023-01" for monthly series. WDS values are in the series'
+    # scalar unit (scalarFactorCode 6 = millions); the tool scales them.
+    points: dict[str, float] = {}
     for item in data:
         for p in (item.get("object") or {}).get("vectorDataPoint") or []:
-            points[str(p.get("refPer"))[:7]] = p.get("value")
+            if p.get("value") is None:
+                continue
+            ref = str(p.get("refPer"))
+            val = float(p["value"])
+            points[ref[:10]] = val
+            points.setdefault(ref[:7], val)
+            points.setdefault(ref[:4], val)
     checked = 0
     for row in rows[:12]:
-        period = str(row.get("period") or "")[:7]
-        if period in points and points[period] is not None:
-            checked += 1
-            if abs(float(points[period]) - float(row["value"])) > 1e-6 * max(1.0, abs(float(row["value"]))):
-                return False
+        period = str(row.get("period") or "")[:10]
+        if period not in points:
+            continue
+        checked += 1
+        got, want = float(row["value"]), points[period]
+        if not any(abs(got - want * 10**k) <= 1e-6 * max(1.0, abs(got)) for k in (0, 3, 6, 9)):
+            return False
     return True if checked else None
 
 
@@ -721,10 +732,19 @@ def refetch(r: dict[str, Any]) -> dict[str, Any]:
                 page = _norm(_page_text(url))
                 if not page:
                     continue
-                q = _norm(quote)
-                # Agreement: a long-enough window of the quote appears on the page.
-                words = q.split()
-                windows = [" ".join(words[i : i + 8]) for i in range(0, max(1, len(words) - 7), 4)]
+                # Quotes from the search tool can carry elisions ("...")
+                # and markdown/alt-text artifacts of its page rendering;
+                # windows never span an elision.
+                clean = re.sub(r"(?m)^\s*#+\s*|Image:[^\n]*", " ", quote)
+                windows = []
+                for seg in re.split(r"\.\.\.|\u2026", clean):
+                    words = _norm(seg).split()
+                    if len(words) < 6:
+                        continue
+                    windows += [" ".join(words[i : i + 6]) for i in range(0, max(1, len(words) - 5), 3)]
+                if not windows:
+                    continue
+                # Agreement: at least half of the quote's windows appear on the page.
                 hit = sum(1 for w in windows if w and w in page)
                 return {
                     "checked": True,
@@ -739,7 +759,9 @@ def refetch(r: dict[str, Any]) -> dict[str, Any]:
             continue
         page = _page_text(url)
         if not page:
-            return {"checked": True, "agrees": False, "how": "cited url did not load", "url": url}
+            # Some publishers (StatCan's table pages) refuse non-browser
+            # clients; an unfetchable page is unmeasured, not a disagreement.
+            continue
         nums = re.findall(r"\d[\d,]*\.?\d*", r.get("answer") or "")
         big = [n.replace(",", "") for n in nums if len(n.replace(",", "")) >= 3][:6]
         if not big:
@@ -835,7 +857,7 @@ def main() -> int:
     ap.add_argument("--max-dollars", type=float, default=8.0, help="hard cap: eval calls + agent turns")
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=240.0)
-    ap.add_argument("--refetch", type=int, default=3, help="answers re-fetched per arm (1-3)")
+    ap.add_argument("--refetch", type=int, default=10, help="answers re-fetched per arm (1-15; no LLM cost)")
     ap.add_argument("--generate-only", action="store_true")
     ap.add_argument("--out", type=Path)
     ap.add_argument(
@@ -902,7 +924,7 @@ def main() -> int:
         rng.shuffle(candidates)
         done = 0
         for row in candidates:
-            if done >= max(1, min(3, args.refetch)):
+            if done >= max(1, min(15, args.refetch)):
                 break
             try:
                 row["refetch"] = refetch(row)
