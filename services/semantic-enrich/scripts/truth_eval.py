@@ -764,17 +764,27 @@ def _norm(s: str) -> str:
 
 
 def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
-    """Re-read every requested series from WDS; each reported row must
-    equal a value one of those series has for that period."""
+    """Re-read every requested coordinate from WDS and compare each row to
+    its own series. Rows are grouped by series label in request order
+    (get_statcan_data returns one series per coordinate, in order) and
+    responses are matched by the coordinate WDS echoes back (it does not
+    keep request order). When labels and coordinates don't line up (a
+    series StatCan doesn't publish has no rows), a row may match any
+    re-read series for its period."""
     req = ev.get("request") or {}
     rows = [row for row in ev.get("rows") or [] if row.get("value") is not None]
     pid, coords = req.get("product_id"), req.get("coordinates")
     if not pid or not coords or not rows:
         return None
-    coord_list = coords if isinstance(coords, list) else [coords]
+    coord_list = [str(c) for c in (coords if isinstance(coords, list) else [coords])][:12]
+    labels: list[str] = []
+    for row in rows:
+        if row.get("series") not in labels:
+            labels.append(row.get("series"))
+    label_of = dict(zip(coord_list, labels, strict=True)) if len(labels) == len(coord_list) else {}
     n = int(req.get("latest_n") or 0) or 12
     body = json.dumps(
-        [{"productId": int(pid), "coordinate": c, "latestN": min(n, 60)} for c in coord_list[:12]]
+        [{"productId": int(pid), "coordinate": c, "latestN": min(n, 60)} for c in coord_list]
     ).encode()
     r = urllib.request.Request(
         "https://www150.statcan.gc.ca/t1/wds/rest/getDataFromCubePidCoordAndLatestNPeriods",
@@ -787,9 +797,12 @@ def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
     # refPer is a date ("2023-01-01"); the tool reports "2023" for annual
     # and "2023-01" for monthly series. WDS values are in the series'
     # scalar unit (scalarFactorCode 6 = millions); the tool scales them.
-    points: dict[str, set[float]] = {}
+    by_series: dict[str | None, dict[str, set[float]]] = {}
     for item in data:
-        for p in (item.get("object") or {}).get("vectorDataPoint") or []:
+        obj = item.get("object") or {}
+        label = label_of.get(str(obj.get("coordinate") or "")) if label_of else None
+        points = by_series.setdefault(label, {})
+        for p in obj.get("vectorDataPoint") or []:
             if p.get("value") is None:
                 continue
             ref = str(p.get("refPer"))
@@ -797,8 +810,9 @@ def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
                 points.setdefault(k, set()).add(float(p["value"]))
     checked = 0
     for row in rows[:24]:
+        points = by_series.get(row.get("series") if label_of else None)
         period = str(row.get("period") or "")[:10]
-        if period not in points:
+        if not points or period not in points:
             continue
         checked += 1
         got = float(row["value"])
