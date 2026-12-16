@@ -12,7 +12,11 @@ from semantic_enrich.clients.opencanada import OpenCanadaError
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import agent_events, agent_tools, opencanada_tools
 
-RID = "1d15a62f-5656-49ad-8c88-f40ce689d831"
+# A live (not mirrored) resource with grants-shaped columns: the four
+# proactive-disclosure tables themselves redirect aggregates to
+# query_federal_spending (see test_mirrored_tables_redirect_aggregates).
+RID = "0f0e0d0c-live-grants-shaped"
+MIRRORED_GRANTS = "1d15a62f-5656-49ad-8c88-f40ce689d831"
 FIELDS = [
     {"id": c, "type": "text"}
     for c in ("ref_number", "amendment_number", "agreement_value", "agreement_start_date", "owner_org")
@@ -343,3 +347,76 @@ def test_country_needs_a_code_and_the_grants_columns() -> None:
         )
     with pytest.raises(opencanada_tools.QueryArgsError, match="Grants and Contributions"):
         opencanada_tools.run_query(FakeCkan(), resource_id=RID, country={"code": "IL", "name": "Israel"})
+
+
+# ── stream B: mirrored tables, partial reads, coverage ──
+
+
+def test_mirrored_tables_redirect_aggregates() -> None:
+    ckan = FakeCkan()
+    out = opencanada_tools.run_query(
+        ckan, resource_id=MIRRORED_GRANTS, group_by=["owner_org"], sum_columns=["agreement_value"]
+    )
+    assert out["status"] == "use_query_federal_spending"
+    assert 'table="grants"' in out["message"]
+    assert ckan.calls == []  # no partial live read happened
+    # Row lookups on the mirrored table still read live.
+    rows = opencanada_tools.run_query(ckan, resource_id=MIRRORED_GRANTS, fields=["ref_number"], limit=2)
+    assert rows["status"] == "ok"
+
+
+class SlowCkan(FakeCkan):
+    """1,000-row pages, like open.canada.ca, over a 5,000-row match."""
+
+    def datastore_search(self, params: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append(params)
+        offset = int(params.get("offset", 0))
+        n = min(1000, int(params["limit"]), 5000 - offset)
+        recs = [{**ROWS[2], "ref_number": f"R{offset + i}"} for i in range(max(0, n))]
+        return {"total": 5000, "records": recs}
+
+
+def test_time_budget_makes_a_lower_bound_not_a_silent_total(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = iter(range(0, 1000, 20))
+    monkeypatch.setattr(opencanada_tools.time, "monotonic", lambda: float(next(clock)))
+    out = opencanada_tools.run_query(
+        SlowCkan(), resource_id=RID, group_by=["owner_org"], sum_columns=["agreement_value"]
+    )
+    assert out["status"] == "ok"
+    assert out["partial"] is True and out["totals"]["lower_bound"] is True
+    assert "at least" in out["how_to_say"]
+    opencanada_tools.attach_query_coverage(out, title="T", url="https://open.canada.ca/x")
+    cov = out["coverage"]
+    assert cov["complete"] is False and cov["cap_hit"] is True
+    assert cov["rows_seen"] < cov["rows_total"] == 5000
+    assert "_read" not in out
+
+
+def test_full_read_is_complete() -> None:
+    out = opencanada_tools.run_query(
+        FakeCkan(), resource_id=RID, group_by=["owner_org"], sum_columns=["agreement_value"]
+    )
+    opencanada_tools.attach_query_coverage(out, title="T", url="u", as_of="2026-12-16")
+    assert out["coverage"]["complete"] is True and out["coverage"]["rows_total"] == len(ROWS)
+    assert "partial" not in out
+
+
+def test_listing_is_not_claimed_complete() -> None:
+    out = opencanada_tools.run_query(FakeCkan(total=50), resource_id=RID, fields=["ref_number"], limit=2)
+    opencanada_tools.attach_query_coverage(out, title="T", url="u")
+    assert out["coverage"]["complete"] is False and "not a total" in out["coverage"]["note"]
+
+
+def test_every_live_tool_result_carries_coverage() -> None:
+    ctx, _ = _ctx(FakeCkan())
+    for name, args in (
+        ("search_open_canada", {"query": "grants"}),
+        ("describe_open_canada_table", {"resource_id": RID}),
+        (
+            "query_open_canada",
+            {"resource_id": RID, "group_by": ["owner_org"], "sum_columns": ["agreement_value"]},
+        ),
+    ):
+        out = agent_tools.dispatch(ctx=ctx, tool_name=name, args=args)
+        assert out["status"] == "ok", name
+        assert out["coverage"]["source"] == "open.canada.ca", name

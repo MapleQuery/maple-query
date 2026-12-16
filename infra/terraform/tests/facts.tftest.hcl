@@ -86,3 +86,12 @@ run "facts_job_nightly" {
     error_message = "Scheduler POSTs the Cloud Run Admin API jobs:run endpoint."
   }
 }
+
+run "statcan_title_index" {
+  command = plan
+
+  assert {
+    condition     = google_bigquery_table.semantic_statcan_cubes.dataset_id == "semantic" && google_bigquery_table.semantic_statcan_cubes.table_id == "statcan_cubes"
+    error_message = "StatCan title embeddings live in semantic.statcan_cubes (the agent already reads semantic.*)."
+  }
+}

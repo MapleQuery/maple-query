@@ -240,3 +240,16 @@ resource "google_cloud_scheduler_job" "facts_load_nightly" {
     }
   }
 }
+
+# ── StatCan table-title embeddings (stream B search) ───────────────
+# Written whole by services/semantic-enrich/scripts/build_statcan_index.py;
+# read by search_statcan_tables (hybrid: keywords + VECTOR distance).
+
+resource "google_bigquery_table" "semantic_statcan_cubes" {
+  project             = var.gcp_project_id
+  dataset_id          = google_bigquery_dataset.semantic.dataset_id
+  table_id            = "statcan_cubes"
+  description         = "One row per StatCan table: title and its text-embedding-3-small vector, for search_statcan_tables. Rebuilt whole by scripts/build_statcan_index.py."
+  deletion_protection = false
+  schema              = file("${path.module}/schemas/semantic_statcan_cubes.json")
+}

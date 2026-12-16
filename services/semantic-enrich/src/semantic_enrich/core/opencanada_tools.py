@@ -18,6 +18,7 @@ from collections import defaultdict
 from typing import Any
 
 from semantic_enrich.clients.opencanada import OpenCanadaClient
+from semantic_enrich.core.coverage import Coverage, attach
 
 PAGE_SIZE = 10_000
 MAX_ROWS = 30_000
@@ -25,6 +26,12 @@ MAX_ROWS = 30_000
 WINDOW_PAGE_SIZE = 32_000
 WINDOW_MAX_ROWS = 100_000
 WINDOW_TIME_BUDGET_S = 10.0
+# Every live read stops after this long, and says so: the result's
+# Coverage is `cap_hit` with rows read vs rows matching, and aggregates
+# are marked lower bounds. (Before, non-windowed reads stopped on the
+# 10 s window budget and still reported `status: ok` over a fraction of
+# the rows; open.canada.ca serves at most 1,000 rows a page, ~1-10 s each.)
+LIVE_TIME_BUDGET_S = 25.0
 MAX_RETURN_ROWS = 50
 MAX_GROUPS = 50
 
@@ -40,6 +47,15 @@ KNOWN_RESOURCES: dict[str, str] = {
     "bdaa5515-3782-4e5c-9d44-c25e032addb7": "Proactive Disclosure - Position Reclassification",
 }
 
+# Mirrored in full, nightly, into facts.* (services/facts-load):
+# aggregates over these go to query_federal_spending, which is complete.
+MIRRORED: dict[str, str] = {
+    "1d15a62f-5656-49ad-8c88-f40ce689d831": "grants",
+    "fac950c0-00d5-4ec1-a4d3-9cbebf98a305": "contracts",
+    "8282db2a-878f-475c-af10-ad56aa8fa72c": "travel",
+    "7b301f1a-2a7a-48bd-9ea9-e0ac4a5313ed": "hospitality",
+}
+
 _NOTHING_TO_REPORT = re.compile(r"nothing to report|néant", re.IGNORECASE)
 _DERIVED = re.compile(r"^(year|fiscal_year|month):([A-Za-z0-9_]+)$")
 _OPS = {"=", "!=", ">", ">=", "<", "<=", "contains", "starts_with"}
@@ -51,6 +67,17 @@ def dataset_url(package_id: str, resource_id: str | None = None) -> str:
 
 
 # ── search ──
+
+
+def search_coverage(query: str, packages: list[dict[str, Any]]) -> Coverage:
+    return Coverage(
+        source="open.canada.ca",
+        dataset="open.canada.ca catalogue search",
+        url="https://open.canada.ca/data/en/dataset",
+        complete=False,
+        rows_seen=len(packages),
+        note=f"dataset search for {query!r}: candidates to read, not data",
+    )
 
 
 def search_packages(client: OpenCanadaClient, query: str, *, k: int = 8) -> list[dict[str, Any]]:
@@ -89,7 +116,7 @@ def describe_resource(client: OpenCanadaClient, resource_id: str) -> dict[str, A
     fields, total = client.resource_fields(resource_id)
     sample = client.datastore_search({"resource_id": resource_id, "limit": 3})
     meta = _resource_meta(client, resource_id)
-    return {
+    out = {
         "resource_id": resource_id,
         "title": meta["title"],
         "url": meta["url"],
@@ -99,6 +126,21 @@ def describe_resource(client: OpenCanadaClient, resource_id: str) -> dict[str, A
             {k: _clip(v) for k, v in row.items() if k != "_id"} for row in sample.get("records") or []
         ],
     }
+    if resource_id in MIRRORED:
+        out["prefer"] = f'query_federal_spending table="{MIRRORED[resource_id]}" (complete mirror)'
+    return attach(
+        out,
+        Coverage(
+            source="open.canada.ca",
+            dataset=meta["title"],
+            url=meta["url"],
+            as_of=meta.get("as_of", ""),
+            complete=False,
+            rows_seen=len(out["sample_rows"]),
+            rows_total=total,
+            note="table description and sample rows only, not a result",
+        ),
+    )
 
 
 def _resource_meta(client: OpenCanadaClient, resource_id: str) -> dict[str, str]:
@@ -109,6 +151,7 @@ def _resource_meta(client: OpenCanadaClient, resource_id: str) -> dict[str, str]
         "title": name,
         "package_id": package_id,
         "url": dataset_url(package_id, resource_id) if package_id else str(res.get("url") or ""),
+        "as_of": str(res.get("last_modified") or res.get("metadata_modified") or "")[:10],
     }
 
 
@@ -173,6 +216,17 @@ def run_query(
     limit: int = 20,
     country: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    mirrored = MIRRORED.get(resource_id)
+    if mirrored and (group_by or sum_columns or dedupe or country):
+        return {
+            "status": "use_query_federal_spending",
+            "message": (
+                f"This is the {KNOWN_RESOURCES[resource_id]} table, mirrored in full in facts.{mirrored}. "
+                "A live aggregate here reads only part of it (open.canada.ca pages 1,000 rows at a time). "
+                f'Call query_federal_spending with table="{mirrored}" instead: it totals every '
+                "published row."
+            ),
+        }
     columns, _total = client.resource_fields(resource_id)
     known = {str(c.get("id")) for c in columns}
     where = list(where or [])
@@ -292,6 +346,8 @@ def run_query(
     read_cap = WINDOW_MAX_ROWS if windowed else MAX_ROWS
     page_target = read_cap if (aggregate or where or dedupe or local_sort or code) else max(limit, 1)
 
+    stopped_early: list[str] = []
+
     def read(params: dict[str, Any]) -> tuple[list[dict[str, Any]], int, dict[str, Any] | None]:
         rows: list[dict[str, Any]] = []
         total = 0
@@ -326,7 +382,9 @@ def run_query(
                     break
             if not records or offset >= total or len(rows) >= page_target:
                 break
-            if time.monotonic() - started > WINDOW_TIME_BUDGET_S:
+            budget = WINDOW_TIME_BUDGET_S if windowed else LIVE_TIME_BUDGET_S
+            if time.monotonic() - started > budget:
+                stopped_early.append(f"stopped after {budget:.0f} s with {offset:,} of {total:,} rows read")
                 break
         if windowed and aggregate and not window_closed and offset < total:
             return (
@@ -379,10 +437,21 @@ def run_query(
     }
     if code and cname:
         out["country"] = _country_summary(code, cname, rows, domestic, sum_columns, country_reads)
+    # Rows considered vs rows the source holds for these filters. A
+    # windowed read that closed its window read everything in it.
+    partial = bool(stopped_early) or (total > fetched and (aggregate or where or dedupe or bool(code)))
+    if windowed and not stopped_early:
+        partial = False
     if total > fetched:
         out["truncated"] = (
             f"read the first {fetched:,} of {total:,} matching rows; narrow with filters or text "
             "for a complete result"
+        )
+    if partial:
+        out["partial"] = True
+        out["how_to_say"] = (
+            f"Only {fetched:,} of {total:,} matching rows were read: every sum and count below is a "
+            "lower bound. Say 'at least' and name the rows read, or narrow the query and retry."
         )
     if local_sort:
         col, desc = local_sort
@@ -407,9 +476,42 @@ def run_query(
             "rows": len(rows),
             **{f"sum_{c}": round(sum(_num(r.get(c)) or 0.0 for r in rows), 2) for c in sum_columns},
         }
+        if partial:
+            out["totals"]["lower_bound"] = True
     else:
         out["rows"] = [{k: _clip(v, 200) for k, v in r.items() if k != "_id"} for r in rows[:limit]]
+    out["_read"] = {"rows_read": fetched, "rows_matching": total, "partial": partial, "aggregate": aggregate}
     return out
+
+
+def attach_query_coverage(out: dict[str, Any], *, title: str, url: str, as_of: str = "") -> dict[str, Any]:
+    """Coverage for a live DataStore query result (called once the
+    resource's title/url are known). Complete only when every matching
+    row was read."""
+    read = out.pop("_read", None) or {}
+    fetched, total = int(read.get("rows_read") or 0), int(read.get("rows_matching") or 0)
+    partial = bool(read.get("partial"))
+    listing = not read.get("aggregate")
+    note = ""
+    if partial:
+        note = f"lower bound: {fetched:,} of {total:,} matching rows read"
+    elif listing and total > len(out.get("rows") or []):
+        note = f"{len(out.get('rows') or [])} of {total:,} matching rows listed, not a total"
+    shown = len(out.get("rows") or [])
+    return attach(
+        out,
+        Coverage(
+            source="open.canada.ca",
+            dataset=title,
+            url=url,
+            as_of=as_of,
+            complete=not partial and (not listing or total <= shown),
+            rows_seen=fetched,
+            rows_total=total,
+            cap_hit=partial,
+            note=note,
+        ),
+    )
 
 
 def _country_args(country: dict[str, Any] | None, known: set[str]) -> tuple[str | None, str | None]:

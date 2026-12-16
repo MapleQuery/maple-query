@@ -65,6 +65,15 @@ else
     --schema="${SCHEMAS}/facts_load_manifest.json" "${PROJECT}:facts.load_manifest"
 fi
 
+# StatCan title embeddings (rebuilt whole by build_statcan_index.py).
+if bqq show "${PROJECT}:semantic.statcan_cubes" >/dev/null; then
+  bqq update --schema="${SCHEMAS}/semantic_statcan_cubes.json" "${PROJECT}:semantic.statcan_cubes" >/dev/null
+else
+  bqq mk --table \
+    --description="One row per StatCan table: title and its text-embedding-3-small vector, for search_statcan_tables. Rebuilt whole by scripts/build_statcan_index.py." \
+    --schema="${SCHEMAS}/semantic_statcan_cubes.json" "${PROJECT}:semantic.statcan_cubes"
+fi
+
 say "Bucket"
 gcloud storage buckets describe "gs://${BUCKET}" --project="$PROJECT" >/dev/null 2>&1 ||
   gcloud storage buckets create "gs://${BUCKET}" --project="$PROJECT" --location="$REGION" \

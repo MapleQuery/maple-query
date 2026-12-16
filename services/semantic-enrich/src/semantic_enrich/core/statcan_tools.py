@@ -14,10 +14,13 @@ Three steps, mirroring the warehouse flow:
 2. `describe_statcan_table(id)`     → dimensions and member ids
 3. `get_statcan_data(id, series)`   → values for chosen series
 
-Search is lexical (IDF-weighted title overlap plus a small synonym map)
-over the WDS catalogue held in memory: no embedding cost, no index to
-build or keep fresh, and StatCan titles are literal enough that word
-overlap ranks well. The model reformulates when it doesn't.
+Search is hybrid: IDF-weighted title overlap over the WDS catalogue held
+in memory, fused (reciprocal rank) with embedding distance over
+`semantic.statcan_cubes` (scripts/build_statcan_index.py). Meaning, not a
+hand-kept synonym list, bridges plain words to StatCan vocabulary; the
+synonym map below is frozen (a test fails if it grows). When the index or
+the embedding call is unavailable, search falls back to keywords alone
+and says so.
 """
 
 from __future__ import annotations
@@ -28,6 +31,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
+
+from semantic_enrich.core.coverage import Coverage
 
 MAX_SERIES_PER_CALL = 12
 MAX_POINTS_PER_SERIES = 240
@@ -695,3 +700,119 @@ def _fmt_period(d: date, frequency_code: int) -> str:
     if frequency_code in (12, 13, 14, 15, 16, 17) and d.month == 1 and d.day == 1:
         return str(d.year)
     return d.isoformat()
+
+
+# ── hybrid search (keywords + meaning) ──
+
+RRF_K = 60
+VECTOR_TOP = 40
+
+
+def lexical_ranked(cubes: list[dict[str, Any]], query: str, *, top: int = VECTOR_TOP) -> list[int]:
+    """Product ids by keyword score, best first."""
+    return [int(c["product_id"]) for c in search_tables(cubes, query, k=top)]
+
+
+def vector_ranked(bq: Any, embed: Any, project: str, query: str, *, top: int = VECTOR_TOP) -> list[int]:
+    """Product ids by embedding distance to the query, best first. Raises
+    on any failure; the caller falls back to keywords."""
+    from google.cloud import bigquery
+
+    vec = embed([query])[0]
+    res = bq.run_bounded_query(
+        f"SELECT product_id FROM `{project}.semantic.statcan_cubes` "
+        "ORDER BY ML.DISTANCE(embedding, @q, 'COSINE') LIMIT @n",
+        params=[
+            bigquery.ArrayQueryParameter("q", "FLOAT64", vec),
+            bigquery.ScalarQueryParameter("n", "INT64", top),
+        ],
+        timeout_ms=20_000,
+        max_bytes_billed=1024**3,
+        row_limit=top,
+    )
+    if res.error or res.timed_out:
+        raise RuntimeError(res.error or "vector search timed out")
+    return [int(r["product_id"]) for r in res.rows]
+
+
+def fuse(
+    cubes: list[dict[str, Any]], lexical: list[int], vector: list[int], *, k: int = 8
+) -> list[dict[str, Any]]:
+    """Reciprocal-rank fusion of the two rankings. Each candidate says
+    which signal found it."""
+    by_pid = {int(c.get("productId") or 0): c for c in cubes}
+    scores: dict[int, float] = {}
+    found: dict[int, list[str]] = {}
+    for label, ranking in (("keywords", lexical), ("meaning", vector)):
+        for rank, pid in enumerate(ranking):
+            if pid not in by_pid:
+                continue
+            scores[pid] = scores.get(pid, 0.0) + 1.0 / (RRF_K + rank + 1)
+            found.setdefault(pid, []).append(label)
+    best = sorted(scores, key=lambda p: -scores[p])
+    # Current tables first among near-ties: an archived table ranks above
+    # a current one only on a clearly better match.
+    out = []
+    for pid in best[: k * 2]:
+        cube = by_pid[pid]
+        bonus = 1.1 if str(cube.get("archived")) == "2" else 1.0
+        cand = _candidate(cube, scores[pid] * 100 * bonus)
+        cand["matched_by"] = found[pid]
+        out.append(cand)
+    out.sort(key=lambda c: -float(c["score"]))
+    return out[:k]
+
+
+def search_coverage(query: str, n: int, *, how: str) -> Coverage:
+    return Coverage(
+        source="Statistics Canada",
+        dataset="StatCan table search",
+        url="https://www150.statcan.gc.ca/n1/en/type/data",
+        complete=False,
+        rows_seen=n,
+        note=f"table search for {query!r} ({how}): candidates to read, not data",
+    )
+
+
+def describe_coverage(meta: dict[str, Any]) -> Coverage:
+    pid = int(meta["productId"])
+    return Coverage(
+        source="Statistics Canada",
+        dataset=f"{meta.get('cubeTitleEn') or ''} ({table_id(pid)})",
+        url=table_url(pid),
+        as_of=str(meta.get("releaseTime") or "")[:10],
+        period_start=_ym(meta.get("cubeStartDate")) or "",
+        period_end=_ym(meta.get("cubeEndDate")) or "",
+        complete=False,
+        note="table dimensions and members, not values",
+    )
+
+
+def data_coverage(
+    meta: dict[str, Any], series_out: list[dict[str, Any]], rows: list[dict[str, Any]]
+) -> Coverage:
+    """Coverage of a get_statcan_data result: complete when every asked
+    series came back with values and none was thinned."""
+    pid = int(meta["productId"])
+    missing = sum(1 for s in series_out if s.get("missing") or not s.get("points"))
+    thinned = any(s.get("thinned") for s in series_out)
+    periods = sorted(str(r["period"]) for r in rows if r.get("period"))
+    notes = []
+    if missing:
+        notes.append(f"{missing} of {len(series_out)} series have no published values in the window")
+    if thinned:
+        notes.append("long monthly range thinned to one point a year")
+    if any(s.get("unpublished_periods_skipped") for s in series_out):
+        notes.append("not-yet-published periods skipped")
+    return Coverage(
+        source="Statistics Canada",
+        dataset=f"{meta.get('cubeTitleEn') or ''} ({table_id(pid)})",
+        url=table_url(pid),
+        as_of=str(meta.get("releaseTime") or "")[:10],
+        period_start=periods[0] if periods else "",
+        period_end=periods[-1] if periods else "",
+        complete=bool(rows) and not missing and not thinned,
+        rows_seen=len(rows),
+        rows_total=len(rows),
+        note="; ".join(notes),
+    )
