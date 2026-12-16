@@ -313,9 +313,9 @@ level = "territorial"
 office = "premier"
 title = "Premier of the Northwest Territories"
 in_office_since = 2023-12-08
-official_profile_url = "https://www.eia.gov.nt.ca/en"
-check_url = "https://www.eia.gov.nt.ca/en"
-check_text = "Simpson"
+official_profile_url = "https://www.ntlegislativeassembly.ca/meet-members/mla/rj-simpson"
+check_url = "https://www.ntlegislativeassembly.ca/meet-members/mla/rj-simpson"
+check_text = "elected Premier of the Northwest Territories"
 notes = "Consensus government (no parties). GNWT finance data names him 'Simpson, Rocky J'; his father Rocky Simpson was also an MLA, so adapters match department as well as name."
   [[person.term]]
   office = "premier"

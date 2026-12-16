@@ -33,6 +33,7 @@ from google.cloud import bigquery
 
 from semantic_enrich.core import agent_events
 from semantic_enrich.core.coverage import Coverage, attach
+from semantic_enrich.core.gov_domains import is_gov_url
 from semantic_enrich.core.tool_registry import ToolSpec
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -264,6 +265,15 @@ def profile(
             params=[*params, bigquery.ScalarQueryParameter("lim", "INT64", limit)],
         )
     ]
+    fallback = str(person.get("official_profile_url") or "")
+    for rec in records:
+        # curate only stores government hosts; this guards the allowlist
+        # drifting apart from curate's (tests/unit/test_politician_hosts.py).
+        if not is_gov_url(str(rec.get("source_url") or "")):
+            rec["source_url"] = fallback
+    for src in sources:
+        if not is_gov_url(str(src.get("source_url") or "")):
+            src["source_url"] = fallback
     return {"person": person, "terms": terms, "sources": sources, "totals": totals, "records": records}
 
 

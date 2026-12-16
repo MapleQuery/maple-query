@@ -9,6 +9,7 @@ previous size is treated the same way unless `allow_shrink`.
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import re
 import traceback
@@ -27,7 +28,7 @@ from curate.core.politicians.model import (
     SourceShapeError,
     SourceSpec,
 )
-from curate.core.politicians.registry import is_government_url, resolve_adapter
+from curate.core.politicians.registry import is_government_file_url, is_government_url, resolve_adapter
 from curate.types import OfficeTerm, Politician, PoliticianName, PoliticianRecord, SourceCoverage
 
 OFFICE_RANK = {"prime_minister": 0, "premier": 0, "minister": 1, "member": 2}
@@ -136,6 +137,11 @@ def to_records(
     out: list[PoliticianRecord] = []
     seen: dict[str, int] = {}
     for d in drafts:
+        if is_government_file_url(d.source_url):
+            # Cite the government landing page; keep the vendor-hosted file.
+            d = dataclasses.replace(
+                d, source_url=spec.url, details={**(d.details or {}), "file_url": d.source_url}
+            )
         if not is_government_url(d.source_url):
             ctx.quarantine("non_government_source_url", d.source_url)
             continue

@@ -1,0 +1,119 @@
+                                         Expenses Detail Report
+
+Name                      Honourable Tony Wakeham
+Department                Premier
+
+                                                                                                                  Back to Summary
+
+
+ Expenses Paid Within the Reporting Period
+
+
+
+ Reference ID            Transaction Date   Purpose                                                    Payment Date            Amount
+
+ TCMS1295677             15-OCT-2025          Premier's Travel to/from Headquarters                    08-DEC-2025           $6,264.49
+
+ TCMS1296666             13-NOV-2025          MNL Conference                                           11-DEC-2025           $2,250.75
+
+ TCMS1297373             21-NOV-2025          Premier's Mission to Ottawa                              22-DEC-2025           $3,145.91
+
+ TCMS1296775             23-NOV-2025          Premier's Travel to/from Headquarters                    12-DEC-2025             $464.12
+
+ TCMS1298242             02-DEC-2025          Premier's Travel to/from Headquarters                    16-DEC-2025             $668.94
+
+ TCMS1298453             07-DEC-2025          Premier's Travel to/from Headquarters                    22-DEC-2025           $1,731.15
+
+ TCMS1299367             14-DEC-2025          Premier's Travel to/from Headquarters                    13-JAN-2026           $1,766.15
+
+ TCMS1300914             05-JAN-2026          Premier's Travel to/from Headquarters                    21-JAN-2026           $3,026.41
+
+ TCMS1301574             13-JAN-2026          Premier's Travel to/from Headquarters                    26-JAN-2026             $714.24
+
+ TCMS1301952             18-JAN-2026          Premier's Travel to/from Headquarters                    13-FEB-2026           $3,301.55
+
+ TCMS1303769             27-JAN-2026          Meetings in Ottawa                                       20-FEB-2026           $2,140.51
+
+ TCMS1304156             01-FEB-2026          Premier's Travel to/from Headquarters                    11-MAR-2026           $2,586.16
+
+ TCMS1303772             06-FEB-2026          Travel to Meetings                                       27-FEB-2026           $3,362.21
+
+ PAYROLL                 24-FEB-2026          Automobile and Related Expenses                          24-FEB-2026           $3,375.68
+
+ TCMS1306839             13-MAR-2026          Travel to Meetings                                       06-APR-2026           $3,466.17
+
+ TCMS1307951             21-MAR-2026          Premier's Travel to/from Headquarters                    08-APR-2026             $159.00
+
+ TCMS1307999             22-MAR-2026          CERAWeek                                                 16-APR-2026           $8,073.37
+
+ PAYROLL                 05-MAY-2026          Automobile and Related Expenses                          05-MAY-2026           $8,000.00
+
+                                                                                                                Total       $54,496.81
+
+                                              Expenses Detail Report
+
+Name                         Honourable Tony Wakeham
+Department                   Premier
+
+                                                                                                                              Back to Summary
+
+
+  Travel Claim Details                                                                                          Amount          $6,264.49
+
+   Reference ID                  TCMS1295677                                 Depart Date
+
+   Transaction Date              15-OCT-2025                                 Return Date
+
+   Recap #                            V5520261000045
+   Purpose                       Premier's Travel to/from Headquarters
+
+
+   Category                                                                                                                                          Amount
+
+   Accommodations                                                                                                $2,698.74
+   Meals & Incidentals                                                                                             $576.84
+   Travel                                                                                                        $2,988.91
+
+   Expense Type                                                                                          Amount       Airfare From             Airfare ToExpense Date
+
+   Accommodations                                        15-OCT-2025                  $394.55
+
+   Accommodations                                        15-OCT-2025                    $55.24
+
+   Accommodations                                        19-OCT-2025                    $92.06
+
+   Accommodations                                        19-OCT-2025                  $657.59
+
+   Accommodations                                        26-OCT-2025                $1,315.18
+
+   Accommodations                                        26-OCT-2025                  $184.12
+
+   Airfare                                               17-OCT-2025                    $79.99       St John's               Deer Lake
+
+   Airfare                                               17-OCT-2025                  $571.35        St John's               Deer Lake
+
+   Airfare                                               19-OCT-2025                  $554.20        Deer Lake               St John's
+
+   Airfare                                               19-OCT-2025                    $77.59       Deer Lake               St John's
+
+   Airfare                                               24-OCT-2025                  $571.35        St John's               Deer Lake
+
+   Airfare                                               24-OCT-2025                    $79.99       St John's               Deer Lake
+
+   Airfare                                               07-NOV-2025                  $127.38        St John's               Deer Lake
+
+   Airfare                                               07-NOV-2025                  $909.83        St John's               Deer Lake
+
+   Breakfast (NL)                                        16-OCT-2025                    $16.84
+
+   Breakfast (NL)                                        16-OCT-2025                     $2.36
+
+   Breakfast (NL)                                        26-OCT-2025                     $8.25
+
+   Breakfast (NL)                                        26-OCT-2025                    $58.95
+
+   Breakfast (NL)                                        05-NOV-2025                    $16.84
+
+   Breakfast (NL)                                        05-NOV-2025                     $2.36
+
+   Dinner (NL)                                           16-OCT-2025                    $45.68

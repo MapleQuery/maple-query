@@ -64,7 +64,6 @@ GOVERNMENT_HOSTS: tuple[str, ...] = (
     "electionsnovascotia.ca",
     # New Brunswick
     "gnb.ca",
-    "gnb.socrata.com",
     "legnb.ca",
     "electionsnb.ca",
     # Manitoba
@@ -72,7 +71,6 @@ GOVERNMENT_HOSTS: tuple[str, ...] = (
     "manitoba.ca",
     "electionsmanitoba.ca",
     "ethicsmanitoba.ca",
-    "ethicsmbblob.blob.core.windows.net",
     # British Columbia
     "gov.bc.ca",
     "leg.bc.ca",
@@ -103,22 +101,42 @@ GOVERNMENT_HOSTS: tuple[str, ...] = (
     "gov.yk.ca",
     # Northwest Territories
     "gov.nt.ca",
+    "gnwt.ca",
     "ntlegislativeassembly.ca",
     "electionsnwt.ca",
-    "ntassembly.libguides.com",
     # Nunavut
     "gov.nu.ca",
     "assembly.nu.ca",
     "elections.nu.ca",
 )
 
+# Files a government posts on a vendor's host. A record read from one is
+# kept, but it cites the source's government landing page (`url`), with
+# the file itself in `details.file_url`: every link a reader or the agent
+# sees is on a government domain (semantic_enrich.core.gov_domains).
+GOVERNMENT_FILE_HOSTS: tuple[str, ...] = (
+    "gnb.socrata.com",  # New Brunswick's open-data portal
+    "ethicsmbblob.blob.core.windows.net",  # Manitoba Ethics Commissioner's filings
+    "ntassembly.libguides.com",  # NWT Legislative Library guides
+    "libapps.s3.amazonaws.com",  # files attached to those guides
+)
 
-def is_government_url(url: str) -> bool:
+
+def _host_in(url: str, hosts: tuple[str, ...]) -> bool:
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
         return False
     host = (parts.hostname or "").lower()
-    return any(host == h or host.endswith("." + h) for h in GOVERNMENT_HOSTS)
+    return any(host == h or host.endswith("." + h) for h in hosts)
+
+
+def is_government_url(url: str) -> bool:
+    return _host_in(url, GOVERNMENT_HOSTS)
+
+
+def is_government_file_url(url: str) -> bool:
+    """A government's file on a vendor host (see GOVERNMENT_FILE_HOSTS)."""
+    return _host_in(url, GOVERNMENT_FILE_HOSTS)
 
 
 def default_sources_dir() -> Path:

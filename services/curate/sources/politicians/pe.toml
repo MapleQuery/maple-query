@@ -1,0 +1,67 @@
+# Prince Edward Island sources: Premier Rob Lantz (PC).
+# Format: see ca.toml. Every PEI government HTML page (princeedwardisland.ca,
+# assembly.pe.ca, electionspei.ca) answers scripts with a Radware bot
+# challenge ("Quick security check" / validate.perfdrive.com); static files
+# under /sites/.../files/ are served directly but cannot be discovered.
+
+[[source]]
+key = "pe.expense_disclosure"
+person = "rob-lantz"
+category = "executive_expenses"
+publisher = "Government of PEI (Public Disclosure of Expenses)"
+url = "https://www.princeedwardisland.ca/en/feature/search-government-public-disclosure-expenses"
+status = "blocked"
+reason = "The premier's and ministers' monthly expense disclosure is a search application on princeedwardisland.ca, which answers scripts with a Radware bot challenge ('Quick security check'); there is no downloadable file."
+
+[[source]]
+key = "pe.lao_mla_reimbursements"
+person = "rob-lantz"
+category = "member_expenses"
+publisher = "Legislative Assembly of PEI (quarterly MLA reimbursement reports)"
+url = "https://www.assembly.pe.ca/sites/www.assembly.pe.ca/files/LAO%20Expense%20Reports/2026-27%20FY/Q2-2026-27FY-LAO.pdf"
+status = "not_published"
+reason = "The Assembly's quarterly MLA reimbursement reports (mileage, internet, out-of-province travel) list private members only; Rob Lantz, a minister since 2023 and premier since 2025, does not appear in them (checked Q2 2026-27). Ministers' expenses go through the Executive Council disclosure, which is walled."
+
+[[source]]
+key = "pe.contracts"
+person = "rob-lantz"
+category = "contracts"
+publisher = "Government of PEI (open data: procurement contracts, ArcGIS OD0037)"
+url = "https://data.princeedwardisland.ca/"
+status = "not_published"
+reason = "PEI's open data publishes only government-wide annual procurement totals (count and value by goods/services/construction); no contract list by department, so nothing can be tied to the Premier's office (Executive Council). The tender and award pages on princeedwardisland.ca are behind the Radware challenge."
+
+[[source]]
+key = "pe.assembly_bills_votes"
+person = "rob-lantz"
+category = "legislative"
+publisher = "Legislative Assembly of PEI"
+url = "https://www.assembly.pe.ca/legislative-business/house-records/bills"
+status = "blocked"
+reason = "Bills, journals and Hansard on assembly.pe.ca answer scripts with a Radware CAPTCHA page; docs.assembly.pe.ca exposes no public route. No static file lists bills or votes."
+
+[[source]]
+key = "pe.election_contributions"
+person = "rob-lantz"
+category = "contributions"
+publisher = "Elections PEI"
+url = "https://www.electionspei.ca/resources/feature/election-contributions"
+status = "blocked"
+reason = "Elections PEI's contribution and candidate-return index pages answer scripts with a Radware CAPTCHA page; the PDFs they link can be fetched only with a known URL, and the files for Rob Lantz's campaigns are not linked anywhere reachable."
+
+[[source]]
+key = "pe.coi_disclosures"
+person = "rob-lantz"
+category = "ethics"
+publisher = "Conflict of Interest Commissioner (public disclosures, posted by the Legislative Assembly)"
+url = "https://www.assembly.pe.ca/sites/www.assembly.pe.ca/files/MLA%20Public%20Disclosures/2026/Rob%20Lantz.June%2016%2C%202026.pdf"
+adapter = "prince_edward_island.coi_disclosures"
+names = ["ROB LANTZ"]
+name_note = "The disclosure's 'NAME OF MEMBER' line."
+  [source.params]
+  # The index page is walled; add each new year's file here (path pattern
+  # .../MLA Public Disclosures/<year>/Rob Lantz.<Month> <day>, <year>.pdf).
+  files = [
+    "https://www.assembly.pe.ca/sites/test.assembly.pe.ca/files/MLA%20Public%20Disclosures/2025/Rob%20Lantz.May%2012%2C%202025.pdf",
+    "https://www.assembly.pe.ca/sites/www.assembly.pe.ca/files/MLA%20Public%20Disclosures/2026/Rob%20Lantz.June%2016%2C%202026.pdf",
+  ]

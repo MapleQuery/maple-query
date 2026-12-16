@@ -1,0 +1,11 @@
+
+
+
+
+Member's Detailed Travel Report
+Purpose of Travel                            From                     To                  Depart             Return           Airfare                                                 Accommoda                       Other
+                                                                                                                                                                                             tions
+Constituency Travel                          Arviat             Whale Cove       16-Aug-24        20-Aug-24         1,800.33$                                                        50.00$
+Constituency Travel                          Iqaluit                  Arviat             24-Mar-25        28-Mar-25         3,964.21$                                                        84.25$
+Total                                                                                                                                                           $   5,764.54           $             -         $          134.25
+Grand Total                                                                                                                                                                                                    $       5,898.79

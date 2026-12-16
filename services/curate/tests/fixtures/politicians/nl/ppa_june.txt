@@ -1,0 +1,14 @@
+Government of Newfoundland and Labrador,  Public Procurement Agency
+
+Report to Chief Procurement Officer, Public Procurement Agency
+(Pursuant to Section 31 of the Public Procurement Regulations)
+Version 5 - 2025-01-24
+NOTE: Award information for open calls for Government Departments are located on MERX System - https://www.merx.com/govnl
+
+CONTRACT AWARDS - REPORTING PERIOD:  06/01/2026 - 06/15/2026
+
+
+           Public Body                         Type of            Relevant Clause if                             Description                         Commodity                  Supplier Name                   Supplier Location             Supplier Location               Contract Price                Contract #              Date of             Term of             Renewal
+                                           Procurement                     Other                                                                          Type                                                      (City/Town)               (Province/State)              (Exclusive of HST)                                      Award               Contract             Options
+Executive Council                            Limited Call                                     StarLine CBDC Plug-In Drop Cord Busway                     Goods                    VitalSine Inc                      Dartmouth                         NS                       $12,466.24                226008782             6/10/2026               N/A                  N/A
+Executive Council                            Limited Call                                     Fortinet 8 Port POE Switch                                 Goods                     Bell Canada                        St. John's                       NL                       $21,618.60                226008811             6/10/2026               N/A                  N/A

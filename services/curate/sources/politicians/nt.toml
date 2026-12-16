@@ -1,0 +1,84 @@
+# Northwest Territories sources: Premier R.J. Simpson (consensus government, no parties).
+# Format: see ca.toml. Name warning: GNWT data calls him "Simpson, Rocky J"; his
+# father Rocky Simpson (MLA Hay River South 2019-23) is a different person, so
+# every source pairs the exact name with a department, district or member page.
+
+[[source]]
+key = "nt.ministerial_travel"
+person = "rj-simpson"
+category = "executive_expenses"
+publisher = "Executive and Indigenous Affairs (Ministerial travel expenses)"
+url = "https://engage.eia.gov.nt.ca/en/ministerial-travel/ministerial-travel-expenses/"
+adapter = "northwest_territories.ministerial_travel"
+names = ["Simpson, Rocky J"]
+name_note = "Only trips whose department list includes Executive and Indigenous Affairs (the premier's department)."
+  [source.params]
+  since = "2023-12-08"
+  departments = ["Executive and Indigenous Affairs"]
+
+[[source]]
+key = "nt.mla_expenses"
+person = "rj-simpson"
+category = "member_expenses"
+publisher = "Legislative Assembly of the Northwest Territories"
+url = "https://www.ntlegislativeassembly.ca/members/transparency-and-accountability/mla-remuneration"
+status = "not_published"
+reason = "NWT MLA expense allowances are non-accountable: the Assembly publishes remuneration rates, not an itemized expense report per member."
+
+[[source]]
+key = "nt.eia_contracts"
+person = "rj-simpson"
+category = "contracts"
+publisher = "Department of Finance (GNWT Contracts Report, open data)"
+url = "https://opendata.gov.nt.ca/dataset/contracts-report"
+adapter = "northwest_territories.contracts"
+  [source.params]
+  package = "contracts-report"
+  since = "2023-12-08"
+  department = "Executive and Indigenous Affairs"
+
+[[source]]
+key = "nt.tabled_documents"
+person = "rj-simpson"
+category = "legislative"
+publisher = "Legislative Assembly of the Northwest Territories"
+url = "https://www.ntlegislativeassembly.ca/documents-proceedings/tabled-documents"
+adapter = "northwest_territories.tabled_documents"
+names = ["R.J. Simpson"]
+name_note = "Member link must point to /meet-members/mla/rj-simpson."
+  [source.params]
+  member_path = "/meet-members/mla/rj-simpson"
+  # Drupal view ids for 1st Session (20th) and 0th Session (20th).
+  sessions = ["134", "144"]
+  empty_reason = "R.J. Simpson tabled no documents in the 20th Assembly sessions read. Consensus government: bills carry no sponsor field and recorded votes are rare."
+
+[[source]]
+key = "nt.election_contributions"
+person = "rj-simpson"
+category = "contributions"
+publisher = "Elections NWT (2023 candidate financial reports)"
+url = "https://www.electionsnwt.ca/en/candidate-reporting"
+adapter = "northwest_territories.election_contributions"
+names = ["RJSimpson"]
+name_note = "Candidate code in the 2023 workbook; rows must also be for Hay River North (Rocky Simpson is 'RSimpson', Hay River South)."
+  [source.params]
+  url = "https://www.electionsnwt.ca/en/files/2023cfrsummariesfinalxlsx"
+  sheet = "Contributions"
+  district = "Hay River North"
+  election_date = "2023-11-14"
+  election_label = "2023 NWT general election"
+
+[[source]]
+key = "nt.disclosure_statements"
+person = "rj-simpson"
+category = "ethics"
+publisher = "Integrity Commissioner of the NWT (posted by the Legislative Library)"
+# Landing page on the Assembly's own site; the statements themselves sit on
+# the Library's guide (vendor host), kept in each record's details.file_url.
+url = "https://www.ntlegislativeassembly.ca/integrity-commissioner"
+adapter = "northwest_territories.disclosure_statements"
+names = ["R.J. Simpson - Hay River North", "Simpson - Hay River North"]
+name_note = "Library guide link labels; the PDF must also name Simpson and Hay River North."
+  [source.params]
+  index_url = "https://ntassembly.libguides.com/c.php?g=719504&p=5140945"
+  district = "Hay River North"
