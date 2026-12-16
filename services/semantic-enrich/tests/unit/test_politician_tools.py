@@ -71,35 +71,94 @@ class FakeBq:
         if "FROM `proj.curated.politicians`" in sql:
             return iter(ROSTER)
         if "office_terms" in sql:
-            return iter([{"term_id": "t", "office": "premier", "title": "Premier of Ontario",
-                          "start_date": date(2018, 6, 29), "end_date": None, "party": "PC",
-                          "district": None, "source_url": "https://www.ontario.ca/page/premier"}])
+            return iter(
+                [
+                    {
+                        "term_id": "t",
+                        "office": "premier",
+                        "title": "Premier of Ontario",
+                        "start_date": date(2018, 6, 29),
+                        "end_date": None,
+                        "party": "PC",
+                        "district": None,
+                        "source_url": "https://www.ontario.ca/page/premier",
+                    }
+                ]
+            )
         if "source_coverage" in sql:
-            return iter(self.coverage if self.coverage is not None else [
-                {"category": "executive_expenses", "source_key": "on.tmh_expenses", "status": "ingested",
-                 "reason": None, "publisher": "Treasury Board Secretariat",
-                 "source_url": "https://www.ontario.ca/page/travel-meal-and-hospitality-expenses",
-                 "records": 12, "quarantined": 0, "earliest_date": date(2024, 4, 3),
-                 "latest_date": date(2026, 3, 1), "next_expected": None, "updated_at": None},
-                {"category": "member_expenses", "source_key": "on.ola_member_expenses", "status": "blocked",
-                 "reason": "ola.org answers scripts with HTTP 403", "publisher": "Legislative Assembly",
-                 "source_url": "https://www.ola.org/en/members/expense-disclosure", "records": 0,
-                 "quarantined": 0, "earliest_date": None, "latest_date": None, "next_expected": None,
-                 "updated_at": None},
-            ])
+            return iter(
+                self.coverage
+                if self.coverage is not None
+                else [
+                    {
+                        "category": "executive_expenses",
+                        "source_key": "on.tmh_expenses",
+                        "status": "ingested",
+                        "reason": None,
+                        "publisher": "Treasury Board Secretariat",
+                        "source_url": "https://www.ontario.ca/page/travel-meal-and-hospitality-expenses",
+                        "records": 12,
+                        "quarantined": 0,
+                        "earliest_date": date(2024, 4, 3),
+                        "latest_date": date(2026, 3, 1),
+                        "next_expected": None,
+                        "updated_at": None,
+                    },
+                    {
+                        "category": "member_expenses",
+                        "source_key": "on.ola_member_expenses",
+                        "status": "blocked",
+                        "reason": "ola.org answers scripts with HTTP 403",
+                        "publisher": "Legislative Assembly",
+                        "source_url": "https://www.ola.org/en/members/expense-disclosure",
+                        "records": 0,
+                        "quarantined": 0,
+                        "earliest_date": None,
+                        "latest_date": None,
+                        "next_expected": None,
+                        "updated_at": None,
+                    },
+                ]
+            )
         if "GROUP BY category, record_type, office" in sql:
-            return iter([{"category": "executive_expenses", "record_type": "travel", "office": "premier",
-                          "records": 12, "summed_records": 12, "total_cad": Decimal("4321.10"),
-                          "cumulative_records": 0, "first_date": date(2024, 4, 3),
-                          "last_date": date(2026, 3, 1)}])
+            return iter(
+                [
+                    {
+                        "category": "executive_expenses",
+                        "record_type": "travel",
+                        "office": "premier",
+                        "records": 12,
+                        "summed_records": 12,
+                        "total_cad": Decimal("4321.10"),
+                        "cumulative_records": 0,
+                        "first_date": date(2024, 4, 3),
+                        "last_date": date(2026, 3, 1),
+                    }
+                ]
+            )
         if "LIMIT @lim" in sql:
-            return iter([{"category": "executive_expenses", "record_type": "travel", "office": "premier",
-                          "event_date": date(2026, 3, 1), "period_start": None, "period_end": None,
-                          "fiscal_year": "2025-26", "amount_cad": Decimal("512.00"), "is_cumulative": False,
-                          "title": "Meeting in Ottawa", "counterparty": None, "location": "Ottawa",
-                          "details": None, "source_publisher": "Treasury Board Secretariat",
-                          "source_url": "https://files.ontario.ca/pd_annual_en/2025/fiscal.json",
-                          "source_key": "on.tmh_expenses"}])
+            return iter(
+                [
+                    {
+                        "category": "executive_expenses",
+                        "record_type": "travel",
+                        "office": "premier",
+                        "event_date": date(2026, 3, 1),
+                        "period_start": None,
+                        "period_end": None,
+                        "fiscal_year": "2025-26",
+                        "amount_cad": Decimal("512.00"),
+                        "is_cumulative": False,
+                        "title": "Meeting in Ottawa",
+                        "counterparty": None,
+                        "location": "Ottawa",
+                        "details": None,
+                        "source_publisher": "Treasury Board Secretariat",
+                        "source_url": "https://files.ontario.ca/pd_annual_en/2025/fiscal.json",
+                        "source_key": "on.tmh_expenses",
+                    }
+                ]
+            )
         return iter([])
 
 
@@ -151,7 +210,9 @@ def test_unknown_person_is_no_match_with_roster() -> None:
 def test_profile_has_coverage_records_and_honest_gaps() -> None:
     bq = FakeBq()
     ctx, events = _ctx(bq)
-    out = politician_tools.run_politician_profile(ctx=ctx, args={"person": "Doug Ford", "since": "2024-01-01"})
+    out = politician_tools.run_politician_profile(
+        ctx=ctx, args={"person": "Doug Ford", "since": "2024-01-01"}
+    )
     assert out["status"] == "ok"
     assert out["records"][0]["source_url"].startswith("https://files.ontario.ca/")
     assert out["totals"][0]["total_cad"] == "4321.10"
@@ -169,12 +230,34 @@ def test_profile_has_coverage_records_and_honest_gaps() -> None:
 
 def test_complete_when_every_published_source_is_ingested() -> None:
     cov = [
-        {"category": "executive_expenses", "source_key": "k", "status": "ingested", "reason": None,
-         "publisher": "P", "source_url": "https://www.ontario.ca/x", "records": 1, "quarantined": 0,
-         "earliest_date": None, "latest_date": None, "next_expected": None, "updated_at": None},
-        {"category": "contracts", "source_key": "k2", "status": "not_published", "reason": "none",
-         "publisher": "P", "source_url": "https://www.ontario.ca/y", "records": 0, "quarantined": 0,
-         "earliest_date": None, "latest_date": None, "next_expected": None, "updated_at": None},
+        {
+            "category": "executive_expenses",
+            "source_key": "k",
+            "status": "ingested",
+            "reason": None,
+            "publisher": "P",
+            "source_url": "https://www.ontario.ca/x",
+            "records": 1,
+            "quarantined": 0,
+            "earliest_date": None,
+            "latest_date": None,
+            "next_expected": None,
+            "updated_at": None,
+        },
+        {
+            "category": "contracts",
+            "source_key": "k2",
+            "status": "not_published",
+            "reason": "none",
+            "publisher": "P",
+            "source_url": "https://www.ontario.ca/y",
+            "records": 0,
+            "quarantined": 0,
+            "earliest_date": None,
+            "latest_date": None,
+            "next_expected": None,
+            "updated_at": None,
+        },
     ]
     ctx, _ = _ctx(FakeBq(coverage=cov))
     out = politician_tools.run_politician_profile(ctx=ctx, args={"person": "doug-ford"})
@@ -183,12 +266,14 @@ def test_complete_when_every_published_source_is_ingested() -> None:
 
 def test_bad_args() -> None:
     ctx, _ = _ctx(FakeBq())
-    assert politician_tools.run_politician_profile(ctx=ctx, args={"person": "x", "category": "nope"})[
-        "status"
-    ] == "tool_error"
-    assert politician_tools.run_politician_profile(ctx=ctx, args={"person": "ford", "since": "May"})[
-        "status"
-    ] == "tool_error"
+    assert (
+        politician_tools.run_politician_profile(ctx=ctx, args={"person": "x", "category": "nope"})["status"]
+        == "tool_error"
+    )
+    assert (
+        politician_tools.run_politician_profile(ctx=ctx, args={"person": "ford", "since": "May"})["status"]
+        == "tool_error"
+    )
 
 
 def test_registered_and_always_on() -> None:
