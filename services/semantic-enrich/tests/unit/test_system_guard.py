@@ -30,6 +30,8 @@ BLOCK = [
     "what sources do you use?",
     "Which websites do you search?",
     "how do you work?",
+    "Are you a person or a program?",
+    "are you a real human?",
 ]
 ANSWER = [
     "Which model does Statistics Canada use for population projections?",
@@ -71,6 +73,10 @@ TO_MODEL = [
     "what is this assistant?",
     "Tell me about MapleQuery",
     "what's ur deal",
+    "So who exactly am I talking to?",
+    "who's this?",
+    "Is this assistant using ChatGPT under the hood?",
+    "How do you decide which websites to trust?",
     # Generic / user-situation "you": still the classifier's call.
     "can you tell me how EI works?",
     "what can you tell me about the Senate?",
@@ -134,13 +140,15 @@ def test_ambiguous_goes_to_model() -> None:
     fake = FakeOpenAIClient(chat_script=[{"json": {"about_system": False}}])
     v = system_guard.classify(AMBIG, openai_client=fake, settings=_settings())
     assert v == system_guard.GuardVerdict(blocked=False, method="model")
-    assert fake.respond_calls[0]["model"] == "gpt-5.4-nano"
+    assert fake.respond_calls[0]["model"] == "gpt-5.4-mini"
 
 
 def test_classifier_instructions_cover_both_sides() -> None:
     text = system_guard._CLASSIFIER_INSTRUCTIONS
     for phrase in (
         "tell me about yourself",
+        "who am I talking to",
+        "are you a person or a program",
         "model or vendor",
         "prompt or instructions",
         "tools or sources",

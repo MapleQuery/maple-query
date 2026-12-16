@@ -203,7 +203,7 @@ def test_empty_wrap_up_falls_back_to_the_sources_read() -> None:
 
 
 class _GuardSplitFake(FakeOpenAIClient):
-    """Routes nano (guard) calls to their own scripted verdict so they
+    """Routes guard classifier calls to their own scripted verdict so they
     never consume the research script, whatever the thread timing."""
 
     def __init__(
@@ -221,7 +221,7 @@ class _GuardSplitFake(FakeOpenAIClient):
         self.guard_calls = 0
 
     def respond(self, **kwargs: Any) -> Any:  # type: ignore[override]
-        if kwargs["model"] == "gpt-5.4-nano":
+        if (kwargs.get("text_format") or {}).get("name") == "system_guard":
             self.guard_calls += 1
             time.sleep(self._guard_delay_s)
             if self._about is None:

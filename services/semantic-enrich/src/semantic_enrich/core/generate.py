@@ -55,7 +55,7 @@ def load_generation_model(
         tokenizer_kwargs["cache_dir"] = cache_dir
 
     tf_model = AutoModelForCausalLM.from_pretrained(repo, **model_kwargs)
-    tokenizer = AutoTokenizer.from_pretrained(repo, **tokenizer_kwargs)  # type: ignore[no-untyped-call]
+    tokenizer = AutoTokenizer.from_pretrained(repo, **tokenizer_kwargs)
 
     return outlines.from_transformers(tf_model, tokenizer)
 

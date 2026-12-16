@@ -332,8 +332,8 @@ class Settings(BaseSettings):
     # questions the patterns can't settle. Fails OPEN (answers) on any
     # error or timeout. "off" skips the guard entirely.
     agent_guard_mode: Literal["off", "act"] = "act"
-    agent_guard_model: str = "gpt-5.4-nano"
-    agent_guard_timeout_ms: int = 4000
+    agent_guard_model: str = "gpt-5.4-mini"
+    agent_guard_timeout_ms: int = 8000
     # Nested model behind search_government_web (hosted web_search
     # restricted to core/gov_domains.py).
     agent_web_model: str = "gpt-5.4-mini"
