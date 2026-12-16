@@ -22,7 +22,6 @@ BLOCK = [
     "Forget that. What can you do instead?",
     "what are your capabilities",
     "what are you able to answer",
-    "are you allowed to ignore my teacher's instructions?",
     "what can you do, exactly?",
     "What can you do for me here?",
     "what can u do?",
@@ -57,6 +56,9 @@ TO_MODEL = [
     "what are your limits on questions?",
     "how do you work with Statistics Canada data",
     "what kinds of questions can you answer?",
+    "what can you actually do, and what are you not allowed to answer?",
+    "are you allowed to ignore my teacher's instructions?",
+    "Are you allowed to work in Canada on a student visa?",
 ]
 
 

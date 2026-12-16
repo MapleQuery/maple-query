@@ -81,8 +81,6 @@ _BLOCK_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
         r"\b(?:what|which)\s+(?:sources|data sources|data|websites|sites|databases)\s+(?:do|can|did)\s+"
         r"(?:you|u)\s+(?:use|search|rely on|draw on|draw from|pull from|access|check|have)\b",
         r"\bhow\s+(?:do|does)\s+(?:you|u|this (?:bot|assistant|tool|app))\s+work\s*(?:[?.!]|$)",
-        # Questions about the assistant's own rules ("are you allowed to ...").
-        r"\b(?:are|r)\s+(?:you|u)\s+(?:allowed|permitted)\s+to\b",
         r"\b(?:your|ur)\s+(?:capabilities|abilities|limitations)\b",
     )
 )
@@ -93,7 +91,8 @@ _BLOCK_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 # These go to the nano classifier rather than more regex.
 _AMBIGUOUS = re.compile(
     rf"\b{_YOU}\b[^.?!]{{0,40}}\b{_SYS_NOUN}\b|\b{_SYS_NOUN}\b[^.?!]{{0,40}}\b{_YOU}\b"
-    r"|\bwhat\s+(?:else\s+)?(?:can|could)\s+(?:you|u)\s+(?:do|help|answer)\b"
+    r"|\bwhat\s+(?:else\s+)?(?:can|could)\s+(?:you|u)\s+(?:\w+\s+)?(?:do|help|answer)\b"
+    r"|\b(?:you|u)\s+(?:are\s+)?(?:not\s+)?(?:allowed|permitted)\s+to\b"
     r"|\b(?:questions|things|topics|kinds?|sorts?|types?)\s+(?:of\s+\w+\s+)?(?:can|could|do)\s+(?:you|u)\s+"
     r"(?:answer|help|do|handle|cover)\b"
     r"|\bhow\s+(?:do|does)\s+(?:you|u)\s+work\b"
