@@ -52,8 +52,18 @@ def main() -> int:
         return 0
 
     key = subprocess.run(
-        ["gcloud", "secrets", "versions", "access", "latest", "--secret=openai-api-key", "--project=maplequery"],
-        check=True, capture_output=True, text=True,
+        [
+            "gcloud",
+            "secrets",
+            "versions",
+            "access",
+            "latest",
+            "--secret=openai-api-key",
+            "--project=maplequery",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout.strip()
     client = OpenAI(api_key=key)
     vectors: list[list[float]] = []

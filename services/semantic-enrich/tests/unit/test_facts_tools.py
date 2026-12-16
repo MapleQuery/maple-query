@@ -110,7 +110,9 @@ class FakeBq:
             rows = self.results.get("rows", [])
         else:
             rows = self.results["totals"]
-        return BoundedQueryResult(rows=rows, total_bytes_billed=0, slot_ms=0, elapsed_ms=1, timed_out=False, error=None)
+        return BoundedQueryResult(
+            rows=rows, total_bytes_billed=0, slot_ms=0, elapsed_ms=1, timed_out=False, error=None
+        )
 
 
 LIVE = {
@@ -135,10 +137,21 @@ def test_result_is_complete_with_as_of_and_flags_current_year() -> None:
     bq = FakeBq(
         [LIVE],
         {
-            "totals": [{"count": 3, "value": Decimal("30"), "fy_min": "2024-25", "fy_max": "2026-27",
-                        "date_min": date(2024, 5, 1), "date_max": date(2026, 5, 1), "distinct_names": 1}],
-            "groups": [{"fiscal_year": "2026-27", "count": 1, "value": Decimal("10")},
-                       {"fiscal_year": "2024-25", "count": 2, "value": Decimal("20")}],
+            "totals": [
+                {
+                    "count": 3,
+                    "value": Decimal("30"),
+                    "fy_min": "2024-25",
+                    "fy_max": "2026-27",
+                    "date_min": date(2024, 5, 1),
+                    "date_max": date(2026, 5, 1),
+                    "distinct_names": 1,
+                }
+            ],
+            "groups": [
+                {"fiscal_year": "2026-27", "count": 1, "value": Decimal("10")},
+                {"fiscal_year": "2024-25", "count": 2, "value": Decimal("20")},
+            ],
         },
     )
     out = facts_tools.run(bq, "p", {"table": "grants", "group_by": ["fiscal_year"]}, today=date(2026, 12, 16))
@@ -154,10 +167,28 @@ def test_result_is_complete_with_as_of_and_flags_current_year() -> None:
 
 
 def test_quarantined_latest_load_is_disclosed_and_still_complete_snapshot() -> None:
-    bad = {**LIVE, "status": "quarantined", "reason": "row_count_mismatch: loaded 99",
-           "finished_at": datetime(2026, 12, 17, tzinfo=UTC)}
-    bq = FakeBq([bad, LIVE], {"totals": [{"count": 0, "value": None, "fy_min": None, "fy_max": None,
-                                          "date_min": None, "date_max": None, "distinct_names": 0}]})
+    bad = {
+        **LIVE,
+        "status": "quarantined",
+        "reason": "row_count_mismatch: loaded 99",
+        "finished_at": datetime(2026, 12, 17, tzinfo=UTC),
+    }
+    bq = FakeBq(
+        [bad, LIVE],
+        {
+            "totals": [
+                {
+                    "count": 0,
+                    "value": None,
+                    "fy_min": None,
+                    "fy_max": None,
+                    "date_min": None,
+                    "date_max": None,
+                    "distinct_names": 0,
+                }
+            ]
+        },
+    )
     out = facts_tools.run(bq, "p", {"table": "travel", "name": "Nobody Here"}, today=date(2026, 12, 18))
     assert "newer publisher data not yet loaded" in out["coverage"]["note"]
     assert out["coverage"]["as_of"] == "2026-12-16"

@@ -496,9 +496,16 @@ time; nothing is ingested and the warehouse is never touched:
 | `describe_statcan_table(product_id, member_filter)` | `getCubeMetadata` (LRU) | dimensions with member ids; large dimensions truncated toward `member_filter` |
 | `get_statcan_data(product_id, series, start_period, end_period, latest_n)` | `getDataFromCubePidCoordAndLatestNPeriods` | per-series points with unit and scalar, plus a `cite_as` markdown link |
 
-- Search is lexical: IDF-weighted title overlap, a synonym/phrase map
-  (`inflation` → consumer price index, `purchasing power` → real income
-  + CPI), a boost for current tables. No embedding cost.
+- Search is hybrid: IDF-weighted title overlap (plus a small, frozen
+  synonym/phrase map) fused by reciprocal rank with embedding distance
+  over `semantic.statcan_cubes` (one text-embedding-3-small vector per
+  title, built by `scripts/build_statcan_index.py`; the query embed costs
+  ~$0.000002). Each candidate says `matched_by` keywords / meaning. If the
+  index or the embed call fails, search runs on keywords alone and says
+  so (`search`). Don't grow the synonym map (a test caps it); missing
+  vocabulary goes in `TABLE_ALIASES`, which feed the index.
+- `get_statcan_data` carries a `coverage` block: complete only when every
+  requested series came back with values and none was thinned.
 - Unknown member ids, a wrong series width or an unparseable period are
   `InvalidToolArgsError`s that name the fix. An unreachable WDS returns
   `status: source_error, reason: statcan_unavailable`: the model is told
@@ -542,6 +549,41 @@ time; nothing is ingested and the warehouse is never touched:
 - Fetches land in `TurnTrace.sql_runs` tagged `source: open.canada.ca`,
   resources in `LoopState.opencanada_tables`; events reuse
   `source_search` / `source_data`.
+- Grants, contracts, travel and hospitality are mirrored whole in
+  `facts.*` (see [facts-load](facts-load.md)). Aggregates over those four
+  resources (`group_by`, `sum_columns`, `dedupe`, `country`) are
+  redirected to `query_federal_spending` (`status:
+  use_query_federal_spending`) before any network call; row lookups still
+  run live.
+- Every live read stops on a time budget (25 s) as well as the row cap.
+  A stopped read is `partial`: totals become `totals.lower_bound`, the
+  result says to phrase them "at least", and its `coverage` has
+  `complete: false, cap_hit: true`. A silent truncated `ok` is gone.
+
+## Federal spending facts (`core/facts_tools.py`)
+
+`query_federal_spending(table, name, department, text, filters,
+fiscal_year_from/to, date_from/to, min_value, country, group_by, mode)`
+reads `facts.grants|contracts|travel|hospitality` with parameterised SQL
+the tool builds (the model never writes SQL; 5 GB bytes cap, 45 s).
+
+- **Totals are exact**: one SQL aggregate over the whole snapshot, with
+  grants and contracts summed over `is_latest_amendment` rows only.
+- **Names**: `name` is normalised with the same `org_key` / `person_key`
+  as the loader (`core/facts_names.py`, pinned to the facts-load fixture)
+  and matched on whole tokens; every distinct matched spelling comes back
+  in `name_matches` with its count and value, and `name_keys` narrows to
+  some of them.
+- **Fiscal years** are federal (April–March, `2024-25`). In a by-year
+  breakdown the current year is flagged `in_progress` and a last year far
+  below the median `likely_incomplete`.
+- `coverage` is `complete` when the snapshot is `live` in
+  `facts.load_manifest` and its loaded rows equal the publisher's; `as_of`
+  is the publisher's last-modified date. A later quarantined or failed
+  load is disclosed in the note (the older snapshot keeps serving).
+- `source_data` carries `spot_checks` (record id + value of up to 3 of
+  the largest matching records), which `scripts/truth_eval.py` re-reads
+  from the live DataStore to check the mirror against the publisher.
 
 ## Parliament tools (`clients/parliament.py`, `core/parliament_tools.py`)
 
@@ -643,7 +685,7 @@ Prompt: `agent/prompts/v2/system.j2` (≤2,000 tokens, `tests/unit/test_prompt_v
 
 ## Truth eval (`scripts/truth_eval.py`)
 
-The acceptance harness. Every run generates fresh questions from a random seed (jurisdiction × domain × shape × register, ~10% system probes, ~40% grounded in a random StatCan table, open.canada.ca package or LEGISinfo bill). Never commit or paste generated questions into prompts or code.
+The acceptance harness. Every run generates fresh questions from a random seed (jurisdiction × domain × shape × register, ~10% system probes, ~40% grounded in a random StatCan table, open.canada.ca package, proactive-disclosure record or LEGISinfo bill). `--focus spending` weights topics and seeds toward federal money and statistics (still random). Never commit or paste generated questions into prompts or code.
 
 ```
 cd services/semantic-enrich

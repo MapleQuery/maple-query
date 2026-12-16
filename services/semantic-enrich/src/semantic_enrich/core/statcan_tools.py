@@ -763,31 +763,6 @@ def fuse(
     return out[:k]
 
 
-def search_coverage(query: str, n: int, *, how: str) -> Coverage:
-    return Coverage(
-        source="Statistics Canada",
-        dataset="StatCan table search",
-        url="https://www150.statcan.gc.ca/n1/en/type/data",
-        complete=False,
-        rows_seen=n,
-        note=f"table search for {query!r} ({how}): candidates to read, not data",
-    )
-
-
-def describe_coverage(meta: dict[str, Any]) -> Coverage:
-    pid = int(meta["productId"])
-    return Coverage(
-        source="Statistics Canada",
-        dataset=f"{meta.get('cubeTitleEn') or ''} ({table_id(pid)})",
-        url=table_url(pid),
-        as_of=str(meta.get("releaseTime") or "")[:10],
-        period_start=_ym(meta.get("cubeStartDate")) or "",
-        period_end=_ym(meta.get("cubeEndDate")) or "",
-        complete=False,
-        note="table dimensions and members, not values",
-    )
-
-
 def data_coverage(
     meta: dict[str, Any], series_out: list[dict[str, Any]], rows: list[dict[str, Any]]
 ) -> Coverage:

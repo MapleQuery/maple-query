@@ -407,11 +407,12 @@ def test_listing_is_not_claimed_complete() -> None:
     assert out["coverage"]["complete"] is False and "not a total" in out["coverage"]["note"]
 
 
-def test_every_live_tool_result_carries_coverage() -> None:
+def test_data_results_carry_coverage_and_searches_do_not() -> None:
+    """Coverage is about data. A search or a table description is not a
+    result, and an incomplete Coverage on it would wrongly forbid "a total
+    of" in an answer built from a complete query."""
     ctx, _ = _ctx(FakeCkan())
     for name, args in (
-        ("search_open_canada", {"query": "grants"}),
-        ("describe_open_canada_table", {"resource_id": RID}),
         (
             "query_open_canada",
             {"resource_id": RID, "group_by": ["owner_org"], "sum_columns": ["agreement_value"]},
@@ -420,3 +421,8 @@ def test_every_live_tool_result_carries_coverage() -> None:
         out = agent_tools.dispatch(ctx=ctx, tool_name=name, args=args)
         assert out["status"] == "ok", name
         assert out["coverage"]["source"] == "open.canada.ca", name
+    for name, args in (
+        ("search_open_canada", {"query": "grants"}),
+        ("describe_open_canada_table", {"resource_id": RID}),
+    ):
+        assert "coverage" not in agent_tools.dispatch(ctx=ctx, tool_name=name, args=args)

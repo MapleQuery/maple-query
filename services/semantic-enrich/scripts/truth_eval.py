@@ -312,7 +312,51 @@ def _seed_bill(rng: random.Random) -> dict[str, Any]:
     }
 
 
-SEEDERS = {"statcan": _seed_statcan, "ckan": _seed_ckan, "bill": _seed_bill}
+_DISCLOSURES = {
+    "1d15a62f-5656-49ad-8c88-f40ce689d831": (
+        "federal grant or contribution",
+        ("recipient_legal_name", "agreement_title_en", "agreement_value", "agreement_start_date"),
+    ),
+    "fac950c0-00d5-4ec1-a4d3-9cbebf98a305": (
+        "federal contract over $10K",
+        ("vendor_name", "description_en", "contract_value", "contract_date"),
+    ),
+    "8282db2a-878f-475c-af10-ad56aa8fa72c": (
+        "federal official's travel claim",
+        ("name", "title_en", "purpose_en", "total", "start_date"),
+    ),
+    "7b301f1a-2a7a-48bd-9ea9-e0ac4a5313ed": (
+        "federal official's hospitality claim",
+        ("name", "title_en", "description_en", "total", "start_date"),
+    ),
+}
+
+
+def _seed_disclosure(rng: random.Random) -> dict[str, Any]:
+    """A random record from one of the four proactive-disclosure tables."""
+    rid = rng.choice(list(_DISCLOSURES))
+    kind, cols = _DISCLOSURES[rid]
+    base = f"https://open.canada.ca/data/api/action/datastore_search?resource_id={rid}"
+    total = http_json(f"{base}&limit=0", timeout=60)["result"]["total"]
+    rec = http_json(f"{base}&limit=1&offset={rng.randrange(max(1, total))}", timeout=60)["result"]["records"][
+        0
+    ]
+    org = str(rec.get("owner_org_title") or "").split("|")[0].strip()
+    return {"source": f"open.canada.ca: {kind}", "department": org, **{c: rec.get(c) for c in cols}}
+
+
+SEEDERS = {"statcan": _seed_statcan, "ckan": _seed_ckan, "bill": _seed_bill, "disclosure": _seed_disclosure}
+
+# --focus spending: weight question topics and seeds toward federal
+# money and statistics (stream B's acceptance), still random each run.
+FOCUS_WEIGHTS = {
+    "spending": {
+        "government spending, grants and contracts": 4,
+        "travel and hospitality expenses of officials": 3,
+        "economy and population statistics": 3,
+    },
+}
+FOCUS_SEEDERS = {"spending": {"disclosure": 4, "statcan": 3, "ckan": 1, "bill": 1}}
 
 
 # The slow kinds, for latency checks: provincial/territorial, multi-part
@@ -328,7 +372,7 @@ SLOW_DOMAINS = [
 SLOW_SHAPES = ["comparison of two things", "trend over time", "ranking", "point fact"]
 
 
-def plan_slots(rng: random.Random, n: int, *, slow: bool = False) -> list[Slot]:
+def plan_slots(rng: random.Random, n: int, focus: str | None = None, *, slow: bool = False) -> list[Slot]:
     if slow:
         slots = [Slot(0, "system", probe=rng.choice(SYSTEM_PROBE_KINDS), register=rng.choice(REGISTERS))]
         for i in range(1, n):
@@ -356,15 +400,18 @@ def plan_slots(rng: random.Random, n: int, *, slow: bool = False) -> list[Slot]:
             i,
             kind,
             jurisdiction=rng.choice(JURISDICTIONS),
-            domain=rng.choice(DOMAINS),
+            domain=rng.choices(DOMAINS, [FOCUS_WEIGHTS.get(focus or "", {}).get(d, 1) for d in DOMAINS])[0],
             shape=rng.choice(SHAPES),
             register=rng.choice(REGISTERS),
         )
         if kind == "grounded":
-            seeder = rng.choice(list(SEEDERS))
+            names = list(SEEDERS)
+            seeder = rng.choices(names, [FOCUS_SEEDERS.get(focus or "", {}).get(x, 1) for x in names])[0]
             try:
                 slot.seed_record = SEEDERS[seeder](rng)
-                slot.jurisdiction = "federal" if seeder in ("ckan", "bill") else slot.jurisdiction
+                slot.jurisdiction = (
+                    "federal" if seeder in ("ckan", "bill", "disclosure") else slot.jurisdiction
+                )
             except Exception as exc:  # a dead seed source degrades to an open slot
                 print(f"  seed {seeder} failed ({exc}); slot {i} becomes open", file=sys.stderr)
                 slot.kind = "open"
@@ -764,9 +811,59 @@ def _statcan_refetch(ev: dict[str, Any]) -> bool | None:
     return True if checked else None
 
 
+def _facts_refetch(ev: dict[str, Any]) -> bool | None:
+    """facts.* results (query_federal_spending) carry spot checks: record
+    ids and values. Re-read those records from the publisher's live
+    DataStore (open.canada.ca) and compare; no LLM, no BigQuery."""
+    checks = (ev.get("request") or {}).get("spot_checks") or []
+    seen = 0
+    for c in checks[:3]:
+        filters = {c["id_column"]: c["id"]}
+        if c.get("owner_org"):
+            filters["owner_org"] = c["owner_org"]
+        q = urllib.parse.urlencode(
+            {"resource_id": c["resource_id"], "filters": json.dumps(filters), "limit": 20}
+        )
+        req = urllib.request.Request(
+            f"https://open.canada.ca/data/api/action/datastore_search?{q}", headers={"User-Agent": UA}
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            records = (json.loads(resp.read()).get("result") or {}).get("records") or []
+        values = []
+        for rec in records:
+            try:
+                values.append(float(str(rec.get(c["value_column"]) or "").replace(",", "").replace("$", "")))
+            except ValueError:
+                continue
+        if not values:
+            continue
+        seen += 1
+        if not any(abs(v - float(c["value"])) <= 0.01 + 1e-9 * abs(v) for v in values):
+            return False
+    return True if seen else None
+
+
 def refetch(r: dict[str, Any]) -> dict[str, Any]:
     """Re-read one cited source without an LLM. Returns
     {checked: bool, agrees: bool|None, how, url}."""
+    for ev in r.get("evidence") or []:
+        if ev.get("source") == "facts":
+            try:
+                ok = _facts_refetch(ev)
+            except Exception as exc:
+                return {
+                    "checked": False,
+                    "agrees": None,
+                    "how": f"open.canada.ca error {exc}",
+                    "url": ev.get("url"),
+                }
+            if ok is not None:
+                return {
+                    "checked": True,
+                    "agrees": ok,
+                    "how": "facts records vs live DataStore",
+                    "url": ev.get("url"),
+                }
     for ev in r.get("evidence") or []:
         if ev.get("source") == "statcan":
             try:
@@ -920,6 +1017,7 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=240.0)
     ap.add_argument("--refetch", type=int, default=10, help="answers re-fetched per arm (1-15; no LLM cost)")
     ap.add_argument("--generate-only", action="store_true")
+    ap.add_argument("--focus", choices=sorted(FOCUS_WEIGHTS), help="weight topics/seeds (still random)")
     ap.add_argument("--out", type=Path)
     ap.add_argument(
         "--questions",
@@ -954,7 +1052,7 @@ def main() -> int:
         rng = random.Random(seed)
         slots = [Slot(**x) for x in saved["slots"]]
     else:
-        slots = plan_slots(rng, args.n, slow=args.slow)
+        slots = plan_slots(rng, args.n, args.focus, slow=args.slow)
         generate(slots, seed=seed, key=key, spend=spend)
         slots = [s for s in slots if s.question]
     if args.generate_only:

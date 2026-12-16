@@ -69,17 +69,6 @@ def dataset_url(package_id: str, resource_id: str | None = None) -> str:
 # ── search ──
 
 
-def search_coverage(query: str, packages: list[dict[str, Any]]) -> Coverage:
-    return Coverage(
-        source="open.canada.ca",
-        dataset="open.canada.ca catalogue search",
-        url="https://open.canada.ca/data/en/dataset",
-        complete=False,
-        rows_seen=len(packages),
-        note=f"dataset search for {query!r}: candidates to read, not data",
-    )
-
-
 def search_packages(client: OpenCanadaClient, query: str, *, k: int = 8) -> list[dict[str, Any]]:
     packages = client.package_search(query, rows=25)
     out: list[dict[str, Any]] = []
@@ -128,19 +117,7 @@ def describe_resource(client: OpenCanadaClient, resource_id: str) -> dict[str, A
     }
     if resource_id in MIRRORED:
         out["prefer"] = f'query_federal_spending table="{MIRRORED[resource_id]}" (complete mirror)'
-    return attach(
-        out,
-        Coverage(
-            source="open.canada.ca",
-            dataset=meta["title"],
-            url=meta["url"],
-            as_of=meta.get("as_of", ""),
-            complete=False,
-            rows_seen=len(out["sample_rows"]),
-            rows_total=total,
-            note="table description and sample rows only, not a result",
-        ),
-    )
+    return out
 
 
 def _resource_meta(client: OpenCanadaClient, resource_id: str) -> dict[str, str]:

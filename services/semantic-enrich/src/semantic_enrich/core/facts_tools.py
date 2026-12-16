@@ -488,7 +488,7 @@ def _sums(t: FactsTable) -> str:
     return ", ".join(parts)
 
 
-def build_sql(q: Query, project: str) -> dict[str, tuple[str, list[Any]]]:
+def build_sql(q: Query, project: str, *, with_sample: bool = False) -> dict[str, tuple[str, list[Any]]]:
     """Named SQL statements for one call: totals always; groups, rows,
     name matches and the country breakdown when asked for."""
     t = q.table
@@ -524,7 +524,7 @@ def build_sql(q: Query, project: str) -> dict[str, tuple[str, list[Any]]]:
             f"{cte} SELECT {cols} FROM {main} GROUP BY {group_list} ORDER BY {order} LIMIT {MAX_GROUPS + 1}",
             params,
         )
-    if q.mode == "rows":
+    if q.mode == "rows" or with_sample:
         cols = ", ".join(
             [
                 *t.row_columns,
@@ -540,7 +540,8 @@ def build_sql(q: Query, project: str) -> dict[str, tuple[str, list[Any]]]:
             "group": f"{t.date_column} DESC NULLS LAST",
             "date": f"{t.date_column} DESC NULLS LAST",
         }[q.sort]
-        out["rows"] = (f"{cte} SELECT {cols} FROM {main} ORDER BY {order} LIMIT {q.limit}", params)
+        limit = q.limit if q.mode == "rows" else 3
+        out["rows"] = (f"{cte} SELECT {cols} FROM {main} ORDER BY {order} LIMIT {limit}", params)
     if q.name or q.name_keys:
         out["names"] = (
             f"{cte} SELECT {t.key_column} AS key, ARRAY_AGG(DISTINCT {t.name_column} IGNORE NULLS LIMIT 5) "
@@ -713,7 +714,7 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
                 f"resource {t.resource_id} (live, may be partial) instead."
             ),
         }
-    stmts = build_sql(q, project)
+    stmts = build_sql(q, project, with_sample=True)
     totals = _run(bq, *stmts["totals"], limit=1)[0]
     out: dict[str, Any] = {"status": "ok", "table": t.name, "title": t.title}
     tot = _clean(totals)
@@ -731,7 +732,11 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
             groups.reverse()
         notes += _flag_periods(groups, q, current_fy)
         out["groups"] = groups
-    if "rows" in stmts:
+    if "rows" in stmts and q.mode != "rows":
+        # Largest 3 matching records, kept off the model's result: they
+        # let an evaluator re-read the same records from the publisher.
+        out["_sample"] = [_clean(r) for r in _run(bq, *stmts["rows"], limit=3)]
+    elif "rows" in stmts:
         out["rows"] = [_clean(r) for r in _run(bq, *stmts["rows"], limit=q.limit)]
         if (tot.get("count") or 0) > len(out["rows"]):
             out["rows_note"] = (
@@ -798,7 +803,7 @@ def spot_checks(out: dict[str, Any], table: str) -> list[dict[str, Any]]:
     the same records from the publisher's live DataStore."""
     t = TABLES[table]
     checks = []
-    for r in (out.get("rows") or [])[:3]:
+    for r in ((out.get("rows") or []) + (out.get("_sample") or []))[:3]:
         if r.get(t.id_column) is not None and r.get(t.value_column) is not None:
             checks.append(
                 {
@@ -920,6 +925,8 @@ def run_query_federal_spending(*, ctx: Any, args: dict[str, Any]) -> dict[str, A
     if out.get("status") != "ok":
         return out
     table = str(out["table"])
+    checks = spot_checks(out, table)
+    out.pop("_sample", None)
     shown = out.get("groups") or out.get("rows") or [out.get("totals") or {}]
     ctx.emit(
         agent_events.SourceData(
@@ -927,7 +934,7 @@ def run_query_federal_spending(*, ctx: Any, args: dict[str, Any]) -> dict[str, A
             table_id=f"facts.{table}",
             title=str(out["title"]),
             url=str(out["url"]),
-            request={**out["request"], "spot_checks": spot_checks(out, table), "totals": out.get("totals")},
+            request={**out["request"], "spot_checks": checks, "totals": out.get("totals")},
             row_count=len(shown),
             rows=list(shown)[:500],
         )

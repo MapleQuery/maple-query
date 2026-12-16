@@ -1662,7 +1662,7 @@ def run_search_statcan_tables(*, ctx: ToolContext, args: dict[str, Any]) -> dict
     candidates = statcan_tools.fuse(cubes, lexical, vector, k=k)
     ctx.emit(agent_events.SourceSearch(source="statcan", query=query, candidates=candidates))
     payload: dict[str, Any] = {"status": "ok", "candidates": candidates}
-    coverage.attach(payload, statcan_tools.search_coverage(query, len(candidates), how=how))
+    payload["search"] = how
     if not candidates:
         payload["guidance"] = (
             "No StatCan table titles matched. Retry once with StatCan "
@@ -1719,7 +1719,7 @@ def run_describe_statcan_table(*, ctx: ToolContext, args: dict[str, Any]) -> dic
         return _statcan_error(exc)
     out = statcan_tools.describe_table(meta, _codes_or_none(client), member_filter=member_filter)
     ctx.state.statcan_tables[out["table_id"]] = str(out.get("title") or "")
-    return coverage.attach({"status": "ok", **out}, statcan_tools.describe_coverage(meta))
+    return {"status": "ok", **out}
 
 
 def run_get_statcan_data(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -1856,9 +1856,7 @@ def run_search_open_canada(*, ctx: ToolContext, args: dict[str, Any]) -> dict[st
             ],
         )
     )
-    return coverage.attach(
-        {"status": "ok", "packages": packages}, opencanada_tools.search_coverage(query, packages)
-    )
+    return {"status": "ok", "packages": packages}
 
 
 def run_describe_open_canada_table(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
