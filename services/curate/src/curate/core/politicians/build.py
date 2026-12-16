@@ -286,7 +286,11 @@ def build(
                     f"returned {len(recs)} records against {len(prev)} stored (< {SHRINK_FLOOR:.0%}); "
                     "kept the stored snapshot"
                 )
-        except (FetchError, SourceShapeError, ValueError, KeyError, IndexError, TypeError) as exc:
+        except Exception as exc:  # any adapter failure: keep the snapshot, mark the source
+            # Not absorbed: the source is marked stale/error with the reason,
+            # logged with its trace, and counted in the run summary. One
+            # broken parser (e.g. pypdf on an HTML error page) must not
+            # take down the other 60+ sources.
             why = f"{type(exc).__name__}: {exc}"[:900]
             log.warning(
                 "source_failed", source=spec.key, error=why, trace=traceback.format_exc(limit=3)[-1500:]

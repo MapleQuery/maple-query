@@ -1,0 +1,5 @@
+"department","departmentStreet","vendor","startDate","endDate","contractAmount","contractNumber","contractServices","permittedSituations","fiscalYear"
+"Executive Council","x","Will Gibson","8/10/2026 12:00:00 AM","6/30/2028 12:00:00 AM","60000.00","EXC27-572","Freelance Writers","z","2026"
+"Executive Council","x","Old Vendor","5/25/2015 12:00:00 AM","5/24/2016 12:00:00 AM","25000.00","083-16-06","Advice","g","2015"
+"Justice and Solicitor General","x","Other","8/10/2026 12:00:00 AM","6/30/2028 12:00:00 AM","1.00","J-1","Other dept","z","2026"
+"Executive Council","x","Bad","13/40/2026 12:00:00 AM","","x","EXC-BAD","Bad row","z","2026"

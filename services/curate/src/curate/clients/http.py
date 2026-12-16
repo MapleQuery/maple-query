@@ -20,6 +20,7 @@ import hashlib
 import http.cookiejar
 import json as jsonlib
 import shutil
+import ssl
 import tempfile
 import threading
 import time
@@ -125,6 +126,24 @@ def sha256_bytes(body: bytes) -> str:
     return hashlib.sha256(body).hexdigest()
 
 
+CERTS_DIR = Path(__file__).parent / "certs"
+
+
+def tls_context() -> ssl.SSLContext:
+    """The system trust store plus the intermediates in `certs/`.
+
+    Some government hosts send only their leaf certificate
+    (publications.saskatchewan.ca omits DigiCert's "Global G2 TLS RSA
+    SHA256 2020 CA1"). Browsers and curl fetch the missing intermediate;
+    Python does not. Bundling the public intermediate completes the chain
+    to a root already trusted; verification stays on. Each file there was
+    checked with `openssl verify` against the certifi roots."""
+    ctx = ssl.create_default_context()
+    for pem in sorted(CERTS_DIR.glob("*.pem")):
+        ctx.load_verify_locations(cafile=str(pem))
+    return ctx
+
+
 class RealHttpClient:
     """urllib with a cookie jar (ASP.NET postbacks need the session),
     per-host pacing and tenacity retries."""
@@ -146,7 +165,8 @@ class RealHttpClient:
         self._last: dict[str, float] = {}
         self._lock = threading.Lock()
         self._opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+            urllib.request.HTTPSHandler(context=tls_context()),
         )
 
     # ── pacing ──

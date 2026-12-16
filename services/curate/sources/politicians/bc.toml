@@ -1,0 +1,91 @@
+# British Columbia: Premier Lorne Doerkson (sworn in 2026-11-20).
+# Format: see ca.toml. Adapters: curate.core.politicians.adapters.british_columbia.
+
+[[source]]
+key = "bc.openinfo_travel"
+person = "lorne-doerkson"
+category = "executive_expenses"
+publisher = "Government of British Columbia (Open Information: ministers' travel expenses)"
+url = "https://www2.gov.bc.ca/gov/search?id=1AC51255BC1E4B73821AFC000D639E9B&tab=1&q=travel+expense+inmeta:individual_name%3DDoerkson%2C+Lorne"
+adapter = "british_columbia.openinfo_travel"
+names = ["Doerkson, Lorne"]
+name_note = "Open Information meta field individual_name, matched exactly."
+  [source.params]
+  search_id = "1AC51255BC1E4B73821AFC000D639E9B"
+  max_pages = 10
+  empty_reason = "No travel expense report has been published under Lorne Doerkson's name yet. He became premier on 2026-11-20 and was not a minister before; quarterly reports appear about 30 days after each quarter (first expected ~end of January 2027)."
+
+[[source]]
+key = "bc.ckan_premier_salary_travel"
+person = "lorne-doerkson"
+category = "executive_expenses"
+publisher = "Government of British Columbia (BC Data Catalogue: Premier and ministers' salary and travel expenses)"
+url = "https://catalogue.data.gov.bc.ca/dataset/premier-and-ministers-salary-and-travel-expenses"
+status = "not_published"
+reason = "Annual per-minister CSV runs to fiscal year ending March 2026, before Lorne Doerkson became premier (2026-11-20). His first row will be in the FYE2027 file."
+next_expected = "2027-07"
+
+[[source]]
+key = "bc.lamc_quarterly"
+person = "lorne-doerkson"
+category = "member_expenses"
+publisher = "Legislative Assembly of British Columbia (Legislative Assembly Management Committee)"
+url = "https://www.leg.bc.ca/about/accountability/members-disclosures"
+adapter = "british_columbia.lamc_quarterly"
+names = ["Doerkson, Lorne"]
+  [source.params]
+  since_fy = "2024-25"
+
+[[source]]
+key = "bc.contract_awards"
+person = "lorne-doerkson"
+category = "contracts"
+publisher = "Government of British Columbia (BC Data Catalogue: ministry contract awards)"
+url = "https://catalogue.data.gov.bc.ca/dataset/ministry-contract-awards-province-of-british-columbia"
+adapter = "british_columbia.contract_awards"
+  [source.params]
+  package = "ministry-contract-awards-province-of-british-columbia"
+  organizations = ["Office of the Premier", "Office of the Premier and Executive Council", "Premier's Office"]
+  since = "2026-11-20"
+  empty_reason = "No contract award issued by or for the Office of the Premier since Lorne Doerkson became premier. This dataset covers competitive (BC Bid) awards only; the latest quarterly file published so far ends September 2026, and the Office of the Premier had no awards in the 2025-2026 files. Direct awards are not published as open data."
+
+[[source]]
+key = "bc.lims_bills"
+person = "lorne-doerkson"
+category = "legislative"
+publisher = "Legislative Assembly of British Columbia (LIMS)"
+url = "https://www.leg.bc.ca/parliamentary-business/overview/43rd-parliament/2nd-session/bills/progress-of-bills"
+adapter = "british_columbia.lims_bills"
+names = ["Lorne Doerkson"]
+  [source.params]
+  since = "2020-10-24"
+
+[[source]]
+key = "bc.recorded_divisions"
+person = "lorne-doerkson"
+category = "legislative"
+publisher = "Legislative Assembly of British Columbia (Votes and Proceedings)"
+url = "https://www.leg.bc.ca/parliamentary-business/overview/43rd-parliament/2nd-session/votes-and-proceedings"
+status = "pending"
+reason = "Recorded divisions are only in the text of each day's Votes and Proceedings (HTML per sitting); a per-member vote list is not published. Not parsed in v1."
+
+[[source]]
+key = "bc.electionsbc_contributions"
+person = "lorne-doerkson"
+category = "contributions"
+publisher = "Elections BC (Financial Reports and Political Contributions system)"
+url = "https://contributions.electionsbc.gov.bc.ca/pcs/SA1Full.aspx"
+adapter = "british_columbia.electionsbc_contributions"
+names = ["DOERKSON, LORNE"]
+name_note = "FILER_NAME column (the recipient), never the contributor."
+
+[[source]]
+key = "bc.coi_statements"
+person = "lorne-doerkson"
+category = "ethics"
+publisher = "Conflict of Interest Commissioner of British Columbia (statements filed with the Clerk of the Legislative Assembly)"
+url = "https://www.leg.bc.ca/about/accountability/members-disclosures/public-disclosure-statements"
+adapter = "british_columbia.coi_statements"
+names = ["Doerkson, Lorne"]
+  [source.params]
+  index_url = "https://www.leg.bc.ca/about/accountability/members-disclosures/public-disclosure-statements"

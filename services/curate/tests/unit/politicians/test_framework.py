@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from curate.clients.http import FetchError, Fetched
+from curate.clients.http import Fetched, FetchError
 from curate.core.politicians import build as b
 from curate.core.politicians import registry
 from curate.core.politicians.model import (
@@ -72,7 +72,9 @@ PERSON = RosterPerson(
     people_person_id=None,
     notes=None,
     terms=(
-        RosterTerm("premier", "Premier of Ontario", date(2020, 1, 1), None, "P", None, "https://www.ontario.ca/p"),
+        RosterTerm(
+            "premier", "Premier of Ontario", date(2020, 1, 1), None, "P", None, "https://www.ontario.ca/p"
+        ),
         RosterTerm("member", "MPP", date(2018, 6, 7), None, "P", "Etobicoke", "https://www.ola.org/m"),
     ),
     names=(),
@@ -80,35 +82,37 @@ PERSON = RosterPerson(
 
 
 def _spec(key: str = "on.x", **kw: Any) -> SourceSpec:
-    base: dict[str, Any] = dict(
-        key=key,
-        jurisdiction="on",
-        person="jane-doe",
-        category="executive_expenses",
-        publisher="Government of Ontario",
-        url="https://www.ontario.ca/data",
-        status="active",
-        adapter="x.y",
-    )
+    base: dict[str, Any] = {
+        "key": key,
+        "jurisdiction": "on",
+        "person": "jane-doe",
+        "category": "executive_expenses",
+        "publisher": "Government of Ontario",
+        "url": "https://www.ontario.ca/data",
+        "status": "active",
+        "adapter": "x.y",
+    }
     base.update(kw)
     return SourceSpec(**base)
 
 
 def _draft(loc: str, **kw: Any) -> Draft:
-    base: dict[str, Any] = dict(
-        record_type="travel",
-        title=f"Trip {loc}",
-        source_url="https://www.ontario.ca/file.csv",
-        locator=loc,
-        extraction="csv",
-        event_date=date(2024, 5, 1),
-        amount=Decimal("10.50"),
-    )
+    base: dict[str, Any] = {
+        "record_type": "travel",
+        "title": f"Trip {loc}",
+        "source_url": "https://www.ontario.ca/file.csv",
+        "locator": loc,
+        "extraction": "csv",
+        "event_date": date(2024, 5, 1),
+        "amount": Decimal("10.50"),
+    }
     base.update(kw)
     return Draft(**base)
 
 
-def _build(drafts_or_exc: Any, *, previous: Any = None, spec: SourceSpec | None = None, **kw: Any) -> b.ProfileTables:
+def _build(
+    drafts_or_exc: Any, *, previous: Any = None, spec: SourceSpec | None = None, **kw: Any
+) -> b.ProfileTables:
     def adapter(ctx: AdapterContext) -> list[Draft]:
         if isinstance(drafts_or_exc, Exception):
             raise drafts_or_exc
@@ -198,8 +202,12 @@ def test_money(raw: str, want: str | None) -> None:
 
 @pytest.mark.parametrize(
     "url",
-    ["https://www.ontario.ca/x", "https://www.ourcommons.ca/x", "https://open.canada.ca/x",
-     "https://www.elections.ca/x"],
+    [
+        "https://www.ontario.ca/x",
+        "https://www.ourcommons.ca/x",
+        "https://open.canada.ca/x",
+        "https://www.elections.ca/x",
+    ],
 )
 def test_government_urls(url: str) -> None:
     assert registry.is_government_url(url)
@@ -222,3 +230,16 @@ def test_checked_in_registry_validates() -> None:
     assert len(people) == 14
     for p in people:
         assert {s.category for s in specs if s.person == p.slug} == set(CATEGORIES), p.slug
+
+
+def test_unexpected_adapter_exception_marks_the_source_not_the_run() -> None:
+    t = _build(RuntimeError("pypdf: stream ended unexpectedly"))
+    assert t.coverage[0].status == "error"
+    assert "RuntimeError" in (t.coverage[0].reason or "")
+
+
+def test_bundled_intermediates_load() -> None:
+    from curate.clients.http import CERTS_DIR, tls_context
+
+    assert list(CERTS_DIR.glob("*.pem"))
+    assert tls_context().cert_store_stats()["x509"] > 0
