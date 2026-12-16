@@ -86,9 +86,32 @@ gcloud iam service-accounts describe "$SCHED_SA" --project="$PROJECT" >/dev/null
     --description="Cloud Scheduler identity that starts the facts-load job. Can run that job and nothing else."
 
 say "IAM"
-bqq add-iam-policy-binding --member="serviceAccount:${SA}" --role=roles/bigquery.dataEditor "${PROJECT}:facts" >/dev/null
-bqq add-iam-policy-binding --member="serviceAccount:${SA}" --role=roles/bigquery.dataEditor "${PROJECT}:facts_staging" >/dev/null
-bqq add-iam-policy-binding --member="serviceAccount:${AGENT_SA}" --role=roles/bigquery.dataViewer "${PROJECT}:facts" >/dev/null
+# Dataset IAM (bq add-iam-policy-binding needs allowlisting): add an
+# access entry unless it is already there. WRITER = dataEditor,
+# READER = dataViewer.
+grant_dataset() { # dataset email WRITER|READER
+  local ds="$1" email="$2" role="$3" tmp
+  tmp="$(mktemp)"
+  bqq show --format=prettyjson "${PROJECT}:${ds}" >"$tmp"
+  if python3 -I - "$tmp" "$email" "$role" <<'PY'
+import json, sys
+path, email, role = sys.argv[1:]
+d = json.load(open(path))
+access = d.get("access", [])
+if any(a.get("userByEmail") == email and a.get("role") == role for a in access):
+    sys.exit(1)
+access.append({"role": role, "userByEmail": email})
+json.dump({"access": access}, open(path, "w"))
+PY
+  then
+    bqq update --source="$tmp" "${PROJECT}:${ds}" >/dev/null
+    echo "granted ${role} on ${ds} to ${email}"
+  fi
+  rm -f "$tmp"
+}
+grant_dataset facts "$SA" WRITER
+grant_dataset facts_staging "$SA" WRITER
+grant_dataset facts "$AGENT_SA" READER
 gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:${SA}" \
   --role=roles/bigquery.jobUser --condition=None >/dev/null
 gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" --member="serviceAccount:${SA}" \
