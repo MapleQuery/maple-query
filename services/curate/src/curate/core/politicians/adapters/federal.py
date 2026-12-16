@@ -143,7 +143,7 @@ _QUARTER = re.compile(
     r'href="(/proactivedisclosure/en/members/(\d{4})/([1-4])\?summaryId=[0-9a-f-]+)"',
     re.I,
 )
-_CSV = re.compile(r'href="(/proactivedisclosure/en/members/[0-9a-f-]+/csv)"', re.I)
+_CSV = re.compile(r'href="/proactivedisclosure/en/members/([0-9a-f-]+)/csv"', re.I)
 HOUSE = "https://www.ourcommons.ca"
 
 
@@ -166,7 +166,10 @@ def house_member_expenses(ctx: AdapterContext) -> list[Draft]:
         if not link:
             ctx.quarantine("quarter_without_csv", path)
             continue
-        url = f"{HOUSE}{link.group(1)}"
+        # The site serves this link in either case ("ProactiveDisclosure" /
+        # "proactivedisclosure") from one request to the next; build it in one
+        # form so a rerun over the same file writes the same row.
+        url = f"{HOUSE}/ProactiveDisclosure/en/members/{link.group(1).lower()}/csv"
         got = ctx.http.get(url, archive_as=ctx.archive_key())
         for row in csv.DictReader(io.StringIO(got.text())):
             if not ctx.matches(row.get("Name")):
