@@ -281,3 +281,13 @@ def test_registered_and_always_on() -> None:
     assert spec is not None and spec.enabled is None
     names = {s["name"] for s in agent_tools.responses_tool_schemas(Settings())}  # type: ignore[call-arg]
     assert "politician_profile" in names
+
+
+def test_evidence_event_carries_coverage_and_identity() -> None:
+    ctx, events = _ctx(FakeBq())
+    politician_tools.run_politician_profile(ctx=ctx, args={"person": "Doug Ford"})
+    ev = next(e for e in events if isinstance(e, agent_events.SourceData))
+    assert ev.request["person"]["current_title"] == "Premier of Ontario"
+    assert {s["status"] for s in ev.request["sources_read"]} == {"ingested", "blocked"}
+    assert ev.request["sources_read"][0]["latest_date"] == "2026-03-01"
+    assert ev.request["records_matched"] == 12

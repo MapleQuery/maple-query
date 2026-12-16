@@ -4,6 +4,7 @@ Laptop-side. Reads `raw.documents` + `raw.rows`, materialises one
 `PackageInputs` per package into `stage/<run_id>/inputs/*.jsonl`. The
 GPU box reads that JSONL after an rsync; it never touches BQ itself.
 """
+
 from __future__ import annotations
 
 import time
@@ -62,9 +63,7 @@ def preflight(*, settings: Settings, bq: BqClient) -> None:
         log.error("bq_auth_failed", error=str(exc))
         raise RuntimeError(f"bq_auth_failed: {exc}") from exc
     if not settings.staging_dir.parent.exists():
-        raise RuntimeError(
-            f"staging dir parent does not exist: {settings.staging_dir.parent}"
-        )
+        raise RuntimeError(f"staging dir parent does not exist: {settings.staging_dir.parent}")
 
 
 def run_extract(
@@ -170,9 +169,7 @@ def run_extract(
                     outcome = future.result()
                 except Exception as exc:
                     pid = raw_row.get("package_id", "<unknown>") if isinstance(raw_row, dict) else "<unknown>"
-                    log.bind(package_id=pid).exception(
-                        "package_extract_failed", error=str(exc)
-                    )
+                    log.bind(package_id=pid).exception("package_extract_failed", error=str(exc))
                     counters.failed += 1
                     continue
 
@@ -206,8 +203,9 @@ def run_extract(
     )
 
     _assert_invariant(summary, log)
-    log.info("datasets_extract_finish", run_id=request.run_id, duration_ms=duration_ms,
-             summary=summary.__dict__)
+    log.info(
+        "datasets_extract_finish", run_id=request.run_id, duration_ms=duration_ms, summary=summary.__dict__
+    )
     return summary
 
 
@@ -235,7 +233,8 @@ def _extract_one_package(
     if not resources:
         plog.error("package_id_missing", document_id=None)
         return _ExtractOutcome(
-            kind="failed", package_id=package_id,
+            kind="failed",
+            package_id=package_id,
             failure_reason="no_resources",
         )
 
@@ -248,17 +247,14 @@ def _extract_one_package(
         document_ids=all_doc_ids,
     )
 
-    rep = sample_selector.pick_representative(
-        resources, columns_by_doc=columns_by_doc
-    )
+    rep = sample_selector.pick_representative(resources, columns_by_doc=columns_by_doc)
     plog.info(
         "representative_picked",
         resource_count=len(resources),
         dictionary_candidates=sum(
-            1 for r in resources
-            if sample_selector.looks_like_dictionary(
-                columns_by_doc.get(r.document_id, [])
-            )
+            1
+            for r in resources
+            if sample_selector.looks_like_dictionary(columns_by_doc.get(r.document_id, []))
         ),
         chosen_document_id=rep.document_id,
         chosen_row_count=rep.row_count,
@@ -269,7 +265,8 @@ def _extract_one_package(
             representative_document_id=rep.document_id,
         )
         return _ExtractOutcome(
-            kind="failed", package_id=package_id,
+            kind="failed",
+            package_id=package_id,
             failure_reason="no_rows",
         )
 
@@ -278,8 +275,7 @@ def _extract_one_package(
         names=col_union, cap=settings.sample_column_cap
     )
     if truncated_to is not None:
-        plog.info("column_names_truncated_to",
-                  kept=len(kept_cols), total=truncated_to)
+        plog.info("column_names_truncated_to", kept=len(kept_cols), total=truncated_to)
 
     indices = sample_selector.derive_indices(
         document_id=rep.document_id,
@@ -295,9 +291,7 @@ def _extract_one_package(
         document_id=rep.document_id,
         indices=indices,
     ):
-        sample_rows.append(
-            {k: sample_selector.truncate_cell(v) for k, v in decoded.items()}
-        )
+        sample_rows.append({k: sample_selector.truncate_cell(v) for k, v in decoded.items()})
 
     pkg = PackageInputs(
         package_id=package_id,
@@ -317,17 +311,8 @@ def _extract_one_package(
     return _ExtractOutcome(kind="extracted", package_id=package_id, pkg=pkg)
 
 
-def _assert_invariant(
-    summary: DatasetsExtractRunSummary, log: structlog.BoundLogger
-) -> None:
-    total = (
-        summary.packages_extracted
-        + summary.packages_skipped_already_extracted
-        + summary.packages_failed
-    )
+def _assert_invariant(summary: DatasetsExtractRunSummary, log: structlog.BoundLogger) -> None:
+    total = summary.packages_extracted + summary.packages_skipped_already_extracted + summary.packages_failed
     if total != summary.candidate_count:
-        log.error("run_invariant_violated", subcommand="datasets-extract",
-                  summary=summary.__dict__)
-        raise RuntimeError(
-            f"datasets-extract candidates accounted-for mismatch: {summary}"
-        )
+        log.error("run_invariant_violated", subcommand="datasets-extract", summary=summary.__dict__)
+        raise RuntimeError(f"datasets-extract candidates accounted-for mismatch: {summary}")

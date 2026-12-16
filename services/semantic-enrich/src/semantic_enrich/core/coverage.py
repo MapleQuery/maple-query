@@ -27,6 +27,7 @@ construct a `Coverage`; nothing downstream reads tool-specific fields.
 the source holds for the filters asked. A tool that cannot tell says
 `complete=False`; the safe default.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable

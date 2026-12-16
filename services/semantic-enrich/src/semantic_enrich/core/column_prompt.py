@@ -6,6 +6,7 @@ no templating engine.
 A snapshot test pins both constants — any edit forces an intentional
 snapshot re-approval.
 """
+
 from __future__ import annotations
 
 from typing import Final
@@ -108,13 +109,9 @@ def render_user_message(
     """
     package_summary_block = ""
     if inputs.package_summary is not None and inputs.package_summary.strip():
-        package_summary_block = (
-            f"- Summary (from semantic.datasets): {inputs.package_summary}"
-        )
+        package_summary_block = f"- Summary (from semantic.datasets): {inputs.package_summary}"
 
-    subjects_csv = (
-        ", ".join(inputs.package_subjects) if inputs.package_subjects else "(none)"
-    )
+    subjects_csv = ", ".join(inputs.package_subjects) if inputs.package_subjects else "(none)"
     columns_block = render_columns_block(column_names, dict(inputs.sample_values))
 
     return COLUMNS_USER_TEMPLATE.format(

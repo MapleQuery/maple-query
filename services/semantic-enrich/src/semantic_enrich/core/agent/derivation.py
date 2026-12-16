@@ -16,6 +16,7 @@ raises into the loop: any parse failure or missing metadata yields a
 derivation flagged ``complete=False``, and the research phase carries
 on exactly as it did before derivations existed.
 """
+
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
@@ -109,9 +110,7 @@ def _safe_mask(sql: str) -> str:
         return ""
 
 
-def build_derivation(
-    *, sql: str, result: dict[str, Any], state: LoopState
-) -> list[Derivation]:
+def build_derivation(*, sql: str, result: dict[str, Any], state: LoopState) -> list[Derivation]:
     """Assemble the :class:`Derivation`(s) for one ``run_sql`` from the
     executed SQL and its result payload. Pure and deterministic; no model
     or warehouse call. Never raises.
@@ -125,9 +124,7 @@ def build_derivation(
         return [_incomplete(sql, f"build_error:{type(exc).__name__}")]
 
 
-def _build(
-    *, sql: str, result: dict[str, Any], state: LoopState
-) -> list[Derivation]:
+def _build(*, sql: str, result: dict[str, Any], state: LoopState) -> list[Derivation]:
 
     tree = sqlglot.parse_one(sql, dialect="bigquery")
     if tree is None:
@@ -163,9 +160,7 @@ def _build(
     # ── grouped or non-aggregate: one shape-only derivation ──
     if has_group_by:
         agg, cols = _aggregation_and_value_columns(tree)
-        unit_scale, unit_source = _resolve_units(
-            value_columns=cols, aggregation=agg, state=state
-        )
+        unit_scale, unit_source = _resolve_units(value_columns=cols, aggregation=agg, state=state)
         return [
             Derivation(
                 **shared,
@@ -184,9 +179,7 @@ def _build(
     projections = _scalar_aggregate_projections(tree)
     if not projections:
         agg, cols = _aggregation_and_value_columns(tree)
-        unit_scale, unit_source = _resolve_units(
-            value_columns=cols, aggregation=agg, state=state
-        )
+        unit_scale, unit_source = _resolve_units(value_columns=cols, aggregation=agg, state=state)
         return [
             Derivation(
                 **shared,
@@ -209,9 +202,7 @@ def _build(
         result_value: float | None = None
         result_label: str | None = None
         if shared["row_count"] != 1:
-            notes.append(
-                "multi_row_no_scalar" if shared["row_count"] > 1 else "zero_rows"
-            )
+            notes.append("multi_row_no_scalar" if shared["row_count"] > 1 else "zero_rows")
         elif row0 is None:
             notes.append("no_result_rows")
         else:
@@ -221,9 +212,7 @@ def _build(
             else:
                 result_value = parsed
                 result_label = name
-        unit_scale, unit_source = _resolve_units(
-            value_columns=value_cols, aggregation=agg, state=state
-        )
+        unit_scale, unit_source = _resolve_units(value_columns=value_cols, aggregation=agg, state=state)
         derivations.append(
             Derivation(
                 **shared,
@@ -261,16 +250,12 @@ def _scalar_aggregate_projections(
                 name = f"f{anonymous_index}_"
                 anonymous_index += 1
             scalar_aggs = [
-                agg
-                for agg in projection.find_all(exp.AggFunc)
-                if agg.find_ancestor(exp.Window) is None
+                agg for agg in projection.find_all(exp.AggFunc) if agg.find_ancestor(exp.Window) is None
             ]
             if not scalar_aggs:
                 continue
             agg_name = _dominant_agg_name(scalar_aggs)
-            value_cols = tuple(
-                sorted(extract_json_path_columns(projection.sql()))
-            )
+            value_cols = tuple(sorted(extract_json_path_columns(projection.sql())))
             out.append((name, agg_name, value_cols))
     return out
 
@@ -350,9 +335,7 @@ def _resolve_units(
     state: LoopState,
 ) -> tuple[UnitScale, UnitSource]:
     if aggregation == "COUNT":
-        return resolve_unit_scale(
-            column_name="", semantic_type=None, description=None, aggregation="COUNT"
-        )
+        return resolve_unit_scale(column_name="", semantic_type=None, description=None, aggregation="COUNT")
     # Resolve from the first value column carrying metadata; a monetary
     # scale on any contributing column wins over an unresolved one.
     best: tuple[UnitScale, UnitSource] | None = None

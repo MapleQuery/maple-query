@@ -5,6 +5,7 @@ on transient BQ errors (`InternalServerError`, `ServiceUnavailable`,
 `TooManyRequests`, `GatewayTimeout`). Validation / NotFound / permission
 errors are fatal.
 """
+
 from __future__ import annotations
 
 import logging
@@ -31,8 +32,6 @@ def bq_retry_policy(*, max_attempts: int = 3) -> Retrying:
         stop=stop_after_attempt(max_attempts),
         wait=wait_exponential_jitter(initial=2.0, max=16.0, jitter=0.25),
         retry=retry_if_exception_type(_RETRYABLE),
-        before_sleep=before_sleep_log(
-            logging.getLogger("semantic_enrich.retry"), logging.WARNING
-        ),
+        before_sleep=before_sleep_log(logging.getLogger("semantic_enrich.retry"), logging.WARNING),
         reraise=True,
     )

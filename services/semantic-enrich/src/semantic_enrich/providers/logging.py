@@ -4,6 +4,7 @@ JSON to stdout by default; pretty console renderer when `WHENRICH_DEV=1`
 so local runs are readable. Shape mirrors warehouse-load so events
 stay comparable across services.
 """
+
 from __future__ import annotations
 
 import logging
@@ -27,9 +28,7 @@ def configure_logging(*, dev: bool | None = None, level: int = logging.INFO) -> 
         structlog.processors.format_exc_info,
     ]
 
-    renderer: Any = (
-        structlog.dev.ConsoleRenderer() if dev else structlog.processors.JSONRenderer()
-    )
+    renderer: Any = structlog.dev.ConsoleRenderer() if dev else structlog.processors.JSONRenderer()
 
     structlog.configure(
         processors=[*shared_processors, renderer],

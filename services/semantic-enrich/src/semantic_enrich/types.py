@@ -4,6 +4,7 @@ Pure data shapes only. No model SDKs imported here so it can sit at
 the bottom of the layer stack and import-free into the smoke-test
 result path.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

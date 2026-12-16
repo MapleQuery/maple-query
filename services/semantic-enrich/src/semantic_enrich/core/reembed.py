@@ -19,6 +19,7 @@ durable in BQ. A crash before the MERGE leaves the target untouched;
 the staging table auto-expires. MERGE is a single BQ statement,
 all-or-nothing at the row level.
 """
+
 from __future__ import annotations
 
 import json
@@ -74,10 +75,7 @@ def run_datasets_reembed(
     started = time.monotonic()
 
     project_id = _require_project_id(settings)
-    target = (
-        f"{project_id}.{settings.bq_dataset_semantic}."
-        f"{settings.bq_datasets_table}"
-    )
+    target = f"{project_id}.{settings.bq_dataset_semantic}.{settings.bq_datasets_table}"
     _preflight(
         settings=settings,
         bq=bq,
@@ -94,10 +92,7 @@ def run_datasets_reembed(
         pid = row["package_id"]
         summary = row["summary"]
         if not isinstance(pid, str) or not isinstance(summary, str):
-            raise RuntimeError(
-                f"datasets-reembed: unexpected row shape from `{target}`: "
-                f"{row!r}"
-            )
+            raise RuntimeError(f"datasets-reembed: unexpected row shape from `{target}`: {row!r}")
         rows.append((pid, summary))
 
     log.info(
@@ -153,8 +148,7 @@ def run_datasets_reembed(
 
     if not embedded:
         raise RuntimeError(
-            f"datasets-reembed: {failed} vectors invalid, 0 usable; refusing "
-            "to run an empty MERGE."
+            f"datasets-reembed: {failed} vectors invalid, 0 usable; refusing to run an empty MERGE."
         )
 
     rows_merged = _stage_and_merge(
@@ -202,10 +196,7 @@ def run_columns_reembed(
     started = time.monotonic()
 
     project_id = _require_project_id(settings)
-    target = (
-        f"{project_id}.{settings.bq_dataset_semantic}."
-        f"{settings.bq_columns_table}"
-    )
+    target = f"{project_id}.{settings.bq_dataset_semantic}.{settings.bq_columns_table}"
     _preflight(
         settings=settings,
         bq=bq,
@@ -216,24 +207,14 @@ def run_columns_reembed(
         ping_openai=not request.dry_run,
     )
 
-    read_sql = (
-        f"SELECT package_id, column_name, description FROM `{target}` "
-        "ORDER BY package_id, column_name"
-    )
+    read_sql = f"SELECT package_id, column_name, description FROM `{target}` ORDER BY package_id, column_name"
     rows: list[tuple[str, str, str]] = []
     for row in bq.query_rows(read_sql):
         pid = row["package_id"]
         col = row["column_name"]
         desc = row["description"]
-        if (
-            not isinstance(pid, str)
-            or not isinstance(col, str)
-            or not isinstance(desc, str)
-        ):
-            raise RuntimeError(
-                f"columns-reembed: unexpected row shape from `{target}`: "
-                f"{row!r}"
-            )
+        if not isinstance(pid, str) or not isinstance(col, str) or not isinstance(desc, str):
+            raise RuntimeError(f"columns-reembed: unexpected row shape from `{target}`: {row!r}")
         rows.append((pid, col, desc))
 
     log.info(
@@ -290,8 +271,7 @@ def run_columns_reembed(
 
     if not embedded:
         raise RuntimeError(
-            f"columns-reembed: {failed} vectors invalid, 0 usable; refusing "
-            "to run an empty MERGE."
+            f"columns-reembed: {failed} vectors invalid, 0 usable; refusing to run an empty MERGE."
         )
 
     rows_merged = _stage_and_merge(
@@ -299,10 +279,7 @@ def run_columns_reembed(
         settings=settings,
         target=target,
         run_id=request.run_id,
-        embedded=[
-            {"package_id": pid, "column_name": col, "embedding": vec}
-            for pid, col, vec in embedded
-        ],
+        embedded=[{"package_id": pid, "column_name": col, "embedding": vec} for pid, col, vec in embedded],
         artifact="columns_reembed",
         merge_sql_builder=_build_columns_merge_sql,
         schema=_columns_staging_schema(),
@@ -350,10 +327,7 @@ def _preflight(
     ping_openai: bool,
 ) -> None:
     if settings.openai_api_key is None:
-        raise RuntimeError(
-            f"{subcommand}: WHENRICH_OPENAI_API_KEY (or OPENAI_API_KEY) must "
-            "be set."
-        )
+        raise RuntimeError(f"{subcommand}: WHENRICH_OPENAI_API_KEY (or OPENAI_API_KEY) must be set.")
     try:
         list(bq.query_rows("SELECT 1 AS ok"))
     except gax.GoogleAPICallError as exc:
@@ -376,9 +350,7 @@ def _preflight(
     rows = list(bq.query_rows(count_sql))
     n = int(rows[0]["n"]) if rows else 0
     if n == 0:
-        raise RuntimeError(
-            f"{subcommand}: `{target}` is empty; nothing to reembed."
-        )
+        raise RuntimeError(f"{subcommand}: `{target}` is empty; nothing to reembed.")
     log.info(
         "reembed_preflight_ok",
         subcommand=subcommand,
@@ -404,10 +376,7 @@ def _stage_and_merge(
     project_id = settings.gcp_project_id
     assert project_id is not None
     run_id_short = run_id.replace("-", "")[:12]
-    staging_table_id = (
-        f"{project_id}.{settings.bq_dataset_semantic}."
-        f"_{artifact}_{run_id_short}"
-    )
+    staging_table_id = f"{project_id}.{settings.bq_dataset_semantic}._{artifact}_{run_id_short}"
 
     payload_path = settings.staging_dir / run_id / f"_{artifact}_payload.jsonl"
     payload_path.parent.mkdir(parents=True, exist_ok=True)

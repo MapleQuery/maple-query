@@ -14,6 +14,7 @@ round-tripping the tree would make the evidence rail show SQL the
 model never wrote even when nothing needed fixing. The masking pass
 below gives the regex scanners an accurate 1:1 view instead.
 """
+
 from __future__ import annotations
 
 import re
@@ -25,9 +26,7 @@ from semantic_enrich.providers.logging import get_logger
 _LOG = get_logger("semantic_enrich.sql_normalize")
 
 
-def normalize_sql(
-    sql: str, *, settings: Settings
-) -> tuple[str, dict[str, Any]]:
+def normalize_sql(sql: str, *, settings: Settings) -> tuple[str, dict[str, Any]]:
     """Apply every normalization pass. Returns `(sql, normalizations)`.
 
     `normalizations` is the model-facing report (`tables_rewritten`,
@@ -136,9 +135,7 @@ def _table_ref_pattern(settings: Settings) -> re.Pattern[str]:
     return re.compile(rf"(?i:\b(FROM|JOIN))\s+({ref})")
 
 
-def normalize_table_references(
-    sql: str, *, settings: Settings
-) -> tuple[str, list[str]]:
+def normalize_table_references(sql: str, *, settings: Settings) -> tuple[str, list[str]]:
     """Rewrite bare / placeholder `raw.rows` references after FROM and
     JOIN to the fully-qualified form. Returns `(sql, rewritten_refs)`.
 
@@ -147,9 +144,7 @@ def normalize_table_references(
     project_id = settings.gcp_project_id
     if not project_id:
         return sql, []
-    canonical = (
-        f"`{project_id}.{settings.bq_dataset_raw}.{settings.bq_rows_table}`"
-    )
+    canonical = f"`{project_id}.{settings.bq_dataset_raw}.{settings.bq_rows_table}`"
     masked = _mask_string_literals(sql)
     pieces: list[str] = []
     rewritten: list[str] = []
@@ -193,11 +188,7 @@ def autoquote_json_paths(sql: str) -> tuple[str, list[str]]:
         start, end = span
         arg = sql[start:end]
         stripped = arg.strip()
-        if (
-            len(stripped) < 2
-            or stripped[0] not in ("'", '"')
-            or stripped[-1] != stripped[0]
-        ):
+        if len(stripped) < 2 or stripped[0] not in ("'", '"') or stripped[-1] != stripped[0]:
             continue  # not a string literal (parameter, concatenation)
         delim = stripped[0]
         path = stripped[1:-1]
@@ -211,9 +202,7 @@ def autoquote_json_paths(sql: str) -> tuple[str, list[str]]:
         lead = start + arg.index(stripped)
         # The rewrite is always emitted as a single-quoted literal so
         # the JSONPath's own `"` segment quotes never need escaping.
-        replacements.append(
-            (lead, lead + len(stripped), f"'{quoted}'", path)
-        )
+        replacements.append((lead, lead + len(stripped), f"'{quoted}'", path))
     if not replacements:
         return sql, []
     # A nested JSON call's path arg can sit before its enclosing call's

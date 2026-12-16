@@ -20,6 +20,7 @@ memory of what worked — and this module closes them by construction:
   everything older only by its records — the LLM topic summary (and
   its cost, and its priming bias) is gone.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -76,9 +77,7 @@ class ReplayCacheV2:
 
     max_entries: int
     ttl_seconds: int
-    _entries: OrderedDict[str, DigestEntry] = field(
-        default_factory=OrderedDict
-    )
+    _entries: OrderedDict[str, DigestEntry] = field(default_factory=OrderedDict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def get(self, key: str) -> DigestEntry | None:
@@ -142,10 +141,7 @@ class ReplayCacheV2:
         dropped = 0
         with self._lock:
             for key in list(self._entries):
-                if (
-                    self._entries[key].snapshot_hash
-                    != current_snapshot_hash
-                ):
+                if self._entries[key].snapshot_hash != current_snapshot_hash:
                     self._entries.pop(key, None)
                     dropped += 1
         if dropped:
@@ -180,11 +176,7 @@ def build_digest(
                 {
                     **payload,
                     "candidates": [
-                        {
-                            k: c.get(k)
-                            for k in _DIGEST_CANDIDATE_KEYS
-                        }
-                        for c in payload.get("candidates", [])
+                        {k: c.get(k) for k in _DIGEST_CANDIDATE_KEYS} for c in payload.get("candidates", [])
                     ],
                 }
             )
@@ -192,15 +184,11 @@ def build_digest(
             digest.append(
                 {
                     **payload,
-                    "sample_rows": payload.get("sample_rows", [])[
-                        :_DIGEST_SAMPLE_ROWS
-                    ],
+                    "sample_rows": payload.get("sample_rows", [])[:_DIGEST_SAMPLE_ROWS],
                 }
             )
         elif kind == "source_data":
-            digest.append(
-                {**payload, "rows": payload.get("rows", [])[:_DIGEST_SOURCE_ROWS]}
-            )
+            digest.append({**payload, "rows": payload.get("rows", [])[:_DIGEST_SOURCE_ROWS]})
         elif kind in (
             "sql_generated",
             "sql_guarded",
@@ -230,9 +218,7 @@ def replay(
     """Digest → fresh event stream: new turn ids throughout, a fresh
     `turn_record` (so client memory stays consistent), the configured
     inter-event delay for progressive rendering."""
-    yield agent_events.TurnStart(
-        conversation_id=conversation_id, turn_id=turn_id, cached=True
-    )
+    yield agent_events.TurnStart(conversation_id=conversation_id, turn_id=turn_id, cached=True)
     yield agent_events.CacheHit(cache_key_prefix=key[:12])
     delay = max(0, delay_ms) / 1000.0
     for payload in entry.events:
@@ -298,10 +284,7 @@ class CachedSnapshotHash:
     def __call__(self) -> str:
         with self._lock:
             now = self._clock()
-            if (
-                self._value is not None
-                and now - self._fetched_at < self._refresh_seconds
-            ):
+            if self._value is not None and now - self._fetched_at < self._refresh_seconds:
                 return self._value
             fresh = self._provider()
             changed = self._value is not None and fresh != self._value
@@ -313,9 +296,7 @@ class CachedSnapshotHash:
         return fresh
 
 
-def make_snapshot_hash_provider_v2(
-    bq: BqClient, settings: Settings
-) -> Callable[[], str]:
+def make_snapshot_hash_provider_v2(bq: BqClient, settings: Settings) -> Callable[[], str]:
     """The v1 provider's two freshness queries, with the timestamps
     canonicalized before hashing so key stability no longer depends on
     BQ STRING-cast determinism. Wrap in `CachedSnapshotHash` — this
@@ -342,9 +323,7 @@ def make_snapshot_hash_provider_v2(
             return "unknown-snapshot"
         ds_ts = ds_rows[0].get("max_ts") if ds_rows else None
         col_ts = col_rows[0].get("max_ts") if col_rows else None
-        raw = "||".join(
-            (canonicalize_timestamp(ds_ts), canonicalize_timestamp(col_ts))
-        )
+        raw = "||".join((canonicalize_timestamp(ds_ts), canonicalize_timestamp(col_ts)))
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     return _provider
@@ -392,20 +371,14 @@ def select_plan_hints(
         # records, which must not crowd out a second, different plan.
         plan_key = (
             str(record.get("question_gist", "")),
-            *sorted(
-                str(p.get("package_id", ""))
-                for p in record.get("packages", [])
-                if isinstance(p, dict)
-            ),
+            *sorted(str(p.get("package_id", "")) for p in record.get("packages", []) if isinstance(p, dict)),
         )
         if plan_key in seen_plans:
             continue
         seen_plans.add(plan_key)
         record_tokens = set(str(record.get("question_gist", "")).split())
         for column in record.get("columns_used", []):
-            record_tokens.update(
-                records_mod.question_gist(str(column).replace("_", " ")).split()
-            )
+            record_tokens.update(records_mod.question_gist(str(column).replace("_", " ")).split())
         for package in record.get("packages", []):
             title = package.get("title") if isinstance(package, dict) else None
             if isinstance(title, str):
@@ -430,14 +403,11 @@ def render_plan_hints(selected: list[dict[str, Any]]) -> str:
     ]
     for record in selected:
         packages = ", ".join(
-            f'{p.get("package_id")} ("{p.get("title")}")'
-            for p in record.get("packages", [])
+            f'{p.get("package_id")} ("{p.get("title")}")' for p in record.get("packages", [])
         )
         columns = ", ".join(str(c) for c in record.get("columns_used", []))
         sql = record.get("sql")
-        sql_shape = (
-            _mask_string_literals(str(sql))[:200] if sql else "none"
-        )
+        sql_shape = _mask_string_literals(str(sql))[:200] if sql else "none"
         doc_ids = ", ".join(str(d) for d in record.get("document_ids", []))
         lines.append(
             f'- "{record.get("question")}" → packages [{packages}], '
@@ -450,17 +420,12 @@ def render_plan_hints(selected: list[dict[str, Any]]) -> str:
 # ── compaction v2 ──
 
 
-def compact_v2(
-    history: list[dict[str, Any]], *, keep_turns: int
-) -> list[dict[str, Any]]:
+def compact_v2(history: list[dict[str, Any]], *, keep_turns: int) -> list[dict[str, Any]]:
     """Keep the last `keep_turns` user-led turns of user/assistant
     prose verbatim; drop everything older (records carry that load)
     and every tool transcript. No model call, ever."""
     prose = [
-        m
-        for m in history
-        if m.get("role") in ("user", "assistant")
-        and isinstance(m.get("content"), str)
+        m for m in history if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)
     ]
     # A turn starts at a user message: walk back keep_turns user turns.
     starts = [i for i, m in enumerate(prose) if m.get("role") == "user"]
@@ -527,11 +492,7 @@ class SessionMemory:
             # list_documents still re-validates docs and columns.
             for record in selected:
                 for package in record.get("packages", []):
-                    pid = (
-                        package.get("package_id")
-                        if isinstance(package, dict)
-                        else None
-                    )
+                    pid = package.get("package_id") if isinstance(package, dict) else None
                     if isinstance(pid, str) and pid:
                         ctx.state.known_package_ids.add(pid)
 

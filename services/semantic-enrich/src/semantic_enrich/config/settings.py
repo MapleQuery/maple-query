@@ -4,6 +4,7 @@ Prefix `WHENRICH_` matches the WHLOAD_ / WHINGEST_ pattern in sibling
 services. Per-run intent — `--run-id`, `--limit-packages`,
 `--limit-package-ids`, `--limit-orgs`, `--dry-run` — is CLI-only.
 """
+
 from __future__ import annotations
 
 import uuid
@@ -151,9 +152,7 @@ class Settings(BaseSettings):
     # the prefixed form wins, same posture as gcp_project_id.
     openai_api_key: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "WHENRICH_OPENAI_API_KEY", "OPENAI_API_KEY"
-        ),
+        validation_alias=AliasChoices("WHENRICH_OPENAI_API_KEY", "OPENAI_API_KEY"),
     )
     openai_embedding_model: str = "text-embedding-3-small"
     # Sanity-check knob: the reembed pass and the retargeted embed
@@ -190,23 +189,26 @@ class Settings(BaseSettings):
     eval_row_limit: int = 100
     eval_allowed_datasets: tuple[str, ...] = ("raw", "semantic")
     eval_forbidden_keywords: tuple[str, ...] = (
-        "INSERT", "UPDATE", "DELETE", "MERGE", "CREATE", "DROP",
-        "ALTER", "GRANT", "REVOKE", "TRUNCATE", "CALL",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "MERGE",
+        "CREATE",
+        "DROP",
+        "ALTER",
+        "GRANT",
+        "REVOKE",
+        "TRUNCATE",
+        "CALL",
     )
 
     # Paths. Defaults land at the committed fixture + template locations
     # relative to the repo root; walked up from cwd like staging_dir.
-    eval_questions_path: Path = Field(
-        default_factory=lambda: _find_service_dir() / "eval" / "questions.yaml"
-    )
+    eval_questions_path: Path = Field(default_factory=lambda: _find_service_dir() / "eval" / "questions.yaml")
     eval_prompt_template: Path = Field(
-        default_factory=lambda: (
-            _find_service_dir() / "eval" / "prompts" / "sql_generation.j2"
-        )
+        default_factory=lambda: _find_service_dir() / "eval" / "prompts" / "sql_generation.j2"
     )
-    eval_reports_dir: Path = Field(
-        default_factory=lambda: _find_service_dir() / "eval" / "reports"
-    )
+    eval_reports_dir: Path = Field(default_factory=lambda: _find_service_dir() / "eval" / "reports")
 
     # Run identity. A new UUID per process by default; separate from
     # `run_id` so an eval run inside a larger session gets its own id.
@@ -253,9 +255,7 @@ class Settings(BaseSettings):
     # Prompt template. Rendered once at process start; the rendered
     # bytes feed the cache key so prompt edits invalidate on redeploy.
     agent_system_prompt_path: Path = Field(
-        default_factory=lambda: (
-            _find_service_dir() / "agent" / "prompts" / "system.j2"
-        )
+        default_factory=lambda: _find_service_dir() / "agent" / "prompts" / "system.j2"
     )
 
     # ── turn pipeline (loop v2) ──
@@ -267,9 +267,7 @@ class Settings(BaseSettings):
     # The v2 system prompt (leaner: tool-side enforcement replaced the
     # rule prose). Loaded only when agent_loop_impl == "v2".
     agent_prompt_v2_path: Path = Field(
-        default_factory=lambda: (
-            _find_service_dir() / "agent" / "prompts" / "v2" / "system.j2"
-        )
+        default_factory=lambda: _find_service_dir() / "agent" / "prompts" / "v2" / "system.j2"
     )
     # ── numeric-trust: derivation capture (loop v2) ──
     # Deterministic per-run_sql provenance capture (no model call, no
@@ -399,9 +397,7 @@ class Settings(BaseSettings):
     # works for the Braintrust CLI / SDK.
     braintrust_api_key: SecretStr | None = Field(
         default=None,
-        validation_alias=AliasChoices(
-            "WHENRICH_BRAINTRUST_API_KEY", "BRAINTRUST_API_KEY"
-        ),
+        validation_alias=AliasChoices("WHENRICH_BRAINTRUST_API_KEY", "BRAINTRUST_API_KEY"),
     )
     braintrust_project: str = "maplequery"
 

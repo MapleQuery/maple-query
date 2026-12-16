@@ -10,6 +10,7 @@ per-question work.
 `safe_load` closes the door on any pyyaml-object escalation from an
 adversarial edit.
 """
+
 from __future__ import annotations
 
 import re
@@ -20,10 +21,18 @@ from pathlib import Path
 import yaml
 
 _ID_RE = re.compile(r"^q\d{2}$")
-_ALLOWED_DOMAINS = frozenset({
-    "housing", "taxes", "fisheries", "immigration", "census",
-    "environment", "methodology", "multi_domain",
-})
+_ALLOWED_DOMAINS = frozenset(
+    {
+        "housing",
+        "taxes",
+        "fisheries",
+        "immigration",
+        "census",
+        "environment",
+        "methodology",
+        "multi_domain",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -62,9 +71,7 @@ def load_question_set(path: Path) -> list[EvalQuestion]:
         raw = yaml.safe_load(f)
 
     if not isinstance(raw, list):
-        raise QuestionSetError(
-            f"eval questions fixture must be a YAML list, got {type(raw).__name__}"
-        )
+        raise QuestionSetError(f"eval questions fixture must be a YAML list, got {type(raw).__name__}")
     if not raw:
         raise QuestionSetError("eval questions fixture is empty")
 
@@ -72,14 +79,10 @@ def load_question_set(path: Path) -> list[EvalQuestion]:
     questions: list[EvalQuestion] = []
     for i, entry in enumerate(raw):
         if not isinstance(entry, dict):
-            raise QuestionSetError(
-                f"eval questions[{i}] must be a mapping, got {type(entry).__name__}"
-            )
+            raise QuestionSetError(f"eval questions[{i}] must be a mapping, got {type(entry).__name__}")
         question = _validate_entry(entry, index=i)
         if question.id in seen_ids:
-            raise QuestionSetError(
-                f"duplicate question id {question.id!r} at index {i}"
-            )
+            raise QuestionSetError(f"duplicate question id {question.id!r} at index {i}")
         seen_ids.add(question.id)
         questions.append(question)
     return questions
@@ -98,10 +101,7 @@ def _validate_entry(entry: dict[str, object], *, index: int) -> EvalQuestion:
 
     domain = entry.get("domain")
     if not isinstance(domain, str) or domain not in _ALLOWED_DOMAINS:
-        raise QuestionSetError(
-            f"{prefix}.domain must be one of {sorted(_ALLOWED_DOMAINS)}, "
-            f"got {domain!r}"
-        )
+        raise QuestionSetError(f"{prefix}.domain must be one of {sorted(_ALLOWED_DOMAINS)}, got {domain!r}")
 
     expected_packages_raw = entry.get("expected_packages", [])
     if not isinstance(expected_packages_raw, list):
@@ -109,9 +109,7 @@ def _validate_entry(entry: dict[str, object], *, index: int) -> EvalQuestion:
     expected_packages: list[str] = []
     for pkg in expected_packages_raw:
         if not isinstance(pkg, str):
-            raise QuestionSetError(
-                f"{prefix}.expected_packages entries must be strings, got {pkg!r}"
-            )
+            raise QuestionSetError(f"{prefix}.expected_packages entries must be strings, got {pkg!r}")
         _require_uuid(pkg, context=f"{prefix}.expected_packages")
         expected_packages.append(pkg)
 
@@ -121,9 +119,7 @@ def _validate_entry(entry: dict[str, object], *, index: int) -> EvalQuestion:
     expected_columns: list[str] = []
     for col in expected_columns_raw:
         if not isinstance(col, str) or not col.strip():
-            raise QuestionSetError(
-                f"{prefix}.expected_columns entries must be non-empty strings"
-            )
+            raise QuestionSetError(f"{prefix}.expected_columns entries must be non-empty strings")
         expected_columns.append(col)
 
     must_return_rows = entry.get("must_return_rows")
@@ -149,6 +145,4 @@ def _require_uuid(value: str, *, context: str) -> None:
     try:
         uuid.UUID(value)
     except ValueError as exc:
-        raise QuestionSetError(
-            f"{context} entry {value!r} is not a valid UUID"
-        ) from exc
+        raise QuestionSetError(f"{context} entry {value!r} is not a valid UUID") from exc

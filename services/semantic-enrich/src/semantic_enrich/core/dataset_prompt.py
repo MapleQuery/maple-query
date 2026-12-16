@@ -6,6 +6,7 @@ Plain `str.format`; no templating engine.
 The system message is a module-level constant. The user message is
 rendered per `PackageInputs` by `render_user_message`.
 """
+
 from __future__ import annotations
 
 import json
@@ -100,9 +101,7 @@ def render_user_message(pkg: PackageInputs) -> str:
     column_names_block = ", ".join(pkg.column_names) if pkg.column_names else "(none)"
 
     if pkg.sample_rows:
-        sample_rows_block = "\n".join(
-            json.dumps(row, ensure_ascii=False) for row in pkg.sample_rows
-        )
+        sample_rows_block = "\n".join(json.dumps(row, ensure_ascii=False) for row in pkg.sample_rows)
     else:
         sample_rows_block = "(no rows)"
 

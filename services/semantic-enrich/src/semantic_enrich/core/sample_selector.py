@@ -16,6 +16,7 @@ Pure functions, invoked by `dataset_extract` per package:
 `hash()` is not used because Python's per-process hash salt would
 re-randomise the selection between runs.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -30,13 +31,26 @@ from semantic_enrich.types import PackageResource
 # domain terms. Threshold and column cap below are starting points —
 # tuned against observed dictionary CSVs, revisit if the picker logs
 # show false demotions.
-_DICTIONARY_HEADER_SET = frozenset({
-    "column_name", "column", "field_name", "field",
-    "data_type", "type", "datatype",
-    "description", "definition", "notes",
-    "example", "sample", "sample_value",
-    "constraint", "constraints", "nullable",
-})
+_DICTIONARY_HEADER_SET = frozenset(
+    {
+        "column_name",
+        "column",
+        "field_name",
+        "field",
+        "data_type",
+        "type",
+        "datatype",
+        "description",
+        "definition",
+        "notes",
+        "example",
+        "sample",
+        "sample_value",
+        "constraint",
+        "constraints",
+        "nullable",
+    }
+)
 _DICTIONARY_HEADER_RATIO = 0.6
 _DICTIONARY_MAX_COLUMNS = 8
 
@@ -78,10 +92,7 @@ def pick_representative(
         raise ValueError("pick_representative requires at least one resource")
 
     if columns_by_doc:
-        non_dict = [
-            r for r in pool
-            if not looks_like_dictionary(columns_by_doc.get(r.document_id, ()))
-        ]
+        non_dict = [r for r in pool if not looks_like_dictionary(columns_by_doc.get(r.document_id, ()))]
         pool = non_dict or pool
 
     def key(r: PackageResource) -> tuple[int, int, str]:
@@ -102,9 +113,7 @@ def derive_indices(*, document_id: str, row_count: int, k: int) -> list[int]:
     produces the same indices across processes.
     """
     if row_count <= 0:
-        raise ValueError(
-            f"derive_indices requires row_count > 0; got {row_count}"
-        )
+        raise ValueError(f"derive_indices requires row_count > 0; got {row_count}")
     if k <= 0:
         raise ValueError(f"derive_indices requires k > 0; got {k}")
     seed = int(hashlib.sha256(document_id.encode("utf-8")).hexdigest()[:16], 16)

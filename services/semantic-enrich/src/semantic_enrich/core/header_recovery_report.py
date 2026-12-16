@@ -15,6 +15,7 @@ reading task rather than a warehouse-querying task.
 
 No model calls. One bounded, cluster-pruned read per document.
 """
+
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
@@ -47,9 +48,7 @@ _CONFIG_FIXABLE = frozenset({"no_data_rows_in_window"})
 # Declines that mean there was no header to find, rather than a header
 # the detector failed on. Counting these as failures would misreport the
 # ceiling: no amount of tuning recovers a file that never had a header.
-_NOTHING_TO_RECOVER = frozenset(
-    {"data_starts_at_row_0", "no_generated_names", "no_generated_columns"}
-)
+_NOTHING_TO_RECOVER = frozenset({"data_starts_at_row_0", "no_generated_names", "no_generated_columns"})
 
 
 @dataclass(frozen=True)
@@ -101,23 +100,15 @@ def build_report(
             columns_named += named_here
             recovered.append(_sampled(doc, report))
         else:
-            decline_reasons[report.reason] = (
-                decline_reasons.get(report.reason, 0) + 1
-            )
+            decline_reasons[report.reason] = decline_reasons.get(report.reason, 0) + 1
         tally = by_package.setdefault(doc.package_id, [0, 0])
         tally[0] += len(doc.generated_columns)
         tally[1] += named_here
 
     scanned = len(documents)
     declined = scanned - len(recovered)
-    packages_full = sum(
-        1 for generated, named in by_package.values()
-        if generated > 0 and named == generated
-    )
-    packages_partial = sum(
-        1 for generated, named in by_package.values()
-        if 0 < named < generated
-    )
+    packages_full = sum(1 for generated, named in by_package.values() if generated > 0 and named == generated)
+    packages_partial = sum(1 for generated, named in by_package.values() if 0 < named < generated)
     unnamed_before = _share(columns_generated, columns_total)
     unnamed_after = _share(columns_generated - columns_named, columns_total)
 
@@ -190,14 +181,8 @@ def _gate_result(*, recovery_rate: float, sample_size: int) -> dict[str, Any]:
 
 
 def _classify(decline_reasons: Mapping[str, int]) -> dict[str, int]:
-    config = sum(
-        n for reason, n in decline_reasons.items() if reason in _CONFIG_FIXABLE
-    )
-    absent = sum(
-        n
-        for reason, n in decline_reasons.items()
-        if reason in _NOTHING_TO_RECOVER
-    )
+    config = sum(n for reason, n in decline_reasons.items() if reason in _CONFIG_FIXABLE)
+    absent = sum(n for reason, n in decline_reasons.items() if reason in _NOTHING_TO_RECOVER)
     total = sum(decline_reasons.values())
     return {
         # A wider scan window would fix these.
@@ -227,8 +212,7 @@ def _sampled(doc: ScannedDocument, report: Any) -> dict[str, Any]:
         "generated_columns": list(doc.generated_columns),
         # The rows either side, so review is reading rather than querying.
         "context_rows": [
-            {"row_index": i, "is_header": i == index, "values": doc.rows[i]}
-            for i in range(lo, hi)
+            {"row_index": i, "is_header": i == index, "values": doc.rows[i]} for i in range(lo, hi)
         ],
     }
 

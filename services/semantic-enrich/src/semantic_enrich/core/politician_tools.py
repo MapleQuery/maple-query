@@ -462,7 +462,10 @@ def run_politician_profile(*, ctx: ToolContext, args: dict[str, Any]) -> dict[st
             "not_published / blocked / pending has no records because of that status: say so "
             "(e.g. 'Quebec has not yet published the premier's office expenses for this period'), "
             "never 'they spent nothing'. Zero matched records with status ingested means: no record "
-            "in that source for the filters asked."
+            "in that source for the filters asked, as read through the source's latest_date. Say it "
+            "that way ('no gift in the Ethics Commissioner's registry through 2026-12-15'), not "
+            "'none exists'. Report what the records show; don't characterise them ('more detailed', "
+            "'clean', 'opposed his government') beyond what a record states."
         ),
     }
     ctx.emit(
@@ -471,7 +474,36 @@ def run_politician_profile(*, ctx: ToolContext, args: dict[str, Any]) -> dict[st
             table_id="politician_records",
             title=f"Government records for {person['display_name']} ({person['current_title']})",
             url=str(person.get("official_profile_url") or ""),
-            request={k: v for k, v in result["filters"].items() if v},
+            # What was read, so a reader (and the eval judge) can check
+            # "who holds the office now" and "no record in a source read in
+            # full through <date>" against this event, not only the rows.
+            request={
+                **{k: v for k, v in result["filters"].items() if v},
+                "person": {
+                    k: person.get(k)
+                    for k in ("display_name", "current_title", "in_office_since", "official_profile_url")
+                },
+                "records_matched": matched,
+                "totals": prof["totals"][:30],
+                "sources_read": [
+                    {
+                        "category": s["category"],
+                        "publisher": s["publisher"],
+                        "status": s["status"],
+                        "status_meaning": STATUS_WORDING.get(str(s["status"]), ""),
+                        "records_for_person": s.get("records"),
+                        "earliest_date": s.get("earliest_date"),
+                        "latest_date": s.get("latest_date"),
+                        "url": s["source_url"],
+                        "reason": (s.get("reason") or "")[:300] or None,
+                    }
+                    for s in prof["sources"]
+                ],
+                "terms": [
+                    {k: t.get(k) for k in ("title", "start_date", "end_date", "district")}
+                    for t in prof["terms"]
+                ],
+            },
             row_count=matched,
             rows=prof["records"][:100],
         )

@@ -19,6 +19,7 @@ All of it is a no-op passthrough when tracing is unconfigured
 delegates straight to `run_turn` and the event stream is byte-identical
 to the untraced loop.
 """
+
 from __future__ import annotations
 
 import threading
@@ -119,12 +120,8 @@ class TurnObserver:
         elif isinstance(event, agent_events.MessageDelta):
             self.final_message += event.delta
         elif isinstance(event, agent_events.CostUpdate):
-            self.tokens_in_per_call.append(
-                event.tokens_in_total - self._prev_tokens_in
-            )
-            self.tokens_out_per_call.append(
-                event.tokens_out_total - self._prev_tokens_out
-            )
+            self.tokens_in_per_call.append(event.tokens_in_total - self._prev_tokens_in)
+            self.tokens_out_per_call.append(event.tokens_out_total - self._prev_tokens_out)
             self._prev_tokens_in = event.tokens_in_total
             self._prev_tokens_out = event.tokens_out_total
         elif isinstance(event, agent_events.Suggestions):
@@ -137,9 +134,7 @@ class TurnObserver:
                 "confidence": event.confidence,
                 "enforced": event.enforced,
             }
-        elif isinstance(event, agent_events.Verification) and (
-            event.kind == "explore"
-        ):
+        elif isinstance(event, agent_events.Verification) and (event.kind == "explore"):
             self.verify_explore = {
                 "fits": event.fits,
                 "action": event.action,
@@ -147,9 +142,7 @@ class TurnObserver:
                 "reason": event.reason,
                 "enforced": event.enforced,
             }
-        elif isinstance(event, agent_events.Verification) and (
-            event.kind == "magnitude"
-        ):
+        elif isinstance(event, agent_events.Verification) and (event.kind == "magnitude"):
             # Deliberately NOT folded into `self.verify`: the fits-rate
             # metric is about the LLM fit checker, and seeding it with a
             # deterministic bounds verdict would make it meaningless.
@@ -181,9 +174,7 @@ class TurnObserver:
             self.dollars_spent = event.total_dollars
             self.terminal = "done"
         elif isinstance(event, agent_events.ErrorEvent):
-            self.terminal = (
-                "timeout" if event.reason == "turn_timeout" else "error"
-            )
+            self.terminal = "timeout" if event.reason == "turn_timeout" else "error"
 
     def output(self) -> dict[str, object]:
         return {
@@ -293,9 +284,7 @@ class SessionSpanMap:
     max_entries: int
     ttl_seconds: int
     enabled: bool = True
-    _entries: OrderedDict[str, tuple[str, float]] = field(
-        default_factory=OrderedDict
-    )
+    _entries: OrderedDict[str, tuple[str, float]] = field(default_factory=OrderedDict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def get_or_create(self, conversation_id: str) -> str | None:
@@ -334,21 +323,15 @@ def session_span_map_from_settings(settings: Settings) -> SessionSpanMap:
     )
 
 
-def log_prompt_gauge(
-    *, prompt: str, prompt_hash: str, settings: Settings
-) -> int:
+def log_prompt_gauge(*, prompt: str, prompt_hash: str, settings: Settings) -> int:
     """Measure the rendered system prompt and log the startup gauge.
 
     Returns the token count (0 when the tokenizer is unavailable) so
     callers can stash it on `LoopDeps.system_prompt_tokens`."""
     log = get_logger("semantic_enrich.agent_tracing")
-    tokens = count_prompt_tokens(
-        prompt, model=settings.openai_generation_model
-    )
+    tokens = count_prompt_tokens(prompt, model=settings.openai_generation_model)
     if tokens is None:
-        log.warning(
-            "system_prompt_gauge_unavailable", prompt_hash=prompt_hash
-        )
+        log.warning("system_prompt_gauge_unavailable", prompt_hash=prompt_hash)
         return 0
     log.info(
         "system_prompt_gauge",

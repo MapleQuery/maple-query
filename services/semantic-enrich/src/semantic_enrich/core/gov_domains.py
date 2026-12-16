@@ -16,6 +16,7 @@ legislature (auditors general, budget officers). One list, used by:
 Adding a domain is a reviewed code change; `tests/unit/test_gov_domains.py`
 pins the shape (registrable domains only, no paths, no duplicates).
 """
+
 from __future__ import annotations
 
 from urllib.parse import urlsplit

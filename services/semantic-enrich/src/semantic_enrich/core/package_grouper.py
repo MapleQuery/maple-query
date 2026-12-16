@@ -4,6 +4,7 @@ per-package secondary queries against `raw.documents` / `raw.rows`.
 Plain string builders, parameter-bound via `bigquery.ScalarQueryParameter`
 / `ArrayQueryParameter`. No SQL templating engine.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
@@ -74,25 +75,13 @@ def build_candidate_params(
     already_extracted: Iterable[str],
     limit_packages: int | None,
 ) -> list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter]:
-    params: list[
-        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
-    ] = [
-        bigquery.ArrayQueryParameter(
-            "limit_orgs", "STRING", list(limit_orgs or [])
-        ),
-        bigquery.ArrayQueryParameter(
-            "limit_package_ids", "STRING", list(limit_package_ids or [])
-        ),
-        bigquery.ArrayQueryParameter(
-            "already_extracted", "STRING", sorted(already_extracted)
-        ),
+    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+        bigquery.ArrayQueryParameter("limit_orgs", "STRING", list(limit_orgs or [])),
+        bigquery.ArrayQueryParameter("limit_package_ids", "STRING", list(limit_package_ids or [])),
+        bigquery.ArrayQueryParameter("already_extracted", "STRING", sorted(already_extracted)),
     ]
     if limit_packages is not None:
-        params.append(
-            bigquery.ScalarQueryParameter(
-                "limit_packages", "INT64", limit_packages
-            )
-        )
+        params.append(bigquery.ScalarQueryParameter("limit_packages", "INT64", limit_packages))
     return params
 
 
@@ -154,9 +143,7 @@ def fetch_doc_columns(
 ) -> dict[str, list[str]]:
     """Run the per-doc columns query for one package. Returns
     `document_id -> column names`; documents with no rows are absent."""
-    sql = build_doc_columns_sql(
-        project_id=project_id, dataset_raw=dataset_raw, rows_table=rows_table
-    )
+    sql = build_doc_columns_sql(project_id=project_id, dataset_raw=dataset_raw, rows_table=rows_table)
     params = [bigquery.ArrayQueryParameter("document_ids", "STRING", document_ids)]
     return {
         str(r["document_id"]): [str(c) for c in (r.get("columns") or [])]
@@ -173,18 +160,14 @@ def column_union(columns_by_doc: dict[str, list[str]]) -> list[str]:
     return sorted(seen)
 
 
-def truncate_columns(
-    *, names: list[str], cap: int
-) -> tuple[tuple[str, ...], int | None]:
+def truncate_columns(*, names: list[str], cap: int) -> tuple[tuple[str, ...], int | None]:
     """Apply `sample_column_cap`. Returns `(kept, truncated_to)`."""
     if len(names) <= cap:
         return tuple(names), None
     return tuple(names[:cap]), len(names)
 
 
-def build_sample_rows_sql(
-    *, project_id: str, dataset_raw: str, rows_table: str
-) -> str:
+def build_sample_rows_sql(*, project_id: str, dataset_raw: str, rows_table: str) -> str:
     """Sample rows by index from `raw.rows`.
 
     Uses the preferred QUALIFY-over-row_index path (PRD decision 15).
@@ -212,12 +195,8 @@ def fetch_sample_rows(
 ) -> Iterator[dict[str, Any]]:
     """Run the sample-rows query for one document. Yields one dict per
     row — the `row` JSON decoded into `{header: cell}`."""
-    sql = build_sample_rows_sql(
-        project_id=project_id, dataset_raw=dataset_raw, rows_table=rows_table
-    )
-    params: list[
-        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
-    ] = [
+    sql = build_sample_rows_sql(project_id=project_id, dataset_raw=dataset_raw, rows_table=rows_table)
+    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
         bigquery.ScalarQueryParameter("document_id", "STRING", document_id),
         bigquery.ArrayQueryParameter("indices", "INT64", indices),
     ]

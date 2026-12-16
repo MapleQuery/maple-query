@@ -11,6 +11,7 @@ field types, string-length caps. Invalid records are dropped with a
 log, never a 400 — a corrupt localStorage entry must not brick a
 conversation.
 """
+
 from __future__ import annotations
 
 import json
@@ -58,13 +59,64 @@ _PUNCT_RE = re.compile(r"[^\w\s]", re.UNICODE)
 # lexical overlap meaningful without a language-processing dependency.
 _STOPWORDS = frozenset(
     [
-        "a", "an", "and", "are", "as", "at", "be", "been", "by", "can",
-        "could", "did", "do", "does", "for", "from", "had", "has",
-        "have", "how", "i", "in", "is", "it", "its", "many", "me",
-        "much", "my", "of", "on", "or", "our", "should", "since",
-        "tell", "that", "the", "their", "there", "these", "they",
-        "this", "to", "us", "was", "we", "were", "what", "when",
-        "where", "which", "who", "will", "with", "would", "you", "your",
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "by",
+        "can",
+        "could",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "had",
+        "has",
+        "have",
+        "how",
+        "i",
+        "in",
+        "is",
+        "it",
+        "its",
+        "many",
+        "me",
+        "much",
+        "my",
+        "of",
+        "on",
+        "or",
+        "our",
+        "should",
+        "since",
+        "tell",
+        "that",
+        "the",
+        "their",
+        "there",
+        "these",
+        "they",
+        "this",
+        "to",
+        "us",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
     ]
 )
 
@@ -86,11 +138,7 @@ def build(
 ) -> dict[str, Any]:
     """Assemble the record deterministically from the turn context.
     `result` is None on triage short-circuit paths."""
-    sql_ok = [
-        r
-        for r in (result.sql_runs if result else [])
-        if r.get("status") == "ok"
-    ]
+    sql_ok = [r for r in (result.sql_runs if result else []) if r.get("status") == "ok"]
     last_ok = sql_ok[-1] if sql_ok else None
     final_sql = str(last_ok.get("sql", "")) if last_ok else ""
     return {
@@ -150,18 +198,13 @@ def validate(record: Any) -> dict[str, Any] | None:
         if not isinstance(value, str) or len(value) > _MAX_STR:
             return None
     sql = record.get("sql")
-    if sql is not None and (
-        not isinstance(sql, str) or len(sql) > _MAX_STR
-    ):
+    if sql is not None and (not isinstance(sql, str) or len(sql) > _MAX_STR):
         return None
     for key in ("packages", "columns_used", "document_ids", "searches_tried"):
         value = record.get(key)
         if not isinstance(value, list) or len(value) > _MAX_LIST:
             return None
-    if not all(
-        isinstance(p, dict) and isinstance(p.get("package_id"), str)
-        for p in record["packages"]
-    ):
+    if not all(isinstance(p, dict) and isinstance(p.get("package_id"), str) for p in record["packages"]):
         return None
     if not all(isinstance(c, str) for c in record["columns_used"]):
         return None
@@ -173,9 +216,7 @@ def validate(record: Any) -> dict[str, Any] | None:
     return record
 
 
-def sanitize_incoming(
-    turn_records: list[dict[str, Any]], *, max_records: int
-) -> list[dict[str, Any]]:
+def sanitize_incoming(turn_records: list[dict[str, Any]], *, max_records: int) -> list[dict[str, Any]]:
     """Validate a client-supplied record list, dropping invalid
     entries with a log and keeping only the newest `max_records`."""
     kept: list[dict[str, Any]] = []
@@ -187,15 +228,11 @@ def sanitize_incoming(
             continue
         kept.append(record)
     if dropped:
-        _LOG.info(
-            "turn_records_dropped", dropped=dropped, kept=len(kept)
-        )
+        _LOG.info("turn_records_dropped", dropped=dropped, kept=len(kept))
     return kept
 
 
-def _packages(
-    ctx: TurnContext, result: ResearchResult | None
-) -> list[dict[str, Any]]:
+def _packages(ctx: TurnContext, result: ResearchResult | None) -> list[dict[str, Any]]:
     """Cited packages with titles resolved from this turn's search
     results (the trace stores ids; titles live in the tool payloads)."""
     if result is None:
@@ -206,7 +243,4 @@ def _packages(
             pid = str(candidate.get("package_id", ""))
             if pid:
                 titles.setdefault(pid, candidate.get("title"))
-    return [
-        {"package_id": pid, "title": titles.get(pid)}
-        for pid in result.packages_cited
-    ]
+    return [{"package_id": pid, "title": titles.get(pid)} for pid in result.packages_cited]

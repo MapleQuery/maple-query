@@ -13,6 +13,7 @@ persists the un-compacted history in localStorage; the summary
 message is tagged with a `mq_summary: true` metadata field so the
 client can hoist it across turns.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -56,10 +57,7 @@ def validate(history: list[dict[str, Any]], *, settings: Settings) -> None:
     if not isinstance(history, list):
         raise InvalidHistoryError("history must be a list")
     if len(history) > settings.agent_history_max_messages:
-        raise InvalidHistoryError(
-            f"history_too_long: {len(history)} > "
-            f"{settings.agent_history_max_messages}"
-        )
+        raise InvalidHistoryError(f"history_too_long: {len(history)} > {settings.agent_history_max_messages}")
     seen_tool_call_ids: set[str] = set()
     for i, msg in enumerate(history):
         if not isinstance(msg, dict):
@@ -75,9 +73,7 @@ def validate(history: list[dict[str, Any]], *, settings: Settings) -> None:
         if role == "tool":
             tcid = msg.get("tool_call_id")
             if not isinstance(tcid, str):
-                raise InvalidHistoryError(
-                    f"message[{i}] tool role missing tool_call_id"
-                )
+                raise InvalidHistoryError(f"message[{i}] tool role missing tool_call_id")
             if tcid not in seen_tool_call_ids:
                 raise InvalidHistoryError(
                     f"message[{i}] tool_call_id {tcid!r} has no "
@@ -103,9 +99,7 @@ def compact(
         return CompactionResult(messages=[], summary_message=None)
 
     existing_summary = _existing_summary(history)
-    non_summary_history = [
-        m for m in history if not _is_summary(m)
-    ]
+    non_summary_history = [m for m in history if not _is_summary(m)]
     turn_starts = _turn_start_indices(non_summary_history)
     keep = settings.agent_history_keep_turns
 

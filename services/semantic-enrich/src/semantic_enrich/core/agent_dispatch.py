@@ -6,6 +6,7 @@ never import each other (import-linter enforces it). Callers get a
 `LoopHandle` whose `run_turn` hides the choice behind one traced
 callable.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
@@ -77,14 +78,8 @@ def build_loop_handle(
     Raises RuntimeError when the prompt template is missing, matching
     the v1 startup behaviour."""
     impl: LoopImpl = loop_impl or settings.agent_loop_impl
-    prompt_path = (
-        settings.agent_prompt_v2_path
-        if impl == "v2"
-        else settings.agent_system_prompt_path
-    )
-    prompt, prompt_hash = agent_loop.load_system_prompt(
-        prompt_path, settings
-    )
+    prompt_path = settings.agent_prompt_v2_path if impl == "v2" else settings.agent_system_prompt_path
+    prompt, prompt_hash = agent_loop.load_system_prompt(prompt_path, settings)
     cache = ResponseCache(
         max_entries=settings.agent_cache_max_entries,
         max_value_bytes=settings.agent_cache_max_value_bytes,
@@ -95,9 +90,7 @@ def build_loop_handle(
         if snapshot_hash_provider is not None
         else agent_loop.make_snapshot_hash_provider(bq, settings)
     )
-    tokens = log_prompt_gauge(
-        prompt=prompt, prompt_hash=prompt_hash, settings=settings
-    )
+    tokens = log_prompt_gauge(prompt=prompt, prompt_hash=prompt_hash, settings=settings)
     deps: TracedDeps
     if impl == "v2":
         # The system guard is the only refusal path; "off" answers

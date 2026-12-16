@@ -14,6 +14,7 @@ This module produces signals and the caveat *templates*; it never alters
 an answer itself. The magnitude verify extension is the single
 disposition authority that decides when to apply them.
 """
+
 from __future__ import annotations
 
 import re
@@ -47,9 +48,7 @@ class GroundingReport:
     grounding: GroundingVerdict
     headline_value: float | None
     matched: bool
-    cross_source_sum: CrossSourceVerdict = field(
-        default_factory=lambda: CrossSourceVerdict(flagged=False)
-    )
+    cross_source_sum: CrossSourceVerdict = field(default_factory=lambda: CrossSourceVerdict(flagged=False))
 
 
 # ── number extraction ──
@@ -57,10 +56,20 @@ class GroundingReport:
 # $-amounts with optional magnitude word/suffix, and bare magnitude
 # numbers ("1.2 billion"). Percentages tracked separately.
 _MAGNITUDE = {
-    "k": 1e3, "thousand": 1e3, "thousands": 1e3,
-    "m": 1e6, "million": 1e6, "millions": 1e6, "mm": 1e6,
-    "b": 1e9, "bn": 1e9, "billion": 1e9, "billions": 1e9,
-    "t": 1e12, "trillion": 1e12, "trillions": 1e12,
+    "k": 1e3,
+    "thousand": 1e3,
+    "thousands": 1e3,
+    "m": 1e6,
+    "million": 1e6,
+    "millions": 1e6,
+    "mm": 1e6,
+    "b": 1e9,
+    "bn": 1e9,
+    "billion": 1e9,
+    "billions": 1e9,
+    "t": 1e12,
+    "trillion": 1e12,
+    "trillions": 1e12,
 }
 _NUMBER_RE = re.compile(
     r"""
@@ -132,11 +141,7 @@ def match_claim_to_derivation(
         return "no_numeric_claim", None, False
     headline = max(extracted.monetary, key=abs)
 
-    scalar_values = [
-        v
-        for v in (_normalized_value(d) for d in derivations)
-        if v is not None
-    ]
+    scalar_values = [v for v in (_normalized_value(d) for d in derivations) if v is not None]
     if not scalar_values:
         # Numbers in prose but nothing computed to tie them to.
         return "ungrounded", headline, False
@@ -218,12 +223,8 @@ def _strip_years(title: str) -> str:
 # ── report + caveat templates ──
 
 
-def build_grounding_report(
-    answer_text: str, derivations: list[Derivation]
-) -> GroundingReport:
-    grounding, headline, matched = match_claim_to_derivation(
-        answer_text, derivations
-    )
+def build_grounding_report(answer_text: str, derivations: list[Derivation]) -> GroundingReport:
+    grounding, headline, matched = match_claim_to_derivation(answer_text, derivations)
     return GroundingReport(
         grounding=grounding,
         headline_value=headline,

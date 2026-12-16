@@ -9,6 +9,7 @@ Cache hits replay events one-by-one with a small delay so the FE
 renders progressively rather than teleporting. History is
 intentionally NOT part of the key — follow-up turns re-run.
 """
+
 from __future__ import annotations
 
 import hashlib

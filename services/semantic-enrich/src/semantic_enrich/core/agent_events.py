@@ -10,6 +10,7 @@ Union type.
 directly so 5.2 doesn't need its own encoder. `from_sse_frame` on the
 Union round-trips them for tests.
 """
+
 from __future__ import annotations
 
 import json
@@ -67,10 +68,7 @@ class _EventBase:
         return payload
 
     def to_sse_frame(self) -> str:
-        return (
-            f"event: {self.event_type}\n"
-            f"data: {json.dumps(self.to_dict(), default=str)}\n\n"
-        )
+        return f"event: {self.event_type}\ndata: {json.dumps(self.to_dict(), default=str)}\n\n"
 
     @property
     def event_type(self) -> EventType:  # pragma: no cover - overridden
@@ -600,12 +598,8 @@ def from_sse_frame(frame: str) -> AgentEvent:
     `to_sse_frame`. Used by tests + the cache replay path so recorded
     events stay first-class values rather than opaque strings."""
     lines = [line for line in frame.strip().splitlines() if line.strip()]
-    event_line = next(
-        (line for line in lines if line.startswith("event:")), None
-    )
-    data_line = next(
-        (line for line in lines if line.startswith("data:")), None
-    )
+    event_line = next((line for line in lines if line.startswith("event:")), None)
+    data_line = next((line for line in lines if line.startswith("data:")), None)
     if event_line is None or data_line is None:
         raise ValueError(f"malformed sse frame: {frame!r}")
     event_type = event_line.removeprefix("event:").strip()

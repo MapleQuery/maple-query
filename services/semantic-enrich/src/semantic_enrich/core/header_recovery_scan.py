@@ -13,6 +13,7 @@ covered and how many it drew from. A recovery rate over a sample is a
 measurement; a recovery rate over a sample reported as if it were the
 whole corpus is a lie.
 """
+
 from __future__ import annotations
 
 import json
@@ -108,9 +109,7 @@ def scan_affected_documents(
         dry_run_timeout_ms=settings.agent_sample_rows_timeout_ms,
     )
     if not chosen:
-        return ScanResult(
-            documents=[], bytes_scanned=0, affected_documents=affected
-        )
+        return ScanResult(documents=[], bytes_scanned=0, affected_documents=affected)
 
     doc_ids = [str(r["document_id"]) for r in chosen]
     rows = bq.query_rows(
@@ -128,9 +127,9 @@ def scan_affected_documents(
             continue
         if not isinstance(body, dict):
             continue
-        bodies.setdefault(str(row["document_id"]), {})[
-            int(row["row_index"] or 0)
-        ] = {str(k): v for k, v in body.items()}
+        bodies.setdefault(str(row["document_id"]), {})[int(row["row_index"] or 0)] = {
+            str(k): v for k, v in body.items()
+        }
 
     documents: list[ScannedDocument] = []
     for candidate in chosen:
@@ -155,11 +154,7 @@ def scan_affected_documents(
             ScannedDocument(
                 document_id=doc_id,
                 package_id=str(candidate.get("package_id") or ""),
-                title=(
-                    str(candidate["title"])
-                    if candidate.get("title") is not None
-                    else None
-                ),
+                title=(str(candidate["title"]) if candidate.get("title") is not None else None),
                 generated_columns=generated,
                 rows=ordered,
                 total_columns=len(keys),

@@ -8,6 +8,7 @@ The prompt template at `services/semantic-enrich/eval/prompts/
 sql_generation.j2` is the load-bearing artefact of the harness; the
 operator iterates it after reading reports.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -185,16 +186,13 @@ def generate_sql(
     return _to_result(raw, latency_ms=latency_ms), prompt
 
 
-def _to_result(
-    raw: StructuredGenerationResult, *, latency_ms: int
-) -> SqlGenerationResult:
+def _to_result(raw: StructuredGenerationResult, *, latency_ms: int) -> SqlGenerationResult:
     parsed = raw.parsed
     for key in ("sql", "rationale", "answer_summary"):
         value = parsed.get(key)
         if not isinstance(value, str):
             raise SqlGenerationError(
-                f"structured_output_violation: field {key!r} missing or "
-                f"non-string in {parsed!r}"
+                f"structured_output_violation: field {key!r} missing or non-string in {parsed!r}"
             )
     return SqlGenerationResult(
         sql=parsed["sql"],

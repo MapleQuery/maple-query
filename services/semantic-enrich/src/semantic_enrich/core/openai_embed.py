@@ -9,6 +9,7 @@ Shared by:
 Both callers batch a list of texts against the same client Protocol,
 so the batching + dim-validation loop lives here.
 """
+
 from __future__ import annotations
 
 import math
@@ -52,9 +53,7 @@ def embed_texts_in_batches(
     per-row failure accounting (the stage-embed contract: yes, but
     counted as `embeddings_failed`).
     """
-    results: list[EmbedVectorResult] = [
-        EmbedVectorResult(vector=None, failure_reason=None) for _ in texts
-    ]
+    results: list[EmbedVectorResult] = [EmbedVectorResult(vector=None, failure_reason=None) for _ in texts]
     for batch_index, batch_start in enumerate(range(0, len(texts), batch_size)):
         batch = texts[batch_start : batch_start + batch_size]
         t0 = time.monotonic()
@@ -74,19 +73,13 @@ def embed_texts_in_batches(
             row_index = batch_start + offset
             reason = _validate_vector(vec, expected_dim=expected_dim)
             if reason is not None:
-                results[row_index] = EmbedVectorResult(
-                    vector=None, failure_reason=reason
-                )
+                results[row_index] = EmbedVectorResult(vector=None, failure_reason=reason)
             else:
-                results[row_index] = EmbedVectorResult(
-                    vector=vec, failure_reason=None
-                )
+                results[row_index] = EmbedVectorResult(vector=vec, failure_reason=None)
     return results
 
 
-def _validate_vector(
-    vec: list[float], *, expected_dim: int
-) -> VectorFailureReason | None:
+def _validate_vector(vec: list[float], *, expected_dim: int) -> VectorFailureReason | None:
     if len(vec) != expected_dim:
         return "wrong_dim"
     for x in vec:

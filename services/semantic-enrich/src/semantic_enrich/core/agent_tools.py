@@ -2142,16 +2142,12 @@ WHERE status = 'ambiguous' AND @pid IN UNNEST(candidates)
 """.strip()
 
 
-def run_person_record(
-    *, ctx: ToolContext, args: dict[str, Any]
-) -> dict[str, Any]:
+def run_person_record(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if not ctx.settings.agent_people_enabled:
         raise InvalidToolArgsError("person_record is not enabled")
     slug = _require_str(args, "politician")
     if not re.fullmatch(r"[a-z0-9-]+", slug):
-        raise InvalidToolArgsError(
-            "politician must be a slug from find_politician"
-        )
+        raise InvalidToolArgsError("politician must be a slug from find_politician")
     since = _opt_str(args, "since")
     since_date = None
     if since:
@@ -2164,38 +2160,17 @@ def run_person_record(
     pid_param = bigquery.ScalarQueryParameter("pid", "STRING", pid)
     since_param = bigquery.ScalarQueryParameter("since", "DATE", since_date)
     try:
-        person = list(
-            ctx.bq.query_rows(_PERSON_SQL.format(ds=ds), params=[pid_param])
-        )
-        terms = list(
-            ctx.bq.query_rows(_TERMS_SQL.format(ds=ds), params=[pid_param])
-        )
-        returns = list(
-            ctx.bq.query_rows(
-                _RETURNS_SQL.format(ds=ds), params=[pid_param, since_param]
-            )
-        )
-        orgs = list(
-            ctx.bq.query_rows(
-                _ORGS_SQL.format(ds=ds), params=[pid_param, since_param]
-            )
-        )
-        ambiguous = list(
-            ctx.bq.query_rows(_AMBIGUOUS_SQL.format(ds=ds), params=[pid_param])
-        )
-        expenses = list(
-            ctx.bq.query_rows(
-                _EXPENSES_SQL.format(ds=ds), params=[pid_param, since_param]
-            )
-        )
+        person = list(ctx.bq.query_rows(_PERSON_SQL.format(ds=ds), params=[pid_param]))
+        terms = list(ctx.bq.query_rows(_TERMS_SQL.format(ds=ds), params=[pid_param]))
+        returns = list(ctx.bq.query_rows(_RETURNS_SQL.format(ds=ds), params=[pid_param, since_param]))
+        orgs = list(ctx.bq.query_rows(_ORGS_SQL.format(ds=ds), params=[pid_param, since_param]))
+        ambiguous = list(ctx.bq.query_rows(_AMBIGUOUS_SQL.format(ds=ds), params=[pid_param]))
+        expenses = list(ctx.bq.query_rows(_EXPENSES_SQL.format(ds=ds), params=[pid_param, since_param]))
     except Exception as exc:  # the curated tables may not be built yet
         return {
             "status": "source_error",
             "reason": "curated_unavailable",
-            "message": (
-                f"The linked record could not be read ({exc}). "
-                "Say so; do not guess."
-            ),
+            "message": (f"The linked record could not be read ({exc}). Say so; do not guess."),
         }
     if not person:
         return {
@@ -2208,10 +2183,7 @@ def run_person_record(
         agent_events.SourceData(
             source="curated",
             table_id="person_contributions",
-            title=(
-                "Elections Canada contributions linked to "
-                f"{person[0].get('name')}"
-            ),
+            title=(f"Elections Canada contributions linked to {person[0].get('name')}"),
             url=str(person[0].get("openparliament_url") or ""),
             request={"politician": slug, **({"since": since} if since else {})},
             row_count=len(rows),
@@ -2226,9 +2198,7 @@ def run_person_record(
         "contributions_by_return": rows,
         "largest_organization_contributors": [_jsonable(o) for o in orgs],
         "office_expenses_by_quarter": [_jsonable(e) for e in expenses],
-        "ambiguous_records_naming_them": int(
-            (ambiguous[0] if ambiguous else {}).get("n") or 0
-        ),
+        "ambiguous_records_naming_them": int((ambiguous[0] if ambiguous else {}).get("n") or 0),
         "notes": (
             "Totals are per return as filed with Elections Canada. A "
             "leadership campaign's weekly reports overlap its final "

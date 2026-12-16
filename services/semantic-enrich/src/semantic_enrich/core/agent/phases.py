@@ -14,6 +14,7 @@ delegates to the existing history compaction and response cache
 the real memory phase replaces it), and `AlwaysFitsVerifier` accepts
 every answer.
 """
+
 from __future__ import annotations
 
 import time
@@ -116,9 +117,7 @@ class ResearchResult:
     termination, so this never carries terminal events itself."""
 
     candidate_answer: str
-    terminal_reason: Literal[
-        "final_answer", "budget_forced", "error", "timeout"
-    ]
+    terminal_reason: Literal["final_answer", "budget_forced", "error", "timeout"]
     sql_runs: list[dict[str, Any]] = field(default_factory=list)
     packages_cited: list[str] = field(default_factory=list)
     columns_referenced: list[str] = field(default_factory=list)
@@ -206,9 +205,7 @@ class TurnContext:
         # One clarifying question per thread of inquiry: when the
         # previous turn already ended in one, the weak-retrieval
         # guidance drops the clarify option this turn.
-        state.prior_clarify = (
-            last_clarify_record(request.turn_records) is not None
-        )
+        state.prior_clarify = last_clarify_record(request.turn_records) is not None
         return cls(
             request=request,
             deps=deps,
@@ -363,9 +360,7 @@ class NoopMemory:
         clarify = last_clarify_record(ctx.request.turn_records)
         if clarify is not None:
             hints.append(SystemHint(text=_clarify_followup_hint(clarify)))
-        return RecallOutcome(
-            history_messages=compacted.messages, hints=hints
-        )
+        return RecallOutcome(history_messages=compacted.messages, hints=hints)
 
     def commit(self, ctx: TurnContext) -> None:
         # Only successful, budget-clean turns get cached; a turn that

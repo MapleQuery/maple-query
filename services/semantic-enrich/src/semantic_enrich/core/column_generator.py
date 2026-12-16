@@ -11,6 +11,7 @@ validates the per-package invariant, and writes one
 The generation + tokenizer callables are injected so tests can
 substitute deterministic fakes (no torch import needed in CI).
 """
+
 from __future__ import annotations
 
 import json
@@ -101,9 +102,7 @@ def preflight(*, settings: Settings, request: ColumnsGenerateRequest) -> int:
             run_id=request.run_id,
             path=str(inputs_dir),
         )
-        raise RuntimeError(
-            f"column_inputs_dir_missing: {inputs_dir} contains no .jsonl files."
-        )
+        raise RuntimeError(f"column_inputs_dir_missing: {inputs_dir} contains no .jsonl files.")
     row_count = 0
     for path in files:
         with path.open("r", encoding="utf-8") as f:
@@ -111,9 +110,7 @@ def preflight(*, settings: Settings, request: ColumnsGenerateRequest) -> int:
     return row_count
 
 
-def chunk_columns(
-    *, inputs: ColumnInputs, chunk_size: int
-) -> Iterator[_ColumnChunk]:
+def chunk_columns(*, inputs: ColumnInputs, chunk_size: int) -> Iterator[_ColumnChunk]:
     """Slice `inputs.column_names` into chunks of ≤`chunk_size`.
 
     Order is preserved across chunks; concatenation of all chunks'
@@ -133,15 +130,11 @@ def chunk_columns(
             chunk_index=i,
             chunk_count=chunk_count,
             column_names=chunk_names,
-            sample_values={
-                n: list(inputs.sample_values.get(n, ())) for n in chunk_names
-            },
+            sample_values={n: list(inputs.sample_values.get(n, ())) for n in chunk_names},
         )
 
 
-def validate_chunk_output(
-    chunk: _ColumnChunk, response: list[dict[str, Any]]
-) -> list[ColumnOutput]:
+def validate_chunk_output(chunk: _ColumnChunk, response: list[dict[str, Any]]) -> list[ColumnOutput]:
     """Per-chunk 1:1 column-name mapping invariant (§8.1)."""
     if len(response) != len(chunk.column_names):
         raise ColumnChunkInvariantError(
@@ -150,9 +143,7 @@ def validate_chunk_output(
             f"model returned {len(response)} entries"
         )
     out: list[ColumnOutput] = []
-    for i, (expected, entry) in enumerate(
-        zip(chunk.column_names, response, strict=True)
-    ):
+    for i, (expected, entry) in enumerate(zip(chunk.column_names, response, strict=True)):
         actual = entry.get("column_name")
         if actual != expected:
             raise ColumnChunkInvariantError(
@@ -170,9 +161,7 @@ def validate_chunk_output(
     return out
 
 
-def validate_package_output(
-    *, inputs: ColumnInputs, package_outputs: list[ColumnOutput]
-) -> None:
+def validate_package_output(*, inputs: ColumnInputs, package_outputs: list[ColumnOutput]) -> None:
     """Per-package belt-and-braces invariant (§8.2)."""
     if len(package_outputs) != len(inputs.column_names):
         raise ColumnPackageInvariantError(
@@ -184,8 +173,7 @@ def validate_package_output(
     for i, (a, b) in enumerate(zip(inputs.column_names, output_names, strict=True)):
         if a != b:
             raise ColumnPackageInvariantError(
-                f"package {inputs.package_id}: position {i}: "
-                f"expected {a!r}, got {b!r}"
+                f"package {inputs.package_id}: position {i}: expected {a!r}, got {b!r}"
             )
 
 
@@ -205,9 +193,7 @@ def run_generate(
     input_row_count = preflight(settings=settings, request=request)
     chunk_size = request.chunk_size or settings.column_chunk_size
     if chunk_size < 1:
-        raise RuntimeError(
-            f"chunk_size must be >= 1; got {chunk_size}"
-        )
+        raise RuntimeError(f"chunk_size must be >= 1; got {chunk_size}")
 
     log.info(
         "columns_generate_start",
@@ -217,9 +203,7 @@ def run_generate(
         input_row_count=input_row_count,
     )
 
-    staged_ids = _read_staged_package_ids_for_columns(
-        run_id=request.run_id, staging_dir=settings.staging_dir
-    )
+    staged_ids = _read_staged_package_ids_for_columns(run_id=request.run_id, staging_dir=settings.staging_dir)
 
     models_lock = _load_models_lock(settings.staging_dir)
     gen_commit: str | None = None
@@ -237,9 +221,7 @@ def run_generate(
                 settings.generation_model,
                 dtype=settings.generation_dtype,
                 device=settings.device,
-                cache_dir=str(settings.hf_cache_dir)
-                if settings.hf_cache_dir
-                else None,
+                cache_dir=str(settings.hf_cache_dir) if settings.hf_cache_dir else None,
             )
             tokenizer = gen_mod.get_tokenizer(model)
             log.info(
@@ -250,9 +232,7 @@ def run_generate(
                 vram_mb=_vram_allocated_mb(),
             )
         except Exception as exc:
-            log.error(
-                "generation_model_load_failed", error=str(exc), exc_info=True
-            )
+            log.error("generation_model_load_failed", error=str(exc), exc_info=True)
             raise
 
     def _on_flush(path: Path, seq: int, row_count: int) -> None:
@@ -307,9 +287,7 @@ def run_generate(
                 counters.generated += 1
                 continue
 
-            chunk_list = list(
-                chunk_columns(inputs=inputs, chunk_size=chunk_size)
-            )
+            chunk_list = list(chunk_columns(inputs=inputs, chunk_size=chunk_size))
 
             # Safety belt: refuse to issue >max_chunks `generate_json`
             # calls for one package (§7.4).
@@ -352,19 +330,13 @@ def run_generate(
                         chunk_index=chunk.chunk_index,
                         chunk_count=chunk.chunk_count,
                         column_count=len(chunk.column_names),
-                        prompt_token_estimate=column_prompt.estimate_tokens(
-                            user_msg
-                        ),
+                        prompt_token_estimate=column_prompt.estimate_tokens(user_msg),
                     )
-                    package_outputs.extend(
-                        _dry_run_chunk_outputs(chunk)
-                    )
+                    package_outputs.extend(_dry_run_chunk_outputs(chunk))
                     continue
 
                 assert model is not None and tokenizer is not None
-                rendered = _build_chat_prompt(
-                    tokenizer=tokenizer, user_msg=user_msg
-                )
+                rendered = _build_chat_prompt(tokenizer=tokenizer, user_msg=user_msg)
                 try:
                     chunk_outputs = _generate_chunk_with_retry(
                         chunk=chunk,
@@ -422,9 +394,7 @@ def run_generate(
 
             # Belt-and-braces per-package check (§8.2).
             try:
-                validate_package_output(
-                    inputs=inputs, package_outputs=package_outputs
-                )
+                validate_package_output(inputs=inputs, package_outputs=package_outputs)
             except ColumnPackageInvariantError as exc:
                 plog.error(
                     "package_columns_generation_failed",
@@ -609,23 +579,17 @@ def _build_chat_prompt(*, tokenizer: Any, user_msg: str) -> str:
         {"role": "system", "content": column_prompt.COLUMNS_SYSTEM_PROMPT},
         {"role": "user", "content": user_msg},
     ]
-    rendered: str = tokenizer.apply_chat_template(
-        messages, tokenize=False, add_generation_prompt=True
-    )
+    rendered: str = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
     return rendered
 
 
-def _read_staged_package_ids_for_columns(
-    *, run_id: str, staging_dir: Path
-) -> set[str]:
+def _read_staged_package_ids_for_columns(*, run_id: str, staging_dir: Path) -> set[str]:
     """Set of `package_id`s already present under
     `stage/<run_id>/columns/*.jsonl`. Includes failure markers (so
     the gap-fill check doesn't reprocess a previously-failed package
     without operator intervention).
     """
-    return stage_io.read_staged_package_ids(
-        run_id=run_id, artifact="columns", staging_dir=staging_dir
-    )
+    return stage_io.read_staged_package_ids(run_id=run_id, artifact="columns", staging_dir=staging_dir)
 
 
 def _vram_allocated_mb() -> int | None:
@@ -652,20 +616,12 @@ def _drop_cuda_cache() -> None:
         pass
 
 
-def _assert_invariant(
-    summary: ColumnsGenerateRunSummary, log: structlog.BoundLogger
-) -> None:
-    total = (
-        summary.packages_generated
-        + summary.packages_skipped_already_staged
-        + summary.packages_failed
-    )
+def _assert_invariant(summary: ColumnsGenerateRunSummary, log: structlog.BoundLogger) -> None:
+    total = summary.packages_generated + summary.packages_skipped_already_staged + summary.packages_failed
     if total != summary.input_row_count:
         log.error(
             "run_invariant_violated",
             subcommand="columns-generate",
             summary=summary.__dict__,
         )
-        raise RuntimeError(
-            f"columns-generate rows accounted-for mismatch: {summary}"
-        )
+        raise RuntimeError(f"columns-generate rows accounted-for mismatch: {summary}")

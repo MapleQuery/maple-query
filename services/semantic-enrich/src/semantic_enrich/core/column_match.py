@@ -20,6 +20,7 @@ Two spellings of one concept appear across documents of the same package
 — `2023-24 Expenditures` with a hyphen, `2023–24 Expenditures` with an
 en dash — so normalisation folds dash variants before anything else.
 """
+
 from __future__ import annotations
 
 import re
