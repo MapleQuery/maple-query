@@ -87,7 +87,7 @@ category = "contributions"
 publisher = "Elections Canada"
 url = "https://www.elections.ca/content.aspx?section=fin&dir=oda&document=index&lang=e"
 adapter = "federal.elections_canada_contributions"
-names = ["Carney, Mark"]
+names = ["Carney, Mark", "Carney, Mark Joseph"]
   [source.params]
   # The full file (all returns as filed, incl. leadership contestants);
   # od_cntrbtn_audt_e.zip holds audited returns only.

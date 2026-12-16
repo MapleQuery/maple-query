@@ -1,12 +1,14 @@
 # services/curate
 
 Normalize (M3): builds the `curated` dataset from automatable sources.
-Design and rationale: [people spine](../design/people-spine.md).
+Design and rationale: [people spine](../design/people-spine.md),
+[politician profiles](../design/politician-profiles.md).
 
 | Command | Reads | Writes |
 |---|---|---|
 | `curate people` | openparliament.ca API (politicians incl. former, memberships, per-person detail) | `curated.people`, `curated.person_names`, `curated.person_terms` |
 | `curate contributions` | The Elections Canada contributions archive in `gs://maplequery-raw/raw/…organization=elections/…od_cntrbtn_de_e…zip`, plus `person_names`/`person_terms` | `curated.person_contributions` |
+| `curate politicians` | One adapter per source in `sources/politicians/*.toml` (the PM and 13 premiers: executive and member expenses, contracts, votes/bills, contributions, ethics), government hosts only; raw files archived to `gs://maplequery-raw/politicians/` | `curated.politicians`, `politician_names`, `office_terms`, `politician_records`, `source_coverage` |
 | `curate expenses` | ourcommons.ca members' expenditure reports (one CSV per quarter, read directly, 1 req/s), plus `person_names`/`person_terms` | `curated.person_expenses` |
 
 ## Running
@@ -30,6 +32,23 @@ uv run curate people --dry-run --out /tmp/curate/people --max-detail 0
 uv run curate contributions --dry-run --out /tmp/curate/contrib \
   --source-file od_cntrbtn_de_e.zip --people-from /tmp/curate/people
 ```
+
+`curate politicians` runs weekly as the Cloud Run Job
+`curate-politicians` (image from `services/curate/Dockerfile`, built with
+`services/curate/cloudbuild.yaml`; job, schedule and grants created by
+`infra/scripts/apply_stream_c.sh`, declared in
+`infra/terraform/curate_politicians.tf`). By hand:
+
+```bash
+uv run curate politicians --dry-run --out /tmp/curate/pol     # JSONL only
+uv run curate politicians --only on.tmh_expenses                # one source, others carried
+CURATE_GCP_PROJECT_ID=<project> uv run curate politicians      # writes curated.*
+```
+
+Adding or fixing a source: edit `sources/politicians/<jur>.toml` and
+`src/curate/core/politicians/adapters/<module>.py`, with a fixture test
+in `tests/unit/politicians/`. `test_checked_in_registry_validates` fails
+if any leader x category is left without an entry.
 
 The first `curate people` fetches every politician's detail record
 (≈1,300 requests at 2/s, ~11 minutes). Later runs reuse stored terms and

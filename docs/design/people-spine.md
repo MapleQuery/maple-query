@@ -4,6 +4,7 @@ Status: **built** (2026-10-08) in [`services/curate`](../services/curate.md):
 people, terms, linked election contributions and MP office expenses.
 Not yet applied or run against the warehouse; the agent's
 `person_record` tool is off until it is.
+The PM's and premiers' own disclosures (all 14 governments) are a separate set of tables: [politician profiles](politician-profiles.md).
 Phase 2 of "hold politicians accountable". Phase 1, live Parliament
 tools (votes, bills, Hansard), shipped without new infrastructure.
 

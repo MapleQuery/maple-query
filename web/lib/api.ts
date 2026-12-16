@@ -4,6 +4,8 @@ import type {
   DatasetSummary,
   DatasetsResponse,
   DocumentsResponse,
+  PoliticianProfile,
+  PoliticiansResponse,
   SqlRunResponse,
 } from "./types";
 
@@ -111,3 +113,17 @@ export function getCorpusStats(
 }
 
 export type { DatasetSummary };
+
+export function listPoliticians(signal?: AbortSignal): Promise<PoliticiansResponse> {
+  return jsonFetch<PoliticiansResponse>(`/politicians`, { signal });
+}
+
+export function getPolitician(
+  slug: string,
+  signal?: AbortSignal,
+): Promise<PoliticianProfile> {
+  return jsonFetch<PoliticianProfile>(
+    `/politicians/${encodeURIComponent(slug)}`,
+    { signal },
+  );
+}

@@ -387,6 +387,11 @@ def elections_canada_contributions(ctx: AdapterContext) -> list[Draft]:
                 ctx.quarantine("bad_amount_or_date", "|".join(key))
                 continue
             g["n"] += 1
+            if got and got > ctx.today:
+                # Typo'd receipt dates exist in the file (e.g. 2028 for a
+                # 2025 contest): keep the amount, don't let it set the range.
+                ctx.quarantine("future_received_date", "|".join(key))
+                got = None
             if got:
                 g["first"] = min(g["first"] or got, got)
                 g["last"] = max(g["last"] or got, got)
@@ -402,7 +407,8 @@ def elections_canada_contributions(ctx: AdapterContext) -> list[Draft]:
         out.append(
             Draft(
                 record_type="contributions_summary",
-                title=f"{entity[:-1]} return, {event}: contributions from {ctype or 'contributors'}"
+                title=f"{entity[:-1]} return, {event or _event_fallback(entity, party, report_date)}: "
+                f"contributions from {ctype or 'contributors'}"
                 + (f" ({report})" if report else ""),
                 source_url="https://www.elections.ca/content.aspx?section=fin&dir=oda&document=index&lang=e",
                 locator=hashlib.sha256("|".join(key).encode()).hexdigest()[:24],
@@ -427,10 +433,18 @@ def elections_canada_contributions(ctx: AdapterContext) -> list[Draft]:
                     "note": "Totals per return. Weekly leadership reports overlap the final return.",
                 },
                 sha256=dl.sha256,
-                office=None,
+                # A candidate return is for the seat; a leadership return is
+                # for neither office, so it stays unassigned.
+                office="member" if entity != "Leadership contestants" else None,
             )
         )
     return out
+
+
+def _event_fallback(entity: str, party: str, report_date: str) -> str:
+    if entity == "Leadership contestants":
+        return f"{party} leadership contest ({report_date[:4]})".strip()
+    return f"event of {report_date}" if report_date else "unnamed event"
 
 
 # ── Contracts over $10,000 (department of the head of government) ──

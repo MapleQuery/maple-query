@@ -2895,3 +2895,7 @@ from semantic_enrich.core import gov_web_tools  # noqa: E402
 tool_registry.register(gov_web_tools.SEARCH_GOVERNMENT_WEB)
 tool_registry.register(gov_web_tools.FETCH_GOV_DOCUMENT)
 
+
+from semantic_enrich.core import politician_tools  # noqa: E402
+
+tool_registry.register(politician_tools.POLITICIAN_PROFILE)
