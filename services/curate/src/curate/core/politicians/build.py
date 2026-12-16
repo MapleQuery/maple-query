@@ -301,7 +301,12 @@ def build(
             log.warning(
                 "source_failed", source=spec.key, error=why, trace=traceback.format_exc(limit=3)[-1500:]
             )
-            status = "stale" if prev else "error"
+            refused = isinstance(exc, FetchError) and exc.status == 403
+            status = "stale" if prev else ("blocked" if refused else "error")
+            if refused:
+                why = ("The government site refused the weekly job (HTTP 403 to cloud addresses). " + why)[
+                    :900
+                ]
             tables.records.extend(prev)
             tables.coverage.append(
                 coverage_row(person, spec, status=status, reason=why, records=prev, quarantined=0)

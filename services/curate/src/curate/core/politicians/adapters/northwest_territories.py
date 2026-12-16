@@ -107,7 +107,9 @@ def ministerial_travel(ctx: AdapterContext) -> list[Draft]:
                 fiscal_year=fiscal_year_of(start),
                 amount=amount,
                 location=_squash(r.get("location")) or None,
-                details={"department": r.get("department"), "as_of": r.get("as_of")},
+                # `as_of` is when the portal generated the file, not a fact
+                # about the trip: storing it would rewrite every row weekly.
+                details={"department": r.get("department")},
                 sha256=got.sha256,
                 office="premier",
             )

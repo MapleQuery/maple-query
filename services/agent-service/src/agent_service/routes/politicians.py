@@ -65,19 +65,17 @@ def get_politician(
     person = next((p for p in people if p["slug"] == slug), None)
     if person is None:
         raise HTTPException(status_code=404, detail=f"no profile for {slug!r}")
-    base = pt.profile(state.bq, state.loop_settings, person, limit=1)
-    categories = pt.category_summary(base["sources"])
+    prof = pt.profile(state.bq, state.loop_settings, person, limit=per_category, per_category=True)
+    categories = pt.category_summary(prof["sources"])
     records: dict[str, list[dict[str, Any]]] = {}
-    for cat in pt.CATEGORIES:
-        if categories.get(cat, {}).get("records"):
-            got = pt.profile(state.bq, state.loop_settings, person, category=cat, limit=per_category)
-            records[cat] = got["records"]
+    for rec in prof["records"]:
+        records.setdefault(str(rec["category"]), []).append(rec)
     return {
         "person": person,
-        "terms": base["terms"],
+        "terms": prof["terms"],
         "categories": categories,
         "category_labels": pt.CATEGORY_LABELS,
         "status_meaning": pt.STATUS_WORDING,
-        "totals": base["totals"],
+        "totals": prof["totals"],
         "records": records,
     }

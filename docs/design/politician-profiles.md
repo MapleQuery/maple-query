@@ -98,7 +98,14 @@ then merged with snapshot semantics (`stamped=True`: `run_id` /
 `updated_at` never trigger an update). The rules:
 
 - A failed source keeps its previous records and is marked `stale`. It
-  never becomes an empty success.
+  never becomes an empty success. With nothing stored, it is `error`, or
+  `blocked` when the host refused with HTTP 403. Some hosts (e.g.
+  www2.gov.bc.ca search) refuse Google Cloud addresses but not others.
+- `source_file_sha256` is provenance. It never makes a row "changed" on its
+  own, because pages that embed per-request tokens hash differently on
+  every fetch. It is updated whenever the row's data changes. Adapters
+  must not store fetch-time values, such as a file's generation
+  timestamp, as record data.
 - A source returning under 50% of ≥10 stored rows is treated as failed,
   unless `--allow-shrink`.
 - Records whose `source_url` is not a government host are quarantined.

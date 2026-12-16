@@ -25,6 +25,7 @@ import re
 import threading
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any
@@ -129,6 +130,20 @@ FROM `{{ds}}.politician_records`
 WHERE {_WHERE}
 ORDER BY COALESCE(event_date, period_end, period_start) DESC NULLS LAST, record_id
 LIMIT @lim
+""".strip()
+
+# The web profile page: the newest @lim records of EACH category, one query.
+_RECORDS_PER_CATEGORY_SQL = f"""
+SELECT category, record_type, office, event_date, period_start, period_end, fiscal_year,
+       amount_cad, is_cumulative, title, counterparty, location, details,
+       source_publisher, source_url, source_key
+FROM `{{ds}}.politician_records`
+WHERE {_WHERE}
+QUALIFY ROW_NUMBER() OVER (
+  PARTITION BY category
+  ORDER BY COALESCE(event_date, period_end, period_start) DESC NULLS LAST, record_id
+) <= @lim
+ORDER BY category, COALESCE(event_date, period_end, period_start) DESC NULLS LAST, record_id
 """.strip()
 
 
@@ -244,7 +259,11 @@ def profile(
     until: date | None = None,
     query: str | None = None,
     limit: int = 25,
+    per_category: bool = False,
 ) -> dict[str, Any]:
+    """Terms, coverage, totals and the newest `limit` records (or the
+    newest `limit` per category with `per_category`): four queries, run
+    concurrently."""
     ds = _ds(settings)
     pid = bigquery.ScalarQueryParameter("pid", "STRING", person["person_id"])
     params = [
@@ -255,16 +274,23 @@ def profile(
         bigquery.ScalarQueryParameter("until", "DATE", until),
         bigquery.ScalarQueryParameter("q", "STRING", query or None),
     ]
-    terms = [plain_row(r) for r in bq.query_rows(_TERMS_SQL.format(ds=ds), params=[pid])]
-    sources = [plain_row(r) for r in bq.query_rows(_COVERAGE_SQL.format(ds=ds), params=[pid, params[1]])]
-    totals = [plain_row(r) for r in bq.query_rows(_TOTALS_SQL.format(ds=ds), params=params)]
-    records = [
-        plain_row(r)
-        for r in bq.query_rows(
-            _RECORDS_SQL.format(ds=ds),
-            params=[*params, bigquery.ScalarQueryParameter("lim", "INT64", limit)],
+    lim = bigquery.ScalarQueryParameter("lim", "INT64", limit)
+    rec_sql = _RECORDS_PER_CATEGORY_SQL if per_category else _RECORDS_SQL
+
+    def rows(sql: str, ps: list[Any]) -> list[dict[str, Any]]:
+        return [plain_row(r) for r in bq.query_rows(sql.format(ds=ds), params=ps)]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        f_terms = pool.submit(rows, _TERMS_SQL, [pid])
+        f_sources = pool.submit(rows, _COVERAGE_SQL, [pid, params[1]])
+        f_totals = pool.submit(rows, _TOTALS_SQL, params)
+        f_records = pool.submit(rows, rec_sql, [*params, lim])
+        terms, sources, totals, records = (
+            f_terms.result(),
+            f_sources.result(),
+            f_totals.result(),
+            f_records.result(),
         )
-    ]
     fallback = str(person.get("official_profile_url") or "")
     for rec in records:
         # curate only stores government hosts; this guards the allowlist

@@ -102,7 +102,15 @@ def write_table(deps: Deps, plan: Plan, spec: TableSpec, records: list[Any], *, 
     deps.bq.load_staging(
         table_id=staging, rows=rows, schema=schema, expires_in=timedelta(hours=s.staging_ttl_hours)
     )
-    deps.bq.execute(merge_sql(target=target, staging=staging, key=spec.key, columns=[f.name for f in schema]))
+    deps.bq.execute(
+        merge_sql(
+            target=target,
+            staging=staging,
+            key=spec.key,
+            columns=[f.name for f in schema],
+            provenance=spec.provenance,
+        )
+    )
     deps.log.info("table_merged", table=spec.name, rows=len(rows), previous=current)
     return len(rows)
 

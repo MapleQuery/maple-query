@@ -74,7 +74,7 @@ def _tables(fake_bq: FakeBqClient) -> None:
         ("office_terms", []),
         ("WHERE person_id = @pid AND (@cat IS NULL", [COV]),
         ("GROUP BY category, record_type, office", []),
-        ("LIMIT @lim", [RECORD]),
+        ("<= @lim", [RECORD]),
     ]
 
 

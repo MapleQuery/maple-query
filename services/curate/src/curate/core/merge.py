@@ -30,6 +30,11 @@ class TableSpec:
     name: str  # table id within the curated dataset
     schema_file: str  # infra/terraform/schemas/<file>
     key: tuple[str, ...]
+    # Provenance columns that never by themselves make a row "changed":
+    # a page that embeds a per-request token hashes differently on every
+    # fetch while the record read from it is identical. When the row's data
+    # does change, they are updated with it.
+    provenance: tuple[str, ...] = ()
 
 
 PEOPLE = TableSpec("people", "curated_people.json", ("person_id",))
@@ -46,7 +51,12 @@ POLITICIAN_NAMES = TableSpec(
     "politician_names", "curated_politician_names.json", ("person_id", "source_key", "name_raw")
 )
 OFFICE_TERMS = TableSpec("office_terms", "curated_office_terms.json", ("term_id",))
-POLITICIAN_RECORDS = TableSpec("politician_records", "curated_politician_records.json", ("record_id",))
+POLITICIAN_RECORDS = TableSpec(
+    "politician_records",
+    "curated_politician_records.json",
+    ("record_id",),
+    provenance=("source_file_sha256",),
+)
 SOURCE_COVERAGE = TableSpec(
     "source_coverage", "curated_source_coverage.json", ("person_id", "category", "source_key")
 )
@@ -58,7 +68,14 @@ def _q(ident: str) -> str:
     return f"`{ident}`"
 
 
-def merge_sql(*, target: str, staging: str, key: tuple[str, ...], columns: list[str]) -> str:
+def merge_sql(
+    *,
+    target: str,
+    staging: str,
+    key: tuple[str, ...],
+    columns: list[str],
+    provenance: tuple[str, ...] = (),
+) -> str:
     for c in columns:
         _q(c)
     on = " AND ".join(f"T.{_q(k)} = S.{_q(k)}" for k in key)
@@ -67,7 +84,7 @@ def merge_sql(*, target: str, staging: str, key: tuple[str, ...], columns: list[
         " OR ".join(
             f"NOT (TO_JSON_STRING(T.{_q(c)}) = TO_JSON_STRING(S.{_q(c)}))"
             for c in non_key
-            if c not in ("run_id", "updated_at")
+            if c not in ("run_id", "updated_at", *provenance)
         )
         or "FALSE"
     )

@@ -243,3 +243,9 @@ def test_bundled_intermediates_load() -> None:
 
     assert list(CERTS_DIR.glob("*.pem"))
     assert tls_context().cert_store_stats()["x509"] > 0
+
+
+def test_http_403_is_blocked_not_error() -> None:
+    t = _build(FetchError("https://www2.gov.bc.ca/x", 403, "Forbidden"))
+    assert t.coverage[0].status == "blocked"
+    assert "refused" in (t.coverage[0].reason or "")
