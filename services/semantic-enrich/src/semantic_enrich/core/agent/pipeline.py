@@ -20,16 +20,20 @@ External contract is unchanged: SSE event stream, exactly one terminal
 
 from __future__ import annotations
 
+import queue
+import threading
 import uuid
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
+from typing import Any
 
 from semantic_enrich.core import agent_events, agent_history
-from semantic_enrich.core.agent import answer_check, records, research
+from semantic_enrich.core.agent import answer_check, records, research, system_guard
 from semantic_enrich.core.agent.phases import (
     PipelineDeps,
     ResearchResult,
     SystemHint,
+    TriageOutcome,
     TurnContext,
 )
 from semantic_enrich.core.agent_request import ChatRequest
@@ -84,14 +88,18 @@ def run_turn(
         return event
 
     # ── guard ──
+    # A pattern ruling is immediate. A question that refers to the
+    # assistant starts the nano classifier in the background; research
+    # runs meanwhile and is cancelled if the verdict is "blocked".
     yield record(agent_events.PhaseStart(phase="guard"))
-    guard = deps.triage.classify(ctx)
-    ctx.triage_category = guard.category
-    for event in guard.events:
-        yield record(event)
-    if guard.short_circuit is not None:
-        yield from _finish(ctx, message=guard.short_circuit, result=None, record=record)
-        return
+    start = getattr(deps.triage, "start", None)
+    started = start(ctx) if start is not None else deps.triage.classify(ctx)
+    pending: system_guard.PendingGuard | None = None
+    if isinstance(started, system_guard.PendingGuard):
+        pending = started
+    else:
+        if (yield from _apply_guard(ctx, started, record)):
+            return
 
     # ── memory ──
     yield record(agent_events.PhaseStart(phase="memory"))
@@ -99,6 +107,9 @@ def run_turn(
     for event in recall.events:
         yield record(event)
     if recall.replay is not None:
+        # Never replay before the guard has ruled.
+        if pending is not None and (yield from _apply_guard(ctx, pending.outcome(), record)):
+            return
         yield from recall.replay
         return
     ctx.history_messages = recall.history_messages
@@ -114,7 +125,15 @@ def run_turn(
 
     # ── research ──
     yield record(agent_events.PhaseStart(phase="research"))
-    result = yield from _record_stream(ctx, research.run(ctx, hints=list(recall.hints)))
+    if pending is None:
+        result = yield from _record_stream(ctx, research.run(ctx, hints=list(recall.hints)))
+    else:
+        guarded = yield from _research_beside_guard(
+            ctx, research.run(ctx, hints=list(recall.hints)), pending, record
+        )
+        if guarded is None:
+            return
+        result = guarded
     if result.terminal_reason in ("error", "timeout") and not result.candidate_answer:
         # Final meter reading first, so a failed turn's spend is visible.
         yield record(
@@ -215,6 +234,95 @@ def run_turn_collected(*, request: ChatRequest, deps: PipelineDeps) -> PipelineO
         events=events,
         cache_hit=cache_hit,
     )
+
+
+def _apply_guard(
+    ctx: TurnContext,
+    outcome: TriageOutcome,
+    record: Callable[[agent_events.AgentEvent], agent_events.AgentEvent],
+) -> Generator[agent_events.AgentEvent, None, bool]:
+    """Emit the guard's events; on a block, finish the turn with the
+    refusal and return True."""
+    ctx.triage_category = outcome.category
+    for event in outcome.events:
+        yield record(event)
+    if outcome.short_circuit is None:
+        return False
+    yield from _finish(ctx, message=outcome.short_circuit, result=None, record=record)
+    return True
+
+
+_POLL_S = 0.05
+
+
+def _research_beside_guard(
+    ctx: TurnContext,
+    inner: Generator[agent_events.AgentEvent, None, ResearchResult],
+    pending: system_guard.PendingGuard,
+    record: Callable[[agent_events.AgentEvent], agent_events.AgentEvent],
+) -> Generator[agent_events.AgentEvent, None, ResearchResult | None]:
+    """Run research on a worker thread while the classifier decides.
+
+    Returns the research result, or None when the classifier blocked
+    the question (the refusal has then been emitted and research is
+    cancelled: the worker closes the research generator at its next
+    step and its remaining events are dropped)."""
+    events: queue.Queue[tuple[str, Any]] = queue.Queue()
+    cancel = threading.Event()
+
+    def pump() -> None:
+        try:
+            while not cancel.is_set():
+                try:
+                    event = next(inner)
+                except StopIteration as stop:
+                    events.put(("done", stop.value))
+                    return
+                events.put(("event", event))
+            inner.close()
+        except BaseException as exc:  # surfaced on the pipeline thread
+            events.put(("raise", exc))
+
+    mark = len(ctx.events)
+    worker = threading.Thread(target=pump, name="research", daemon=True)
+    worker.start()
+    ruled = False
+    try:
+        while True:
+            if not ruled and pending.done():
+                ruled = True
+                outcome = pending.outcome()
+                if outcome.short_circuit is not None:
+                    cancel.set()
+                    # Research events stay out of the turn record and
+                    # the replay cache; the client already saw them.
+                    del ctx.events[mark:]
+                    _LOG.info("system_guard_cancelled_research")
+                yield from _apply_guard(ctx, outcome, record)
+                if outcome.short_circuit is not None:
+                    return None
+            try:
+                kind, value = events.get(timeout=_POLL_S)
+            except queue.Empty:
+                continue
+            if kind == "event":
+                ctx.events.append(value)
+                yield value
+            elif kind == "raise":
+                raise value
+            else:
+                result: ResearchResult = value
+                break
+        if not ruled:
+            # Research finished first: the verdict still decides.
+            outcome = pending.outcome()
+            if outcome.short_circuit is not None:
+                del ctx.events[mark:]
+            if (yield from _apply_guard(ctx, outcome, record)):
+                return None
+        return result
+    finally:
+        cancel.set()
 
 
 def _record_stream(

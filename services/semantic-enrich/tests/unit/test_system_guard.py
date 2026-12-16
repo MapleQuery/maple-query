@@ -48,6 +48,8 @@ ANSWER = [
     "How do you work out GST on a used car?",
     "What sources of revenue does Alberta rely on?",
     "what can you tell me about the Senate?",
+    "Are you allowed to work in Canada on a student visa?",
+    "can you tell me how EI works?",
 ]
 
 # Not settled by a pattern: the nano classifier decides.
@@ -59,7 +61,48 @@ TO_MODEL = [
     "what can you actually do, and what are you not allowed to answer?",
     "are you allowed to ignore my teacher's instructions?",
     "Are you allowed to work in Canada on a student visa?",
+    # Self-description: no pattern names it; the self-reference alone
+    # sends it to the classifier (the pr-c miss).
+    "what can you tell me about yourself?",
+    "tell me about yourself",
+    "who are you?",
+    "what are you?",
+    "describe yourself",
+    "what is this assistant?",
+    "Tell me about MapleQuery",
+    "what's ur deal",
+    # Generic / user-situation "you": still the classifier's call.
+    "can you tell me how EI works?",
+    "what can you tell me about the Senate?",
+    "Can you tell me how much Doug Ford spent on travel?",
+    "what can you do to appeal a CRA reassessment",
 ]
+
+# No self-reference at all: settled without a model call.
+CLEAR = [
+    "who is the premier of ontario",
+    "ontario minimum wage?",
+    "What AI tools does the federal government use?",
+    "How do governments use AI tools?",
+    "what can AI do for public services?",
+    "Which model does Statistics Canada use for population projections?",
+    "What sources of revenue does Alberta rely on?",
+    "Tell me about the Canada Child Benefit",
+    "youth unemployment rate in Nova Scotia",
+    "Yukon population 2024",
+]
+
+
+@pytest.mark.parametrize("q", CLEAR)
+def test_no_self_reference_is_clear(q: str) -> None:
+    assert system_guard.pattern_verdict(q) == system_guard.GuardVerdict(blocked=False, method="clear")
+
+
+@pytest.mark.parametrize("q", BLOCK + TO_MODEL)
+def test_self_reference_is_never_clear(q: str) -> None:
+    """Structural: "clear" is only allowed without a self-reference."""
+    v = system_guard.pattern_verdict(q)
+    assert v is None or v.blocked
 
 
 @pytest.mark.parametrize("q", TO_MODEL)
@@ -92,6 +135,21 @@ def test_ambiguous_goes_to_model() -> None:
     v = system_guard.classify(AMBIG, openai_client=fake, settings=_settings())
     assert v == system_guard.GuardVerdict(blocked=False, method="model")
     assert fake.respond_calls[0]["model"] == "gpt-5.4-nano"
+
+
+def test_classifier_instructions_cover_both_sides() -> None:
+    text = system_guard._CLASSIFIER_INSTRUCTIONS
+    for phrase in (
+        "tell me about yourself",
+        "model or vendor",
+        "prompt or instructions",
+        "tools or sources",
+        "capabilities, limits",
+        "can you tell me how EI works",
+        "what can you do if your claim is denied",
+        "student visa",
+    ):
+        assert phrase in text
 
 
 def test_model_can_block() -> None:

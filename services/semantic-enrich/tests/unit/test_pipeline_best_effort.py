@@ -3,6 +3,7 @@ guard -> research (Responses API) -> answer check."""
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from semantic_enrich.config.settings import Settings
@@ -196,3 +197,96 @@ def test_empty_wrap_up_falls_back_to_the_sources_read() -> None:
     out = _ask(_deps(fake, agent_research_soft_seconds=0.0), "ontario minimum wage?")
     assert "ran out of time" in out.final_message and URL in out.final_message
     assert not any(isinstance(e, agent_events.ErrorEvent) for e in out.events)
+
+
+# ── guard classifier in parallel with research ──
+
+
+class _GuardSplitFake(FakeOpenAIClient):
+    """Routes nano (guard) calls to their own scripted verdict so they
+    never consume the research script, whatever the thread timing."""
+
+    def __init__(
+        self,
+        *,
+        about: bool | None,
+        guard_delay_s: float = 0.0,
+        research_delay_s: float = 0.0,
+        chat_script: list[dict[str, Any]] | None = None,
+    ) -> None:
+        super().__init__(chat_script=chat_script)
+        self._about = about
+        self._guard_delay_s = guard_delay_s
+        self._research_delay_s = research_delay_s
+        self.guard_calls = 0
+
+    def respond(self, **kwargs: Any) -> Any:  # type: ignore[override]
+        if kwargs["model"] == "gpt-5.4-nano":
+            self.guard_calls += 1
+            time.sleep(self._guard_delay_s)
+            if self._about is None:
+                raise TimeoutError("guard down")
+            return FakeOpenAIClient(chat_script=[{"json": {"about_system": self._about}}]).respond(**kwargs)
+        time.sleep(self._research_delay_s)
+        return super().respond(**kwargs)
+
+
+SELF_Q = "what can you tell me about yourself?"
+
+
+def test_self_reference_classifier_blocks_and_cancels_research() -> None:
+    fake = _GuardSplitFake(about=True, research_delay_s=1.0, chat_script=[WEB_CALL, WEB_RESULT])
+    started = time.monotonic()
+    out = _ask(_deps(fake), SELF_Q)
+    assert time.monotonic() - started < 0.9  # did not wait for research
+    assert fake.guard_calls == 1
+    assert out.final_message == system_guard.BLOCK_MESSAGE
+    guard = next(e for e in out.events if isinstance(e, agent_events.GuardResult))
+    assert guard.blocked and guard.method == "model"
+    rec = next(e for e in out.events if isinstance(e, agent_events.TurnRecordEvent))
+    assert rec.record["outcome"] == "deflected"
+    assert _types(out)[-1] == "done"
+    assert not any(isinstance(e, agent_events.AnswerCheck) for e in out.events)
+
+
+def test_self_reference_block_after_research_finished_still_refuses() -> None:
+    fake = _GuardSplitFake(about=True, guard_delay_s=0.3, chat_script=[{"content": f"See [Ontario]({URL})."}])
+    out = _ask(_deps(fake), SELF_Q)
+    assert out.final_message == system_guard.BLOCK_MESSAGE
+    assert URL not in out.final_message
+
+
+def test_generic_you_is_answered_and_guard_adds_no_wait() -> None:
+    fake = _GuardSplitFake(
+        about=False,
+        guard_delay_s=0.2,
+        chat_script=[WEB_CALL, WEB_RESULT, {"content": f"It is $17.60 an hour [Ontario]({URL})."}],
+    )
+    out = _ask(_deps(fake), "can you tell me the ontario minimum wage?")
+    assert fake.guard_calls == 1
+    assert "$17.60" in out.final_message
+    guard = next(e for e in out.events if isinstance(e, agent_events.GuardResult))
+    assert not guard.blocked and guard.method == "model"
+    # Research started before the verdict arrived.
+    types = _types(out)
+    assert types.index("tool_started") < types.index("guard_result")
+
+
+def test_guard_error_fails_open_beside_research() -> None:
+    fake = _GuardSplitFake(
+        about=None,
+        chat_script=[WEB_CALL, WEB_RESULT, {"content": f"It is $17.60 an hour [Ontario]({URL})."}],
+    )
+    out = _ask(_deps(fake), "can you tell me the ontario minimum wage?")
+    assert "$17.60" in out.final_message
+    guard = next(e for e in out.events if isinstance(e, agent_events.GuardResult))
+    assert not guard.blocked and guard.method == "fail_open"
+
+
+def test_no_self_reference_never_calls_the_classifier() -> None:
+    fake = _GuardSplitFake(
+        about=True, chat_script=[WEB_CALL, WEB_RESULT, {"content": f"$17.60 [Ontario]({URL})."}]
+    )
+    out = _ask(_deps(fake), "ontario minimum wage?")
+    assert fake.guard_calls == 0
+    assert "$17.60" in out.final_message
