@@ -54,6 +54,7 @@ from semantic_enrich.core import (
     opencanada_tools,
     parliament_tools,
     statcan_tools,
+    tool_registry,
 )
 
 # What counts as a synthesised positional name is owned by
@@ -2301,6 +2302,83 @@ _IMPLS: dict[str, Callable[..., dict[str, Any]]] = {
 }
 
 
+# ── Registry ──
+#
+# Every tool the research model can call is a `tool_registry.ToolSpec`.
+# The built-ins below register from the frozen schema dicts above; other
+# modules register with one line at the bottom of this file.
+
+_SOURCE_LABELS: dict[str, str] = {
+    "search_datasets": "warehouse",
+    "search_columns": "warehouse",
+    "list_documents": "warehouse",
+    "sample_rows": "warehouse",
+    "run_sql": "warehouse",
+    "describe_corpus": "warehouse",
+    "search_statcan_tables": "statcan",
+    "describe_statcan_table": "statcan",
+    "get_statcan_data": "statcan",
+    "search_open_canada": "open.canada.ca",
+    "describe_open_canada_table": "open.canada.ca",
+    "query_open_canada": "open.canada.ca",
+    "calculate": "calculator",
+    "find_politician": "parliament",
+    "parliament_votes": "parliament",
+    "find_bills": "parliament",
+    "politician_speeches": "parliament",
+    "person_record": "curated",
+}
+
+# Warehouse (raw.rows) SQL tools: off the default toolset, behind
+# `agent_warehouse_tools_enabled` (decision b of the 2026-12 overhaul).
+WAREHOUSE_TOOLS: frozenset[str] = frozenset(
+    {"search_datasets", "search_columns", "list_documents", "sample_rows", "run_sql", "describe_corpus"}
+)
+
+
+def _warehouse_enabled(settings: Settings) -> bool:
+    return bool(getattr(settings, "agent_warehouse_tools_enabled", False))
+
+
+def _people_enabled(settings: Settings) -> bool:
+    return bool(settings.agent_people_enabled)
+
+
+def _register_builtins() -> None:
+    schemas = {t["function"]["name"]: t["function"] for t in tool_schemas()}
+    schemas["person_record"] = _PERSON_RECORD
+    for name, schema in schemas.items():
+        enabled: Callable[[Settings], bool] | None = None
+        if name in WAREHOUSE_TOOLS:
+            enabled = _warehouse_enabled
+        elif name == "person_record":
+            enabled = _people_enabled
+        tool_registry.register(
+            tool_registry.ToolSpec(
+                name=name,
+                description=str(schema["description"]),
+                parameters=dict(schema["parameters"]),
+                impl=_IMPLS[name],
+                enabled=enabled,
+                source=_SOURCE_LABELS.get(name, ""),
+            ),
+            replace=True,
+        )
+
+
+_register_builtins()
+
+
+def responses_tool_schemas(settings: Settings | None) -> list[dict[str, Any]]:
+    """Every enabled tool as a Responses API function tool."""
+    return tool_registry.responses_schemas(settings)
+
+
+def tool_source(tool_name: str) -> str:
+    spec = tool_registry.get(tool_name)
+    return spec.source if spec is not None else ""
+
+
 def dispatch(*, ctx: ToolContext, tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
     """Route a tool call to the matching implementation, wrapped in a
     `tool.<name>` Braintrust span when tracing is on.
@@ -2310,7 +2388,10 @@ def dispatch(*, ctx: ToolContext, tool_name: str, args: dict[str, Any]) -> dict[
     never full row payloads — spans carry topology, cost, and decisions;
     the row evidence stays in the loop's own event stream.
     """
-    impl = _IMPLS.get(tool_name)
+    # `_IMPLS` first so tests can monkeypatch a built-in; registry for
+    # everything registered by other modules.
+    spec = tool_registry.get(tool_name)
+    impl = _IMPLS.get(tool_name) or (spec.impl if spec is not None else None)
     if impl is None:
         raise InvalidToolArgsError(f"unknown_tool: {tool_name!r}")
     if not (ctx.settings.agent_trace_sessions and braintrust_tracing.is_enabled()):

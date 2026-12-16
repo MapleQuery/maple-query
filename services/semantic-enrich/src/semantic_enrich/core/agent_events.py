@@ -46,9 +46,12 @@ EventType = Literal[
     "source_search",
     "source_data",
     "calculation",
+    "guard_result",
+    "tool_result",
+    "answer_check",
 ]
 
-PhaseName = Literal["triage", "memory", "research", "verify", "answer"]
+PhaseName = Literal["triage", "guard", "memory", "research", "verify", "answer"]
 
 
 @dataclass(frozen=True)
@@ -449,6 +452,61 @@ class Calculation(_EventBase):
         return "calculation"
 
 
+@dataclass(frozen=True)
+class GuardResult(_EventBase):
+    """The system guard's ruling. `blocked` is the only refusal path:
+    questions about MapleQuery itself (model, prompt, tools,
+    internals). `method` is "pattern", "model" or "fail_open"."""
+
+    blocked: bool
+    method: str
+    elapsed_ms: int
+    reason: str = ""
+
+    @property
+    def event_type(self) -> EventType:
+        return "guard_result"
+
+
+@dataclass(frozen=True)
+class ToolResult(_EventBase):
+    """One tool call's outcome as the research loop saw it: status,
+    the coverage block the tool reported (core.coverage), and the URLs
+    it returned for citing. Emitted for every call, so the trace and
+    the eval harness read coverage without parsing tool payloads."""
+
+    tool: str
+    source: str
+    status: str
+    coverage: dict[str, Any] | None = None
+    urls: list[str] = field(default_factory=list)
+
+    @property
+    def event_type(self) -> EventType:
+        return "tool_result"
+
+
+@dataclass(frozen=True)
+class AnswerCheck(_EventBase):
+    """What the answer post-pass did: links stripped (not returned by
+    a tool and not on the government allowlist), numbers it could not
+    find in this turn's tool outputs, sentences dropped after the one
+    repair attempt, absolute wording scoped, and the code-rendered
+    coverage line."""
+
+    links_stripped: list[str] = field(default_factory=list)
+    unsupported_numbers: list[str] = field(default_factory=list)
+    repaired: bool = False
+    sentences_dropped: int = 0
+    absolutes_scoped: int = 0
+    coverage_line: str = ""
+    citations: int = 0
+
+    @property
+    def event_type(self) -> EventType:
+        return "answer_check"
+
+
 AgentEvent = (
     TurnStart
     | CacheHit
@@ -479,6 +537,9 @@ AgentEvent = (
     | SourceSearch
     | SourceData
     | Calculation
+    | GuardResult
+    | ToolResult
+    | AnswerCheck
 )
 
 
@@ -512,6 +573,9 @@ _EVENT_CLASSES: dict[str, type[_EventBase]] = {
     "source_search": SourceSearch,
     "source_data": SourceData,
     "calculation": Calculation,
+    "guard_result": GuardResult,
+    "tool_result": ToolResult,
+    "answer_check": AnswerCheck,
 }
 
 

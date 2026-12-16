@@ -220,9 +220,9 @@ class Settings(BaseSettings):
     # pipeline, whose policy phases (reformulate → list → sample → sql
     # with a verify retry possible) legitimately need more headroom —
     # the parity run showed budget-forced surrenders at 6.
-    agent_max_tool_calls: int = 12
-    agent_max_sql_executions: int = 2
-    agent_turn_timeout_seconds: int = 90
+    agent_max_tool_calls: int = 25
+    agent_max_sql_executions: int = 6
+    agent_turn_timeout_seconds: int = 150
     # Parallel tool-call fan-out ceiling per assistant response.
     agent_parallel_tool_calls: int = 3
 
@@ -435,9 +435,43 @@ class Settings(BaseSettings):
     agent_suggest_min_columns: int = 20
 
     # Model cost accounting (observability only; not enforced).
-    # $/1K tokens; defaults match gpt-4o's published rates.
+    # $/1K tokens; defaults match gpt-5.4's published rates
+    # ($2.50 in / $0.25 cached in / $15.00 out per 1M).
     agent_model_input_rate: float = 0.0025
-    agent_model_output_rate: float = 0.010
+    agent_model_cached_input_rate: float = 0.00025
+    agent_model_output_rate: float = 0.015
+    # Per hosted web_search call (OpenAI bills tool calls on top of tokens).
+    agent_web_search_call_rate: float = 0.01
+
+    # ── best-effort research (2026-12 overhaul) ──
+    # Research model on the Responses API. Every enabled tool is visible
+    # on every turn; there is no source routing.
+    agent_research_model: str = "gpt-5.4"
+    agent_reasoning_effort: Literal["none", "low", "medium", "high"] = "medium"
+    # Responses `max_output_tokens` covers reasoning + visible text.
+    agent_research_max_output_tokens: int = 12_000
+    # The system guard: deterministic patterns first, then this model for
+    # questions the patterns can't settle. Fails OPEN (answers) on any
+    # error or timeout. "off" skips the guard entirely.
+    agent_guard_mode: Literal["off", "act"] = "act"
+    agent_guard_model: str = "gpt-5.4-nano"
+    agent_guard_timeout_ms: int = 4000
+    # Nested model behind search_government_web (hosted web_search
+    # restricted to core/gov_domains.py).
+    agent_web_model: str = "gpt-5.4-mini"
+    agent_web_timeout_s: float = 60.0
+    agent_web_input_rate: float = 0.00075
+    agent_web_output_rate: float = 0.0045
+    # fetch_gov_document limits.
+    agent_fetch_timeout_s: float = 20.0
+    agent_fetch_max_bytes: int = 15_000_000
+    agent_fetch_max_chars: int = 12_000
+    # Warehouse (raw.rows) SQL tools. Off: removed from the default
+    # toolset (tables stay; the Explorer pages read them).
+    agent_warehouse_tools_enabled: bool = False
+    # Answer post-pass: every number in the answer must appear in this
+    # turn's tool outputs; one repair call, then the sentence is dropped.
+    agent_numeric_check: bool = True
 
     # sample_rows tool budgets. Kept generous — the query is
     # cluster-pruned to one package.

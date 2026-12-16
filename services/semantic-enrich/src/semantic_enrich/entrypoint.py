@@ -1488,6 +1488,12 @@ class _StubOpenAIClient:
             "This stub is only viable for --dry-run previews."
         )
 
+    def respond(self, **_kwargs: Any) -> Any:
+        raise RuntimeError(
+            "openai client not configured; set WHENRICH_OPENAI_API_KEY. "
+            "This stub is only viable for --dry-run previews."
+        )
+
 
 class _StubBqClient:
     """Placeholder used for `eval --dry-run`. The eval runner short-
