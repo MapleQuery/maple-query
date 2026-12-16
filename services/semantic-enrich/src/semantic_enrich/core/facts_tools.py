@@ -125,7 +125,8 @@ TABLES: dict[str, FactsTable] = {
             ),
             id_column="ref_number",
             measure_note=(
-                "agreement values committed (latest amendment of each agreement), not amounts paid"
+                "agreement values committed (latest amendment of each agreement): the amount an "
+                "agreement commits over its life, not amounts paid out so far"
             ),
         ),
         FactsTable(
@@ -218,7 +219,8 @@ TABLES: dict[str, FactsTable] = {
             id_column="ref_number",
             measure_note=(
                 "travel claims proactively disclosed by federal officials (ministers, exempt staff, "
-                "senior officials); trips are disclosed ~30 days after the quarter they end in"
+                "senior officials); not all public servants, and not MPs or senators (Parliament "
+                "reports those separately); trips are disclosed ~30 days after the quarter they end in"
             ),
         ),
         FactsTable(
@@ -249,7 +251,10 @@ TABLES: dict[str, FactsTable] = {
                 "ref_number",
             ),
             id_column="ref_number",
-            measure_note="hospitality events proactively disclosed by federal officials",
+            measure_note=(
+                "hospitality events proactively disclosed by federal officials (ministers, exempt staff, "
+                "senior officials); not all public servants, and not MPs or senators"
+            ),
         ),
     )
 }
@@ -775,7 +780,10 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
         )
     fy_max = tot.get("fy_max")
     if fy_max and fy_max >= current_fy:
-        notes.append(f"{current_fy} is in progress and disclosed quarterly, about a quarter behind")
+        notes.append(
+            f"{current_fy} is in progress: records are added each quarter, about a quarter behind, "
+            "so its figures will grow"
+        )
     if snap.latest_problem:
         notes.append(f"newer publisher data not yet loaded ({snap.latest_problem})")
     if not tot.get("count"):
@@ -948,7 +956,17 @@ def run_query_federal_spending(*, ctx: Any, args: dict[str, Any]) -> dict[str, A
             table_id=f"facts.{table}",
             title=str(out["title"]),
             url=str(out["url"]),
-            request={**out["request"], "spot_checks": checks, "totals": out.get("totals")},
+            # What the tool told the model (measure, scope, in-progress
+            # periods, matched names) travels with the rows, so the
+            # evidence a reader or grader sees carries the same caveats.
+            request={
+                **out["request"],
+                "spot_checks": checks,
+                "totals": out.get("totals"),
+                "notes": out.get("notes"),
+                "coverage": out.get("coverage"),
+                "name_matches": out.get("name_matches"),
+            },
             row_count=len(shown),
             rows=list(shown)[:500],
         )
