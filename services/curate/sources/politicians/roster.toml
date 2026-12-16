@@ -1,0 +1,381 @@
+# Current heads of government: the Prime Minister and the 13 premiers.
+#
+# Hand-verified against official pages on 2026-12-16. Every run fetches
+# `check_url` and FAILS if the page no longer contains `check_text`
+# (a premier changed: update this file). Yukon and PEI government hosts
+# block scripts, so their checks use a reachable government page that
+# names them as premier (SCICS / GNWT); those pages are dated, so they
+# confirm the person but cannot detect a change: see `notes`.
+#
+# Terms: `premier`/`prime_minister` (head of government) and `member`
+# (MP/MLA/MNA/MHA/MPP seat). Records are assigned to a term by date and
+# office, so "spent as premier" and "spent as an MLA" stay separate.
+# Name spellings per source live on each source in <jurisdiction>.toml.
+
+[[person]]
+slug = "mark-carney"
+display_name = "Mark Carney"
+jurisdiction = "ca"
+jurisdiction_name = "Canada"
+level = "federal"
+office = "prime_minister"
+title = "Prime Minister of Canada"
+party = "Liberal Party of Canada"
+in_office_since = 2025-03-14
+official_profile_url = "https://www.pm.gc.ca/en"
+check_url = "https://www.pm.gc.ca/en"
+check_text = "Mark Carney"
+people_person_id = "op:mark-carney"
+  [[person.term]]
+  office = "prime_minister"
+  title = "Prime Minister of Canada"
+  start = 2025-03-14
+  party = "Liberal"
+  source_url = "https://www.pm.gc.ca/en"
+  [[person.term]]
+  office = "member"
+  title = "Member of Parliament for Nepean"
+  start = 2025-04-28
+  party = "Liberal"
+  district = "Nepean"
+  source_url = "https://www.ourcommons.ca/members/en/mark-carney(28286)"
+
+[[person]]
+slug = "doug-ford"
+display_name = "Doug Ford"
+jurisdiction = "on"
+jurisdiction_name = "Ontario"
+level = "provincial"
+office = "premier"
+title = "Premier of Ontario"
+party = "Progressive Conservative Party of Ontario"
+in_office_since = 2018-06-29
+official_profile_url = "https://www.ontario.ca/page/premier"
+check_url = "https://www.ontario.ca/page/premier"
+check_text = "Ford"
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Ontario"
+  start = 2018-06-29
+  party = "PC"
+  source_url = "https://www.ontario.ca/page/premier"
+  [[person.term]]
+  office = "member"
+  title = "Member of Provincial Parliament for Etobicoke North"
+  start = 2018-06-07
+  party = "PC"
+  district = "Etobicoke North"
+  source_url = "https://www.ola.org/en/members/all/doug-ford"
+
+[[person]]
+slug = "paul-st-pierre-plamondon"
+display_name = "Paul St-Pierre Plamondon"
+jurisdiction = "qc"
+jurisdiction_name = "Québec"
+level = "provincial"
+office = "premier"
+title = "Premier of Québec"
+party = "Parti Québécois"
+in_office_since = 2026-10-21
+official_profile_url = "https://www.quebec.ca/premier-ministre/a-propos"
+check_url = "https://www.quebec.ca/premier-ministre/a-propos"
+check_text = "Plamondon"
+notes = "Premier since about 2026-10-21 (date approximate). His first quarterly premier's-office expense files (Q3 2026-27) are expected about Feb 2027."
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Québec"
+  start = 2026-10-21
+  party = "PQ"
+  source_url = "https://www.quebec.ca/premier-ministre/a-propos"
+  [[person.term]]
+  office = "member"
+  title = "Member of the National Assembly for Camille-Laurin"
+  start = 2022-10-03
+  party = "PQ"
+  district = "Camille-Laurin"
+  source_url = "https://www.assnat.qc.ca/en/deputes/st-pierre-plamondon-paul-19289/index.html"
+
+[[person]]
+slug = "tim-houston"
+display_name = "Tim Houston"
+jurisdiction = "ns"
+jurisdiction_name = "Nova Scotia"
+level = "provincial"
+office = "premier"
+title = "Premier of Nova Scotia"
+party = "Progressive Conservative Association of Nova Scotia"
+in_office_since = 2021-08-31
+official_profile_url = "https://premier.novascotia.ca/"
+check_url = "https://premier.novascotia.ca/"
+check_text = "Houston"
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Nova Scotia"
+  start = 2021-08-31
+  party = "PC"
+  source_url = "https://premier.novascotia.ca/"
+  [[person.term]]
+  office = "member"
+  title = "Member of the House of Assembly for Pictou East"
+  start = 2013-10-08
+  party = "PC"
+  district = "Pictou East"
+  source_url = "https://premier.novascotia.ca/"
+
+[[person]]
+slug = "susan-holt"
+display_name = "Susan Holt"
+jurisdiction = "nb"
+jurisdiction_name = "New Brunswick"
+level = "provincial"
+office = "premier"
+title = "Premier of New Brunswick"
+party = "New Brunswick Liberal Association"
+in_office_since = 2024-11-02
+official_profile_url = "https://www.gnb.ca/en/org/office-of-the-premier.html"
+check_url = "https://www.gnb.ca/en/org/office-of-the-premier.html"
+check_text = "Susan Holt"
+  [[person.term]]
+  office = "premier"
+  title = "Premier of New Brunswick"
+  start = 2024-11-02
+  party = "Liberal"
+  source_url = "https://www.gnb.ca/en/org/office-of-the-premier.html"
+  [[person.term]]
+  office = "member"
+  title = "Member of the Legislative Assembly"
+  start = 2023-04-24
+  party = "Liberal"
+  source_url = "https://www.gnb.ca/en/org/office-of-the-premier.html"
+
+[[person]]
+slug = "wab-kinew"
+display_name = "Wab Kinew"
+jurisdiction = "mb"
+jurisdiction_name = "Manitoba"
+level = "provincial"
+office = "premier"
+title = "Premier of Manitoba"
+party = "New Democratic Party of Manitoba"
+in_office_since = 2023-10-18
+official_profile_url = "https://www.gov.mb.ca/minister/premier/index.html"
+check_url = "https://www.gov.mb.ca/minister/premier/index.html"
+check_text = "Kinew"
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Manitoba"
+  start = 2023-10-18
+  party = "NDP"
+  source_url = "https://www.gov.mb.ca/minister/premier/index.html"
+  [[person.term]]
+  office = "member"
+  title = "Member of the Legislative Assembly for Fort Rouge"
+  start = 2016-04-19
+  party = "NDP"
+  district = "Fort Rouge"
+  source_url = "https://www.gov.mb.ca/minister/premier/index.html"
+
+[[person]]
+slug = "lorne-doerkson"
+display_name = "Lorne Doerkson"
+jurisdiction = "bc"
+jurisdiction_name = "British Columbia"
+level = "provincial"
+office = "premier"
+title = "Premier of British Columbia"
+party = "Conservative Party of British Columbia"
+in_office_since = 2026-11-20
+official_profile_url = "https://news.gov.bc.ca/office-of-the-premier"
+check_url = "https://news.gov.bc.ca/office-of-the-premier"
+check_text = "Doerkson"
+notes = "Premier since about 2026-11-20 (cabinet sworn in that day; date approximate). His first quarterly premier travel disclosure is expected about Feb 2027."
+  [[person.term]]
+  office = "premier"
+  title = "Premier of British Columbia"
+  start = 2026-11-20
+  party = "Conservative"
+  source_url = "https://news.gov.bc.ca/office-of-the-premier"
+  [[person.term]]
+  office = "member"
+  title = "Member of the Legislative Assembly for Cariboo-Chilcotin"
+  start = 2020-10-24
+  party = "Conservative"
+  district = "Cariboo-Chilcotin"
+  source_url = "https://news.gov.bc.ca/office-of-the-premier"
+
+[[person]]
+slug = "rob-lantz"
+display_name = "Rob Lantz"
+jurisdiction = "pe"
+jurisdiction_name = "Prince Edward Island"
+level = "provincial"
+office = "premier"
+title = "Premier of Prince Edward Island"
+party = "Progressive Conservative Party of Prince Edward Island"
+official_profile_url = "https://scics.ca/en/product-produit/eastern-canadian-premiers-and-new-england-governors-meet-in-newfoundland-and-labrador-to-strengthen-regional-partnership/"
+check_url = "https://scics.ca/en/product-produit/eastern-canadian-premiers-and-new-england-governors-meet-in-newfoundland-and-labrador-to-strengthen-regional-partnership/"
+check_text = "Prince Edward Island Premier Rob Lantz"
+notes = "princeedwardisland.ca is behind a bot wall, so the roster check uses a 2025-11-17 SCICS release naming him premier; it confirms him but cannot detect a change. Start date as premier not confirmed on a reachable official page (term start set to the release date)."
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Prince Edward Island"
+  start = 2025-11-17
+  party = "PC"
+  source_url = "https://scics.ca/en/product-produit/eastern-canadian-premiers-and-new-england-governors-meet-in-newfoundland-and-labrador-to-strengthen-regional-partnership/"
+
+[[person]]
+slug = "scott-moe"
+display_name = "Scott Moe"
+jurisdiction = "sk"
+jurisdiction_name = "Saskatchewan"
+level = "provincial"
+office = "premier"
+title = "Premier of Saskatchewan"
+party = "Saskatchewan Party"
+in_office_since = 2018-02-02
+official_profile_url = "https://www.saskatchewan.ca/government/government-structure/cabinet"
+check_url = "https://www.saskatchewan.ca/government/government-structure/cabinet"
+check_text = "Scott Moe"
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Saskatchewan"
+  start = 2018-02-02
+  party = "Saskatchewan Party"
+  source_url = "https://www.saskatchewan.ca/government/government-structure/cabinet"
+  [[person.term]]
+  office = "member"
+  title = "Member of the Legislative Assembly for Rosthern-Shellbrook"
+  start = 2011-11-07
+  party = "Saskatchewan Party"
+  district = "Rosthern-Shellbrook"
+  source_url = "https://www.saskatchewan.ca/government/government-structure/cabinet"
+
+[[person]]
+slug = "danielle-smith"
+display_name = "Danielle Smith"
+jurisdiction = "ab"
+jurisdiction_name = "Alberta"
+level = "provincial"
+office = "premier"
+title = "Premier of Alberta"
+party = "United Conservative Party"
+in_office_since = 2022-10-11
+official_profile_url = "https://www.alberta.ca/premier"
+check_url = "https://www.alberta.ca/premier"
+check_text = "Danielle Smith"
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Alberta"
+  start = 2022-10-11
+  party = "UCP"
+  source_url = "https://www.alberta.ca/premier"
+  [[person.term]]
+  office = "member"
+  title = "Member of the Legislative Assembly for Brooks-Medicine Hat"
+  start = 2022-11-08
+  party = "UCP"
+  district = "Brooks-Medicine Hat"
+  source_url = "https://www.alberta.ca/premier"
+
+[[person]]
+slug = "tony-wakeham"
+display_name = "Tony Wakeham"
+jurisdiction = "nl"
+jurisdiction_name = "Newfoundland and Labrador"
+level = "provincial"
+office = "premier"
+title = "Premier of Newfoundland and Labrador"
+party = "Progressive Conservative Party of Newfoundland and Labrador"
+in_office_since = 2025-10-29
+official_profile_url = "https://www.gov.nl.ca/premier/"
+check_url = "https://www.gov.nl.ca/premier/"
+check_text = "Wakeham"
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Newfoundland and Labrador"
+  start = 2025-10-29
+  party = "PC"
+  source_url = "https://www.gov.nl.ca/premier/"
+  [[person.term]]
+  office = "member"
+  title = "Member of the House of Assembly for Stephenville - Port au Port"
+  start = 2019-05-16
+  party = "PC"
+  district = "Stephenville - Port au Port"
+  source_url = "https://www.gov.nl.ca/premier/"
+
+[[person]]
+slug = "rj-simpson"
+display_name = "R.J. Simpson"
+jurisdiction = "nt"
+jurisdiction_name = "Northwest Territories"
+level = "territorial"
+office = "premier"
+title = "Premier of the Northwest Territories"
+in_office_since = 2023-12-08
+official_profile_url = "https://www.eia.gov.nt.ca/en"
+check_url = "https://www.eia.gov.nt.ca/en"
+check_text = "Simpson"
+notes = "Consensus government (no parties). GNWT finance data names him 'Simpson, Rocky J'; his father Rocky Simpson was also an MLA, so adapters match department as well as name."
+  [[person.term]]
+  office = "premier"
+  title = "Premier of the Northwest Territories"
+  start = 2023-12-08
+  source_url = "https://www.eia.gov.nt.ca/en"
+  [[person.term]]
+  office = "member"
+  title = "Member of the Legislative Assembly for Hay River North"
+  start = 2015-11-23
+  district = "Hay River North"
+  source_url = "https://www.ntlegislativeassembly.ca/meet-members/mla/rj-simpson"
+
+[[person]]
+slug = "john-main"
+display_name = "John Main"
+jurisdiction = "nu"
+jurisdiction_name = "Nunavut"
+level = "territorial"
+office = "premier"
+title = "Premier of Nunavut"
+in_office_since = 2025-11-20
+official_profile_url = "https://www.premier.gov.nu.ca/en/about/about-the-premier"
+check_url = "https://www.premier.gov.nu.ca/en/about/about-the-premier"
+check_text = "Main"
+notes = "Consensus government (no parties). Elected premier by the Nunavut Leadership Forum 2025-11-18, sworn in 2025-11-20."
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Nunavut"
+  start = 2025-11-20
+  source_url = "https://www.premier.gov.nu.ca/en/about/about-the-premier"
+  [[person.term]]
+  office = "minister"
+  title = "Member of the Executive Council"
+  start = 2021-11-19
+  end = 2025-11-19
+  source_url = "https://www.premier.gov.nu.ca/en/about/about-the-premier"
+  [[person.term]]
+  office = "member"
+  title = "Member of the Legislative Assembly for Arviat North-Whale Cove"
+  start = 2013-10-28
+  district = "Arviat North-Whale Cove"
+  source_url = "https://www.premier.gov.nu.ca/en/about/about-the-premier"
+
+[[person]]
+slug = "currie-dixon"
+display_name = "Currie Dixon"
+jurisdiction = "yt"
+jurisdiction_name = "Yukon"
+level = "territorial"
+office = "premier"
+title = "Premier of Yukon"
+party = "Yukon Party"
+official_profile_url = "https://www.gov.nt.ca/en/newsroom/premier-simpson-congratulates-newly-elected-yukon-premier-currie-dixon"
+check_url = "https://www.gov.nt.ca/en/newsroom/premier-simpson-congratulates-newly-elected-yukon-premier-currie-dixon"
+check_text = "Currie Dixon"
+notes = "Every Yukon government host (yukon.ca, yukonassembly.ca, electionsyukon.ca, open.yukon.ca) answers scripts with a Cloudflare 403, so the roster check uses a GNWT statement (2025-11-04) on his election as premier; it confirms him but cannot detect a change. Swearing-in date not confirmed on a reachable official page."
+  [[person.term]]
+  office = "premier"
+  title = "Premier of Yukon"
+  start = 2025-11-04
+  party = "Yukon Party"
+  source_url = "https://www.gov.nt.ca/en/newsroom/premier-simpson-congratulates-newly-elected-yukon-premier-currie-dixon"

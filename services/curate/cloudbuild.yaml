@@ -1,0 +1,9 @@
+# Build the curate job image from the REPO ROOT (see services/curate/Dockerfile).
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -f, services/curate/Dockerfile, -t, "${_IMAGE}", .]
+images:
+  - ${_IMAGE}
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1200s

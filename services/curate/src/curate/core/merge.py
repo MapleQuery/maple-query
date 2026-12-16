@@ -40,6 +40,17 @@ PERSON_CONTRIBUTIONS = TableSpec(
     "person_contributions", "curated_person_contributions.json", ("contribution_key",)
 )
 
+# Politician profiles (`curate politicians`).
+POLITICIANS = TableSpec("politicians", "curated_politicians.json", ("person_id",))
+POLITICIAN_NAMES = TableSpec(
+    "politician_names", "curated_politician_names.json", ("person_id", "source_key", "name_raw")
+)
+OFFICE_TERMS = TableSpec("office_terms", "curated_office_terms.json", ("term_id",))
+POLITICIAN_RECORDS = TableSpec("politician_records", "curated_politician_records.json", ("record_id",))
+SOURCE_COVERAGE = TableSpec(
+    "source_coverage", "curated_source_coverage.json", ("person_id", "category", "source_key")
+)
+
 
 def _q(ident: str) -> str:
     if not _IDENT.match(ident):

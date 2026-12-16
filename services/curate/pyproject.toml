@@ -20,6 +20,10 @@ dependencies = [
   "tenacity>=8.3,<9",
   # CLI; >=0.15 for click>=8.2 compatibility (same pin as warehouse-load).
   "typer>=0.15,<1",
+  # Politician profiles: text-layer PDFs (no OCR) and XLSX published by
+  # provincial governments (docs/design/politician-profiles.md).
+  "pypdf>=5.0,<7",
+  "openpyxl>=3.1,<4",
 ]
 
 [project.scripts]
@@ -54,7 +58,7 @@ mypy_path = "src"
 packages = ["curate"]
 
 [[tool.mypy.overrides]]
-module = ["google.cloud", "google.cloud.*", "google.api_core", "google.api_core.*"]
+module = ["google.cloud", "google.cloud.*", "google.api_core", "google.api_core.*", "openpyxl", "openpyxl.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -10,14 +10,30 @@ from pathlib import Path
 import pytest
 
 from curate.core.merge import (
+    OFFICE_TERMS,
     PEOPLE,
     PERSON_CONTRIBUTIONS,
     PERSON_EXPENSES,
     PERSON_NAMES,
     PERSON_TERMS,
+    POLITICIAN_NAMES,
+    POLITICIAN_RECORDS,
+    POLITICIANS,
+    SOURCE_COVERAGE,
     TableSpec,
 )
-from curate.types import Person, PersonContribution, PersonExpense, PersonName, PersonTerm
+from curate.types import (
+    OfficeTerm,
+    Person,
+    PersonContribution,
+    PersonExpense,
+    PersonName,
+    PersonTerm,
+    Politician,
+    PoliticianName,
+    PoliticianRecord,
+    SourceCoverage,
+)
 
 SCHEMAS = Path(__file__).resolve().parents[4] / "infra" / "terraform" / "schemas"
 BOOKKEEPING = {"run_id", "updated_at"}
@@ -31,6 +47,11 @@ BOOKKEEPING = {"run_id", "updated_at"}
         (PERSON_TERMS, PersonTerm),
         (PERSON_CONTRIBUTIONS, PersonContribution),
         (PERSON_EXPENSES, PersonExpense),
+        (POLITICIANS, Politician),
+        (POLITICIAN_NAMES, PoliticianName),
+        (OFFICE_TERMS, OfficeTerm),
+        (POLITICIAN_RECORDS, PoliticianRecord),
+        (SOURCE_COVERAGE, SourceCoverage),
     ],
 )
 def test_dataclass_matches_schema(spec: TableSpec, cls: type) -> None:

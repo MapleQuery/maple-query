@@ -1,0 +1,152 @@
+[
+  {
+    "name": "record_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "sha256(source_key, locator): stable across runs."
+  },
+  {
+    "name": "person_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": ""
+  },
+  {
+    "name": "term_id",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Office term the record falls in (by date and office); null when undated."
+  },
+  {
+    "name": "office",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Office of term_id: says whether this was spent/done as premier/PM or as a member."
+  },
+  {
+    "name": "category",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "executive_expenses | member_expenses | contracts | legislative | contributions | ethics."
+  },
+  {
+    "name": "record_type",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "travel | hospitality | expense_claim | expense_summary | contract | vote | bill_sponsored | contributions_summary | gift | disclosure_statement | ..."
+  },
+  {
+    "name": "event_date",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Date of the expense/vote/gift; start date for a trip."
+  },
+  {
+    "name": "period_start",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Start of the period a summary covers."
+  },
+  {
+    "name": "period_end",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "End of the period a summary covers (end of a trip)."
+  },
+  {
+    "name": "fiscal_year",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "As published (e.g. 2025-26)."
+  },
+  {
+    "name": "amount_cad",
+    "type": "NUMERIC",
+    "mode": "NULLABLE",
+    "description": "Dollar amount as published. Null for non-monetary records."
+  },
+  {
+    "name": "is_cumulative",
+    "type": "BOOL",
+    "mode": "REQUIRED",
+    "description": "True when the amount is year-to-date or a total of other rows: never add these up."
+  },
+  {
+    "name": "title",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "One-line description as published (purpose, bill, gift)."
+  },
+  {
+    "name": "counterparty",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Vendor, gift source, contractor, or vote result."
+  },
+  {
+    "name": "location",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Destination or place."
+  },
+  {
+    "name": "details",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "JSON object (sorted keys) of source-specific fields."
+  },
+  {
+    "name": "jurisdiction",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": ""
+  },
+  {
+    "name": "source_key",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Registry key of the source (services/curate/sources/politicians/*.toml)."
+  },
+  {
+    "name": "source_publisher",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Government body that publishes the source."
+  },
+  {
+    "name": "source_url",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Government URL the record can be checked at."
+  },
+  {
+    "name": "source_file_sha256",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "sha256 of the fetched file the record came from."
+  },
+  {
+    "name": "locator",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Row id / reference number / page within the source file."
+  },
+  {
+    "name": "extraction",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "csv | json | xml | html | pdf_text | xlsx."
+  },
+  {
+    "name": "run_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Run that last changed the row."
+  },
+  {
+    "name": "updated_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "When the run that last wrote the row started (bookkeeping; never a change trigger)."
+  }
+]

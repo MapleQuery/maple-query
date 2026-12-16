@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     )
     ourcommons_requests_per_second: float = 1.0
 
+    # Politician profiles: government hosts are slow; big files stream.
+    politicians_timeout_seconds: float = 90.0
+
     schemas_dir: Path = Field(default_factory=_find_schemas_dir)
     staging_ttl_hours: int = 6
     run_id: str = Field(default_factory=lambda: uuid.uuid4().hex)

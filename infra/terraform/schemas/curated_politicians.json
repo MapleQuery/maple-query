@@ -1,0 +1,104 @@
+[
+  {
+    "name": "person_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "pol:<jurisdiction>:<slug>, deterministic and never reused."
+  },
+  {
+    "name": "slug",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "URL slug, e.g. mark-carney."
+  },
+  {
+    "name": "display_name",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Name as the official profile page gives it."
+  },
+  {
+    "name": "jurisdiction",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "ca, or a two-letter province/territory code (on, qc, ...)."
+  },
+  {
+    "name": "jurisdiction_name",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Canada, Ontario, Québec, ..."
+  },
+  {
+    "name": "level",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "federal | provincial | territorial."
+  },
+  {
+    "name": "current_office",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "prime_minister | premier."
+  },
+  {
+    "name": "current_title",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Prime Minister of Canada, Premier of Ontario, ..."
+  },
+  {
+    "name": "party",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Party as published; null in consensus legislatures (NT, NU)."
+  },
+  {
+    "name": "in_office_since",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Date sworn in as head of government."
+  },
+  {
+    "name": "official_profile_url",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Government page that names them in office."
+  },
+  {
+    "name": "roster_check_url",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Government page the run checks for check_text; the run fails if it stops naming them."
+  },
+  {
+    "name": "roster_check_text",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Text that must appear on roster_check_url."
+  },
+  {
+    "name": "people_person_id",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Link to curated.people (federal MPs), e.g. op:mark-carney."
+  },
+  {
+    "name": "notes",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Caveats on the roster entry (e.g. approximate start date)."
+  },
+  {
+    "name": "run_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "Run that last changed the row."
+  },
+  {
+    "name": "updated_at",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "When the run that last wrote the row started (bookkeeping; never a change trigger)."
+  }
+]
