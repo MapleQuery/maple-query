@@ -498,6 +498,7 @@ def build_sql(q: Query, project: str, *, with_sample: bool = False) -> dict[str,
     out["totals"] = (
         f"{cte} SELECT COUNT(*) AS count, {_sums(t)}, MIN(fiscal_year) AS fy_min, "
         f"MAX(fiscal_year) AS fy_max, MIN({t.date_column}) AS date_min, MAX({t.date_column}) AS date_max, "
+        f"COUNTIF({t.date_column} IS NULL) AS unknown_date, "
         f"COUNT(DISTINCT {t.key_column}) AS distinct_names FROM {main}",
         params,
     )
@@ -730,7 +731,11 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
         groups = groups[: q.limit]
         if _time_series(q):
             groups.reverse()
-        notes += _flag_periods(groups, q, current_fy)
+        for g in groups:
+            for dim in ("fiscal_year", "year", "month"):
+                if dim in q.group_by and g.get(dim) is None:
+                    g[dim] = "unknown date"
+        notes += _flag_periods([g for g in groups if "unknown date" not in g.values()], q, current_fy)
         out["groups"] = groups
     if "rows" in stmts and q.mode != "rows":
         # Largest 3 matching records, kept off the model's result: they
@@ -758,6 +763,15 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
         notes.append(
             "included: recipients located in the country and projects named for it delivered by partners "
             "abroad or Global Affairs Canada; excluded: Canadian grants that only mention its name"
+        )
+    unknown = int(tot.get("unknown_date") or 0)
+    if unknown:
+        # Placeholder or unparseable dates are NULL in facts.* (raw text in
+        # _parse_errors): counted in totals, outside every date range and
+        # fiscal-year bucket, and said so.
+        notes.append(
+            f"{unknown:,} matching record(s) have no usable {t.date_column} (blank or placeholder in the "
+            "source): included in totals, not in any year or date range"
         )
     fy_max = tot.get("fy_max")
     if fy_max and fy_max >= current_fy:

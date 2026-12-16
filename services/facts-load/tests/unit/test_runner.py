@@ -149,6 +149,16 @@ def test_same_file_twice_is_a_noop() -> None:
     assert not any("BEGIN TRANSACTION" in q for q in bq.queries)
 
 
+def test_force_reloads_an_unchanged_file_and_still_reconciles() -> None:
+    body = travel_csv(3)
+    sha = hashlib.sha256(body).hexdigest()
+    bq = FakeBq(live={"run_id": "old", "file_sha256": sha, "loaded_rows": 3}, live_rows=3)
+    runner = make(body, [3], bq)
+    runner.force = True
+    out = runner.run_table(TABLES["travel"])
+    assert out.status == LIVE and out.loaded_rows == 3
+
+
 def test_header_drift_quarantines() -> None:
     bq = FakeBq()
     out = make(b"a,b,c\n1,2,3\n", [1], bq).run_table(TABLES["travel"])

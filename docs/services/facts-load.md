@@ -36,6 +36,12 @@ Every table keeps every publisher column (typed: `DATE`, `NUMERIC`,
   Amendment rows repeat the full value; summing all of them double counts.
 - `_row_number`, `_run_id`, `_parse_errors` — provenance; a value that
   won't type is NULL with its original text in `_parse_errors`.
+- Dates outside 1950–2100 (placeholders such as `1900-01-01`,
+  `9999-12-31`), and a fiscal-year date more than 2 years after the load,
+  are NULL the same way, so they never reach a date range, a fiscal-year
+  bucket or a Coverage period. `query_federal_spending` counts matching
+  rows with no usable date into totals, labels their group `unknown date`,
+  and says how many in Coverage.
 
 ## One run
 
@@ -83,6 +89,7 @@ Query cost: the swap scans each table once (~6 GB total, every query capped at 2
 infra/scripts/apply_stream_b.sh --build                       # deploy code changes
 gcloud run jobs execute facts-load --region=northamerica-northeast1 --project=maplequery
 gcloud run jobs execute facts-load --region=northamerica-northeast1 --project=maplequery --args=run,--table,travel
+gcloud run jobs execute facts-load --region=northamerica-northeast1 --project=maplequery --args=run,--force   # after a transform change
 bq query --use_legacy_sql=false --location=northamerica-northeast1 --maximum_bytes_billed=1000000000 \
   'SELECT table_name, status, reason, loaded_rows, publisher_rows_before, finished_at
    FROM maplequery.facts.load_manifest ORDER BY finished_at DESC LIMIT 20'

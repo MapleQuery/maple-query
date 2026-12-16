@@ -92,6 +92,7 @@ class Runner:
         rows_per_shard: int,
         log: Any,
         run_id: str | None = None,
+        force: bool = False,
     ) -> None:
         self.ckan, self.gcs, self.bq = ckan, gcs, bq
         self.schemas_dir = schemas_dir
@@ -99,6 +100,9 @@ class Runner:
         self.rows_per_shard = rows_per_shard
         self.log = log
         self.run_id = run_id or uuid.uuid4().hex
+        # Reload even when the file is unchanged: for a transform change
+        # that alters what is stored. Still reconciled and swapped whole.
+        self.force = force
 
     # ── helpers ──
 
@@ -175,7 +179,7 @@ class Runner:
 
         live = self.last_live(spec.name)
         live_rows = self.bq.num_rows(self._tid(self.dataset, spec.name))
-        if live and live["file_sha256"] == sha and live_rows == live["loaded_rows"]:
+        if not self.force and live and live["file_sha256"] == sha and live_rows == live["loaded_rows"]:
             row = {
                 **base,
                 "status": UNCHANGED,

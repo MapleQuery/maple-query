@@ -68,7 +68,15 @@ def test_parse_date() -> None:
     assert parse_date("2024/3/1") == date(2024, 3, 1)
     assert parse_date("2024-03-31 00:00:00") == date(2024, 3, 31)
     assert parse_date("") is None
-    for bad in ("31-03-2024", "2024-02-30", "0202-01-01"):
+    for bad in (
+        "31-03-2024",
+        "2024-02-30",
+        "0202-01-01",
+        "9999-12-31",
+        "1900-01-01",
+        "1899-12-30",
+        "0001-01-01",
+    ):
         with pytest.raises(ParseError):
             parse_date(bad)
 

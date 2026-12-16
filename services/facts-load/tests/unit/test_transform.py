@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -74,3 +75,34 @@ def test_bad_values_are_kept_not_dropped() -> None:
     assert {e["column"] for e in out[0]["_parse_errors"]} == {"total", "start_date"}
     assert out[1]["_parse_errors"][0]["column"] == "_row"
     assert stats.parse_error_rows == 2 and stats.bad_width_rows == 1
+
+
+@pytest.mark.parametrize("placeholder", ["1900-01-01", "9999-12-31", "2099-04-01", "not a date"])
+def test_placeholder_dates_are_null_with_raw_kept_and_no_fiscal_year(placeholder: str) -> None:
+    """A placeholder must never reach a date range or a fiscal-year bucket
+    (the 1900-01-01 start date that produced fiscal year '1899-00')."""
+    stats = TransformStats()
+    (out,) = transform(
+        [travel_row(start_date=placeholder)],
+        spec=TABLES["travel"],
+        schema=schema("travel"),
+        run_id="r1",
+        stats=stats,
+        today=date(2026, 12, 16),
+    )
+    assert out["start_date"] is None
+    assert out["fiscal_year"] is None
+    assert {"column": "start_date", "value": placeholder} in out["_parse_errors"]
+    assert stats.rows == 1 and stats.parse_error_rows == 1  # kept, counted, reconciles
+
+
+def test_near_future_fiscal_dates_are_kept() -> None:
+    (out,) = transform(
+        [travel_row(start_date="2027-05-01")],
+        spec=TABLES["travel"],
+        schema=schema("travel"),
+        run_id="r1",
+        stats=TransformStats(),
+        today=date(2026, 12, 16),
+    )
+    assert out["fiscal_year"] == "2027-28" and out["_parse_errors"] == []

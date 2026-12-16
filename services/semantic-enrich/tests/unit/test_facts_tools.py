@@ -166,6 +166,38 @@ def test_result_is_complete_with_as_of_and_flags_current_year() -> None:
     json.dumps(out)  # JSON-safe for the model
 
 
+def test_unknown_dates_are_counted_labelled_and_kept_out_of_periods() -> None:
+    bq = FakeBq(
+        [LIVE],
+        {
+            "totals": [
+                {
+                    "count": 5,
+                    "value": Decimal("50"),
+                    "fy_min": "2022-23",
+                    "fy_max": "2024-25",
+                    "date_min": date(2022, 5, 1),
+                    "date_max": date(2024, 5, 1),
+                    "unknown_date": 2,
+                    "distinct_names": 1,
+                }
+            ],
+            "groups": [
+                {"fiscal_year": "2024-25", "count": 2, "value": Decimal("20")},
+                {"fiscal_year": "2022-23", "count": 1, "value": Decimal("10")},
+                {"fiscal_year": None, "count": 2, "value": Decimal("20")},
+            ],
+        },
+    )
+    out = facts_tools.run(bq, "p", {"table": "grants", "group_by": ["fiscal_year"]}, today=date(2026, 12, 16))
+    cov = out["coverage"]
+    assert (cov["period_start"], cov["period_end"]) == ("2022-23", "2024-25")
+    assert "2 matching record(s) have no usable agreement_start_date" in cov["note"]
+    unknown = next(g for g in out["groups"] if g["fiscal_year"] == "unknown date")
+    assert "in_progress" not in unknown and "likely_incomplete" not in unknown
+    assert "COUNTIF(agreement_start_date IS NULL)" in bq.sql[1]
+
+
 def test_quarantined_latest_load_is_disclosed_and_still_complete_snapshot() -> None:
     bad = {
         **LIVE,

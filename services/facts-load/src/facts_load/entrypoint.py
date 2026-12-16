@@ -28,6 +28,9 @@ def run(
     table: list[str] = typer.Option(
         None, "--table", "-t", help="Table(s) to load (default: all): grants, contracts, travel, hospitality."
     ),
+    force: bool = typer.Option(
+        False, "--force", help="Reload even if the file is unchanged (after a transform change)."
+    ),
 ) -> None:
     """Reload facts.* from the publishers' bulk files."""
     configure_logging()
@@ -54,6 +57,7 @@ def run(
         staging_dataset=settings.staging_dataset,
         rows_per_shard=settings.rows_per_shard,
         log=log,
+        force=force,
     )
     outcomes = [runner.run_table(TABLES[n]) for n in names]
     for o in outcomes:

@@ -15,6 +15,7 @@ from datetime import date
 from typing import Any
 
 from facts_load.core.normalize import (
+    FISCAL_DATE_MAX_YEARS_AHEAD,
     ParseError,
     fiscal_year,
     parse_date,
@@ -85,7 +86,9 @@ def transform(
     schema: list[dict[str, Any]],
     run_id: str,
     stats: TransformStats,
+    today: date | None = None,
 ) -> Iterator[dict[str, Any]]:
+    latest_fiscal = date((today or date.today()).year + FISCAL_DATE_MAX_YEARS_AHEAD, 12, 31)
     columns = source_columns(schema)
     types = {f["name"]: f["type"] for f in schema}
     parsers = [(_parser(types[c]), c) for c in columns]
@@ -107,6 +110,11 @@ def transform(
                 out[col] = None
                 errors.append({"column": col, "value": value.strip()[:1000]})
         fy_source = out.get(spec.fiscal_date_column)
+        fy_date = _iso(fy_source)
+        if fy_date is not None and fy_date > latest_fiscal:
+            out[spec.fiscal_date_column] = None
+            errors.append({"column": spec.fiscal_date_column, "value": str(fy_source)})
+            fy_source = None
         out["fiscal_year"] = fiscal_year(_iso(fy_source))
         out[spec.key_column] = spec.key_fn(out.get(spec.key_source))
         out["_row_number"] = index

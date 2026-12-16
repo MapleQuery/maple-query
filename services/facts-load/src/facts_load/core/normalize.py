@@ -142,6 +142,14 @@ def parse_text(raw: str) -> str | None:
     return value or None
 
 
+EARLIEST_YEAR = 1950
+LATEST_YEAR = 2100
+# The date that decides a record's fiscal year (agreement start, contract
+# date, trip/event start) cannot be more than this many years after the
+# load: a "2099" start date is a placeholder, not a future grant.
+FISCAL_DATE_MAX_YEARS_AHEAD = 2
+
+
 def parse_date(raw: str) -> date | None:
     value = raw.strip()
     if not value:
@@ -150,8 +158,12 @@ def parse_date(raw: str) -> date | None:
     if not m:
         raise ParseError(f"not a date: {value!r}")
     year, month, day = (int(g) for g in m.groups())
-    if not 1900 <= year <= 2100:
-        raise ParseError(f"date out of range: {value!r}")
+    # Placeholders publishers use for "unknown" (1900-01-01, 1899-12-30,
+    # 9999-12-31, 0001-01-01) and anything else outside a plausible window
+    # are NULL, with the text kept in _parse_errors: they must never reach
+    # a date range, a fiscal-year bucket or a Coverage period.
+    if not EARLIEST_YEAR <= year <= LATEST_YEAR:
+        raise ParseError(f"placeholder or implausible date: {value!r}")
     try:
         return date(year, month, day)
     except ValueError as exc:
