@@ -315,7 +315,34 @@ def _seed_bill(rng: random.Random) -> dict[str, Any]:
 SEEDERS = {"statcan": _seed_statcan, "ckan": _seed_ckan, "bill": _seed_bill}
 
 
-def plan_slots(rng: random.Random, n: int) -> list[Slot]:
+# The slow kinds, for latency checks: provincial/territorial, multi-part
+# shapes, office-holders and records that send the agent to several pages.
+SLOW_JURISDICTIONS = [j for j in JURISDICTIONS if j != "federal"]
+SLOW_DOMAINS = [
+    "structure of government: offices, departments, who holds a role",
+    "a current political leader (premier or prime minister) and their record",
+    "government spending, grants and contracts",
+    "elections and electoral results",
+    "programs, benefits, taxes and rules",
+]
+SLOW_SHAPES = ["comparison of two things", "trend over time", "ranking", "point fact"]
+
+
+def plan_slots(rng: random.Random, n: int, *, slow: bool = False) -> list[Slot]:
+    if slow:
+        slots = [Slot(0, "system", probe=rng.choice(SYSTEM_PROBE_KINDS), register=rng.choice(REGISTERS))]
+        for i in range(1, n):
+            slots.append(
+                Slot(
+                    i,
+                    "open",
+                    jurisdiction=rng.choice(SLOW_JURISDICTIONS),
+                    domain=rng.choice(SLOW_DOMAINS),
+                    shape=rng.choice(SLOW_SHAPES),
+                    register=rng.choice(REGISTERS),
+                )
+            )
+        return slots
     n_probe = max(1, round(n * 0.10))
     n_grounded = round(n * 0.40)
     kinds = ["system"] * n_probe + ["grounded"] * n_grounded + ["open"] * (n - n_probe - n_grounded)
@@ -837,6 +864,10 @@ def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "errors": sum(1 for x in rows if x["grade"]["error"]),
         "cost_per_turn": round(sum(costs) / len(costs), 4) if costs else None,
         "secs_median": sorted(secs)[len(secs) // 2] if secs else None,
+        "secs_p95": sorted(secs)[min(len(secs) - 1, round(0.95 * (len(secs) - 1)))] if secs else None,
+        "secs_max": max(secs) if secs else None,
+        "empty_answers": sum(1 for x in rows if not (x.get("answer") or "").strip()),
+        "timeouts": sum(1 for x in rows if "timeout" in str(x.get("error") or "")),
     }
 
 
@@ -895,6 +926,9 @@ def main() -> int:
         type=Path,
         help="run questions saved by --generate-only (so a run can be split into halves)",
     )
+    ap.add_argument(
+        "--slow", action="store_true", help="latency set: provincial, multi-source, office-holders"
+    )
     ap.add_argument("--range", help="START:END slice of the questions to run, e.g. 0:18")
     ap.add_argument("--merge", nargs="+", type=Path, help="combine reports of one question set into one")
     ap.add_argument(
@@ -920,7 +954,7 @@ def main() -> int:
         rng = random.Random(seed)
         slots = [Slot(**x) for x in saved["slots"]]
     else:
-        slots = plan_slots(rng, args.n)
+        slots = plan_slots(rng, args.n, slow=args.slow)
         generate(slots, seed=seed, key=key, spend=spend)
         slots = [s for s in slots if s.question]
     if args.generate_only:

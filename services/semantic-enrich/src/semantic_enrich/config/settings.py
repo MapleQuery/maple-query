@@ -228,7 +228,10 @@ class Settings(BaseSettings):
     # Paid government web searches per turn (identical queries replay free).
     agent_max_web_searches: int = 6
     agent_max_sql_executions: int = 6
-    agent_turn_timeout_seconds: int = 150
+    # Hard wall clock for a turn. Research stops calling tools at
+    # agent_research_soft_seconds and writes the answer from what it has.
+    agent_turn_timeout_seconds: int = 75
+    agent_research_soft_seconds: float = 40.0
     # Parallel tool-call fan-out ceiling per assistant response.
     agent_parallel_tool_calls: int = 3
 
@@ -324,7 +327,7 @@ class Settings(BaseSettings):
     agent_research_max_output_tokens: int = 12_000
     # Per research call; reasoning over a long tool transcript can take
     # well over the 30 s client default.
-    agent_research_call_timeout_s: float = 120.0
+    agent_research_call_timeout_s: float = 45.0
     # The system guard: deterministic patterns first, then this model for
     # questions the patterns can't settle. Fails OPEN (answers) on any
     # error or timeout. "off" skips the guard entirely.
@@ -334,11 +337,11 @@ class Settings(BaseSettings):
     # Nested model behind search_government_web (hosted web_search
     # restricted to core/gov_domains.py).
     agent_web_model: str = "gpt-5.4-mini"
-    agent_web_timeout_s: float = 60.0
+    agent_web_timeout_s: float = 25.0
     agent_web_input_rate: float = 0.00075
     agent_web_output_rate: float = 0.0045
     # fetch_gov_document limits.
-    agent_fetch_timeout_s: float = 20.0
+    agent_fetch_timeout_s: float = 8.0
     agent_fetch_max_bytes: int = 15_000_000
     agent_fetch_max_chars: int = 12_000
     # Warehouse (raw.rows) SQL tools. Off: removed from the default

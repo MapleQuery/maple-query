@@ -147,7 +147,9 @@ def _check(ctx: TurnContext, result: ResearchResult) -> answer_check.CheckResult
     settings = ctx.deps.settings
 
     def repair(prompt: str) -> str | None:
-        if ctx.trace.last_response_id is None or ctx.check_wallclock() is not None:
+        left = settings.agent_turn_timeout_seconds - ctx.elapsed_ms() / 1000.0
+        if ctx.trace.last_response_id is None or left < 15:
+            # No time for a repair call: the deterministic drop still runs.
             return None
         try:
             resp = ctx.deps.openai_client.respond(
@@ -157,6 +159,7 @@ def _check(ctx: TurnContext, result: ResearchResult) -> answer_check.CheckResult
                 previous_response_id=ctx.trace.last_response_id,
                 reasoning_effort="low",
                 max_output_tokens=settings.agent_research_max_output_tokens,
+                timeout_s=max(10.0, left - 5.0),
             )
         except Exception as exc:  # the unrepaired answer still gets the deterministic pass
             _LOG.warning("answer_repair_failed", error=str(exc)[:300])

@@ -48,6 +48,7 @@ EventType = Literal[
     "calculation",
     "guard_result",
     "tool_result",
+    "tool_started",
     "answer_check",
 ]
 
@@ -404,6 +405,19 @@ class Suggestions(_EventBase):
 
 
 @dataclass(frozen=True)
+class ToolStarted(_EventBase):
+    """A tool call is starting; `label` is one line for the user
+    ("Searching government websites: …"). Emit-only progress."""
+
+    tool: str
+    label: str
+
+    @property
+    def event_type(self) -> EventType:
+        return "tool_started"
+
+
+@dataclass(frozen=True)
 class SourceSearch(_EventBase):
     """A search over a live statistical source (StatCan WDS today).
 
@@ -539,11 +553,13 @@ AgentEvent = (
     | Calculation
     | GuardResult
     | ToolResult
+    | ToolStarted
     | AnswerCheck
 )
 
 
 _EVENT_CLASSES: dict[str, type[_EventBase]] = {
+    "tool_started": ToolStarted,
     "turn_start": TurnStart,
     "cache_hit": CacheHit,
     "retrieval_started": RetrievalStarted,

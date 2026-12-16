@@ -179,3 +179,20 @@ def test_uncited_answer_with_gov_sources_in_hand_gets_links_not_a_search() -> No
     research = [c for c in fake.respond_calls if c["model"] == "gpt-5.4"]
     assert research[-1]["tool_choice"] == "none"
     assert URL in out.final_message
+
+
+def test_soft_deadline_forces_a_low_effort_wrap_up() -> None:
+    fake = FakeOpenAIClient(chat_script=[WEB_CALL, WEB_RESULT, {"content": f"$17.60 [O]({URL})."}])
+    out = _ask(_deps(fake, agent_research_soft_seconds=0.0), "ontario minimum wage?")
+    research = [c for c in fake.respond_calls if c["model"] == "gpt-5.4"]
+    assert research[-1]["tool_choice"] == "none" and research[-1]["reasoning_effort"] == "low"
+    assert "$17.60" in out.final_message
+    started = [e for e in out.events if isinstance(e, agent_events.ToolStarted)]
+    assert started and started[0].label.startswith("Searching government websites")
+
+
+def test_empty_wrap_up_falls_back_to_the_sources_read() -> None:
+    fake = FakeOpenAIClient(chat_script=[WEB_CALL, WEB_RESULT, {"content": ""}])
+    out = _ask(_deps(fake, agent_research_soft_seconds=0.0), "ontario minimum wage?")
+    assert "ran out of time" in out.final_message and URL in out.final_message
+    assert not any(isinstance(e, agent_events.ErrorEvent) for e in out.events)

@@ -124,6 +124,11 @@ const BudgetExceeded = z.object({
   cap: z.number(),
 });
 
+const ToolStarted = z.object({
+  tool: z.string(),
+  label: z.string(),
+});
+
 const TurnTimeout = z.object({
   elapsed_ms: z.number(),
   cap_ms: z.number(),
@@ -230,6 +235,7 @@ export const AgentEventSchemas = {
   cost_update: CostUpdate,
   budget_exceeded: BudgetExceeded,
   turn_timeout: TurnTimeout,
+  tool_started: ToolStarted,
   tool_error: ToolError,
   turn_record: TurnRecord,
   derivation: Derivation,

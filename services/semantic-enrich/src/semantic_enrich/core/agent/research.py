@@ -19,7 +19,7 @@ from __future__ import annotations
 import contextvars
 import json
 from collections.abc import Generator, Iterable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import date
 from functools import partial
 from typing import Any, Literal
@@ -52,6 +52,10 @@ _NUDGE_CITE = (
     "official government pages now (search_government_web) and answer from what they say, "
     "citing them. If they do not answer the exact question, give the closest official "
     "facts and say plainly what is and is not covered."
+)
+_NUDGE_TIME = (
+    "Time is up for research. Do not call tools. Write the best answer now from what the "
+    "tools returned, citing them, and say in one short clause what was not checked."
 )
 _NUDGE_BUDGET = (
     "You've reached the tool-call budget. Stop calling tools and give the best answer you "
@@ -130,6 +134,16 @@ def run(
             tool_choice = "none"
             budget_forced = True
 
+        if (
+            not budget_forced
+            and previous_id is not None
+            and ctx.elapsed_ms() / 1000.0 >= settings.agent_research_soft_seconds
+        ):
+            # Soft deadline: answer from what research has gathered.
+            pending = [*pending, {"role": "user", "content": _NUDGE_TIME}]
+            tool_choice = "none"
+            budget_forced = True
+
         tools = agent_tools.responses_tool_schemas(settings)
         try:
             resp = deps.openai_client.respond(
@@ -140,7 +154,8 @@ def run(
                 tools=tools,
                 tool_choice=tool_choice,
                 parallel_tool_calls=settings.agent_parallel_tool_calls > 1,
-                reasoning_effort=settings.agent_reasoning_effort,
+                # The wrap-up writes from gathered evidence: low effort.
+                reasoning_effort="low" if budget_forced else settings.agent_reasoning_effort,
                 max_output_tokens=settings.agent_research_max_output_tokens,
                 timeout_s=_call_timeout(ctx),
             )
@@ -204,7 +219,15 @@ def run(
         batch = resp.tool_calls[: max(0, remaining)]
         refused = resp.tool_calls[max(0, remaining) :]
         outputs: list[dict[str, Any]] = []
-        for tc, tool_msg, tool_events, payload in _execute_batch(batch=batch, ctx=tool_ctx):
+        for tc in batch:
+            yield agent_events.ToolStarted(tool=tc.name, label=progress_label(tc.name, tc.arguments))
+        deadline_s = max(
+            5.0,
+            settings.agent_turn_timeout_seconds - _WRAP_UP_RESERVE_S - ctx.elapsed_ms() / 1000.0,
+        )
+        for tc, tool_msg, tool_events, payload in _execute_batch(
+            batch=batch, ctx=tool_ctx, deadline_s=deadline_s
+        ):
             yield from tool_events
             outputs.append({"type": "function_call_output", "call_id": tc.id, "output": tool_msg})
             yield _record_trace(ctx, tc=tc, result=payload)
@@ -231,12 +254,67 @@ def run(
         pending = outputs
 
 
+# Seconds kept back from the hard wall clock for the wrap-up answer and
+# the post-pass, so a turn never ends empty for lack of time.
+_WRAP_UP_RESERVE_S = 25.0
+
+
+def _fallback_answer(ctx: TurnContext) -> str:
+    """Deterministic answer from the sources this turn read, for when no
+    model-written answer came back in time."""
+    seen: set[str] = set()
+    lines: list[str] = []
+    for cov in ctx.trace.coverages:
+        if not cov.url or not is_gov_url(cov.url) or cov.url in seen:
+            continue
+        seen.add(cov.url)
+        label = cov.dataset or cov.url
+        when = cov.period or cov.as_of
+        lines.append(f"- [{label}]({cov.url})" + (f" ({when})" if when else ""))
+        if len(lines) >= 5:
+            break
+    if not lines:
+        return ""
+    return (
+        "I ran out of time before I could write a full answer. These official sources I read "
+        "cover your question:\n\n" + "\n".join(lines)
+    )
+
+
 def _call_timeout(ctx: TurnContext) -> float:
     """Per-call deadline: the configured ceiling, shrunk to what is left
-    of the turn's wall clock (plus room for the final answer)."""
+    of the turn's wall clock (never below 15 s, so the wrap-up can run)."""
     settings = ctx.deps.settings
     left = settings.agent_turn_timeout_seconds - ctx.elapsed_ms() / 1000.0
-    return max(30.0, min(settings.agent_research_call_timeout_s, left + 30.0))
+    return max(15.0, min(settings.agent_research_call_timeout_s, left))
+
+
+def progress_label(tool: str, args: dict[str, Any]) -> str:
+    """One line a person can read while the tool runs."""
+    a = args or {}
+
+    def short(v: Any, n: int = 70) -> str:
+        t = str(v or "").strip()
+        return t if len(t) <= n else t[: n - 1] + "…"
+
+    if tool == "search_government_web":
+        return f"Searching government websites: {short(a.get('query'))}"
+    if tool == "fetch_gov_document":
+        host = str(a.get("url") or "").split("//", 1)[-1].split("/", 1)[0]
+        return f"Reading {host or 'an official page'}"
+    if tool == "search_statcan_tables":
+        return f"Searching Statistics Canada tables: {short(a.get('query'))}"
+    if tool in ("describe_statcan_table", "get_statcan_data"):
+        pid = a.get("product_id") or a.get("table_id") or ""
+        verb = "Reading" if tool == "get_statcan_data" else "Opening"
+        return f"{verb} Statistics Canada table {pid}".rstrip()
+    if tool.startswith(("search_open_canada", "describe_open_canada", "query_open_canada")):
+        return "Searching open.canada.ca records"
+    if tool == "calculate":
+        return "Calculating"
+    if tool in ("find_bills", "find_votes", "find_members", "person_record") or "parl" in tool:
+        return "Searching Parliament records"
+    return f"Running {tool.replace('_', ' ')}"
 
 
 def _budget_refusal(tc: ChatToolCall) -> dict[str, Any]:
@@ -258,6 +336,12 @@ def _result(
     answer: str,
     reason: Literal["final_answer", "budget_forced", "error", "timeout"],
 ) -> ResearchResult:
+    if not answer.strip():
+        fallback = _fallback_answer(ctx)
+        if fallback:
+            # Time or the model ran out, but official sources were read:
+            # never end empty. The post-pass still checks this text.
+            answer, reason = fallback, "budget_forced"
     return ResearchResult(
         candidate_answer=answer,
         terminal_reason=reason,
@@ -347,21 +431,37 @@ def _execute_batch(
     *,
     batch: list[ChatToolCall],
     ctx: agent_tools.ToolContext,
+    deadline_s: float | None = None,
 ) -> Iterable[tuple[ChatToolCall, str, list[agent_events.AgentEvent], dict[str, Any] | None]]:
     """Run a batch of tool calls concurrently; results come back in
     request order. Two `run_sql` calls in one batch serialize the whole
-    batch (both charge the same budget and could race)."""
+    batch (both charge the same budget and could race). A call still
+    running at `deadline_s` is reported as not checked, so a slow page
+    cannot hold the turn past its wall clock."""
     if not batch:
         return []
     run_sql_count = sum(1 for tc in batch if tc.name == "run_sql")
-    max_workers = 1 if run_sql_count > 1 else max(1, ctx.settings.agent_parallel_tool_calls)
-    if max_workers == 1 or len(batch) == 1:
+    if run_sql_count > 1:
         return [_run_one(tc=tc, ctx=ctx) for tc in batch]
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+    workers = max(len(batch), ctx.settings.agent_parallel_tool_calls, 1)
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
         futures = [
             pool.submit(contextvars.copy_context().run, partial(_run_one, tc=tc, ctx=ctx)) for tc in batch
         ]
-        return [f.result() for f in futures]
+        wait(futures, timeout=deadline_s)
+        out = []
+        for tc, f in zip(batch, futures, strict=True):
+            if f.done():
+                out.append(f.result())
+            else:
+                _LOG.warning("tool_call_timed_out", tool=tc.name)
+                msg = {"status": "timeout", "message": "Not checked: ran out of time for this call."}
+                out.append((tc, json.dumps(msg), [], msg))
+        return out
+    finally:
+        # Never block on a straggler; its result is simply not used.
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def _run_one(

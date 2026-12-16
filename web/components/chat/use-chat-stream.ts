@@ -22,6 +22,8 @@ export interface StreamState {
   /** Next-step offers for this turn. Ephemeral by design — see
    * SuggestionChips and the container's per-turn state. */
   suggestions: SuggestionT[];
+  /** What the agent is doing right now ("Searching government websites: …"). */
+  progress: string | null;
 }
 
 const initialState: StreamState = {
@@ -35,6 +37,7 @@ const initialState: StreamState = {
   error: null,
   turnRecord: null,
   suggestions: [],
+  progress: null,
 };
 
 type Action =
@@ -250,6 +253,9 @@ function reducer(state: StreamState, action: Action): StreamState {
               },
             ],
           };
+
+        case "tool_started":
+          return { ...state, progress: payload.label };
 
         case "turn_timeout":
           return {
