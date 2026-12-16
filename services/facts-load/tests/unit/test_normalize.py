@@ -48,6 +48,7 @@ def test_mckinsey_spellings_collapse() -> None:
         ("$ 1 234,50", Decimal("1234.50")),
         ("(12.00)", Decimal("-12.00")),
         ("-5.1", Decimal("-5.1")),
+        ("6115.870000000001", Decimal("6115.870000000")),
         ("", None),
         ("  ", None),
     ],

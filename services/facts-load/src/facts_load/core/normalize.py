@@ -178,6 +178,11 @@ def parse_money(raw: str) -> Decimal | None:
         raise ParseError(f"not an amount: {raw.strip()!r}") from exc
     if not number.is_finite() or abs(number) >= Decimal("1e15"):
         raise ParseError(f"amount out of range: {raw.strip()!r}")
+    # BigQuery NUMERIC holds 9 decimal places; publishers sometimes write
+    # float noise ("6115.870000000001").
+    exponent = number.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -9:
+        number = number.quantize(Decimal("1e-9"))
     return -number if negative else number
 
 
