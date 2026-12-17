@@ -37,6 +37,9 @@ export function originalAnswerText(b: StoredNotebookBlockQuery): string {
 }
 
 export function isAnswerEdited(b: StoredNotebookBlockQuery): boolean {
+  // A share snapshot (or a copy of one) carries no original text: its
+  // mark travels with it, and an edit made in a copy still counts.
+  if (b.shared && b.shared.edited) return true;
   return b.editedText !== undefined && b.editedText !== originalAnswerText(b);
 }
 

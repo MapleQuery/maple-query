@@ -16,7 +16,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.join(root, "lib/server/repo.ts");
 
 /** Functions allowed to touch user tables without owner_id, by name. */
-const OWNERLESS_ALLOWLIST = new Set(["getSharedNotebook", "purgeTrash"]);
+const OWNERLESS_ALLOWLIST = new Set(["getSharedNotebook", "shareIsLive", "purgeTrash"]);
 const USER_TABLES = /\b(notebooks|conversations|shares)\b|\$\{t\}/;
 const SQL_VERB = /\b(SELECT|INSERT|UPDATE|DELETE)\b/;
 

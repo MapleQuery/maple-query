@@ -335,6 +335,10 @@ export interface StoredNotebookBlockQuery extends StoredNotebookBlockBase {
   /** What the last re-run did, said in the block until dismissed.
    * Absent: nothing to say. */
   rerunNotice?: StoredRerunNotice;
+  /** Only in a share link's snapshot (`lib/share.ts`): the answer there is
+   * already the exported text and its sources are already the cited ones;
+   * `edited` keeps the "Edited" mark without the original text. */
+  shared?: { edited: boolean };
 }
 
 /** A re-run in progress, or its answer waiting to be compared and

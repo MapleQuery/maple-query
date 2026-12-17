@@ -23,6 +23,21 @@ const nextConfig = {
   poweredByHeader: false,
   // Explorer and Datasets were removed from the UI (2026-12). Old links
   // land on the home page instead of a 404.
+  // Share links (/s/<token>): never cached, so revoking works on the next
+  // request; never indexed; the token never leaks to the government
+  // sites the page links to (docs/design/accounts-postgres.md §5).
+  async headers() {
+    return [
+      {
+        source: "/s/:token*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return [
       { source: "/explorer", destination: "/", permanent: true },

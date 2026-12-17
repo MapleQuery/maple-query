@@ -61,12 +61,26 @@ test("doc-api: put, remove, restore and importDocs check the Origin first; reads
   for (const name of ["list", "get"]) assert.ok(m.has(name));
 });
 
+test("share-api: create, update and revoke check the Origin first", () => {
+  const m = handlerMethods(path.join(root, "lib/server/share-api.ts"));
+  for (const name of ["create", "update", "revoke"]) {
+    assert.equal(m.get(name), true, `${name} must start with assertSameOrigin`);
+  }
+});
+
+test("the share page reads only the snapshot, through the allowlisted lookup", () => {
+  const src = readFileSync(path.join(root, "app/s/[token]/page.tsx"), "utf8");
+  assert.match(src, /getSharedNotebook\(/);
+  assert.doesNotMatch(src, /\.get\(|listShares|\bdoc\b\s*\)/);
+});
+
 test("route handlers never read an owner id from the request", () => {
   const offenders: string[] = [];
   const files = [
     ...routes(path.join(root, "app/api")),
     path.join(root, "lib/server/doc-api.ts"),
     path.join(root, "lib/server/doc-routes.ts"),
+    path.join(root, "lib/server/share-api.ts"),
   ];
   for (const file of files) {
     const src = readFileSync(file, "utf8");
