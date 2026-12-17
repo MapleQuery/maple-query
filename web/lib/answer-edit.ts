@@ -185,7 +185,7 @@ export function mergeChunkBackward(
   md: string,
   index: number,
   current: string,
-): { text: string; merged: string; previous: AnswerChunk } | null {
+): { text: string; merged: string; previous: AnswerChunk; space: boolean } | null {
   const chunks = answerChunks(md);
   const prev = chunks[index - 1];
   const cur = chunks[index];
@@ -193,8 +193,13 @@ export function mergeChunkBackward(
   // A heading or list marker on the merged text goes: it becomes part
   // of the line it joins.
   const tail = current.replace(/^\s+/, "").replace(/^(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/, "");
-  const merged = prev.source.replace(/\s+$/, "") + tail;
-  return { text: md.slice(0, prev.start) + merged + md.slice(cur.end), merged, previous: prev };
+  const head = prev.source.replace(/\s+$/, "");
+  // The paragraph break was the only thing between the two sentences:
+  // one space keeps them apart ("match. A new…", not "match.A new…").
+  // Whitespace either side already had is folded into that one space.
+  const space = head !== "" && tail !== "";
+  const merged = head + (space ? " " : "") + tail;
+  return { text: md.slice(0, prev.start) + merged + md.slice(cur.end), merged, previous: prev, space };
 }
 
 // ---------------------------------------------------------------------------

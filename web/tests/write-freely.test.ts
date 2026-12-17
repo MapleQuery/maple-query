@@ -130,13 +130,21 @@ test("Backspace at the start joins a paragraph to the one before", () => {
   const md = "Spending rose.\n\nIt fell later.\n\n| A |\n| --- |\n| 1 |\n\nAfter the table.";
   const r = mergeChunkBackward(md, 1, "It fell later.");
   assert.ok(r);
-  assert.equal(r.text, "Spending rose.It fell later.\n\n| A |\n| --- |\n| 1 |\n\nAfter the table.");
-  assert.equal(r.merged, "Spending rose.It fell later.");
+  assert.equal(r.text, "Spending rose. It fell later.\n\n| A |\n| --- |\n| 1 |\n\nAfter the table.");
+  assert.equal(r.merged, "Spending rose. It fell later.");
+  assert.equal(r.space, true);
   // Into a list: the text joins the last item.
   const list = mergeChunkBackward("- a\n- b\n\nmore", 1, "more");
-  assert.equal(list?.text, "- a\n- bmore");
+  assert.equal(list?.text, "- a\n- b more");
   // A heading's marker goes when it joins a paragraph.
-  assert.equal(mergeChunkBackward("Intro\n\n## Notes", 1, "## Notes")?.text, "IntroNotes");
+  assert.equal(mergeChunkBackward("Intro\n\n## Notes", 1, "## Notes")?.text, "Intro Notes");
+  // Exactly one space at the join, whatever whitespace either side had.
+  const padded = mergeChunkBackward("Ends with a space.  \n\nNext", 1, "   Next");
+  assert.equal(padded?.merged, "Ends with a space. Next");
+  // Joining an empty paragraph adds nothing.
+  const empty = mergeChunkBackward("Kept.\n\nx", 1, "");
+  assert.equal(empty?.merged, "Kept.");
+  assert.equal(empty?.space, false);
   // Nothing to join after a table, or at the start of the answer.
   assert.equal(mergeChunkBackward(md, 3, "After the table."), null);
   assert.equal(mergeChunkBackward(md, 0, "Spending rose."), null);
@@ -403,6 +411,15 @@ test("a stored title cut with '…' is cleaned; a title someone wrote is kept", 
   assert.equal(cleanNotebookTitle("Something else…", qs), "Something else");
   assert.equal(cleanNotebookTitle("My travel piece", qs), "My travel piece");
   assert.equal(notebookTitleFor("Which federal departments spent the most on travel…", qs), "Federal department travel spending, 2024–25");
+  // A title that is the first question word for word was the app's, not
+  // the author's: it becomes the headline.
+  const contracts = "Which federal departments spent the most on professional services contracts in 2023-24? Top 10.";
+  const renamed = cleanNotebookTitle(contracts, [contracts]);
+  assert.equal(renamed, "Federal department spending on professional services contracts, 2023–24");
+  assert.equal(titleRepeatsQuestion(renamed, contracts), false);
+  // Anything short of an exact copy is kept: it may be the author's.
+  assert.equal(cleanNotebookTitle("Which federal departments spent the most on travel?", qs), "Which federal departments spent the most on travel?");
+  assert.equal(cleanNotebookTitle(qs[0], ["Another question first?", qs[0]]), qs[0]);
   assert.equal(notebookTitleFor(undefined, qs), "Federal department travel spending, 2024–25");
   assert.equal(notebookTitleFor("Travel, for the deputy", qs), "Travel, for the deputy");
 });
@@ -473,6 +490,18 @@ test("migration is idempotent, keeps newer documents, and survives damaged ones"
   assert.equal(d.notebook.blocks.length, 1);
   assert.equal(d.notebook.title, "Untitled notebook");
   assert.equal(migrateNotebook(null).notebook.blocks.length, 0);
+});
+
+test("a v1 notebook titled with its first question gets a headline; a v2 one is left alone", () => {
+  const block = fixture("block-ford-travel.json") as StoredNotebookBlockQuery;
+  const v1 = { id: "n", title: block.question, createdAt: "", updatedAt: "", blocks: [block] };
+  const m = migrateNotebook(v1).notebook;
+  assert.notEqual(m.title, block.question);
+  assert.equal(m.title, titleFromQuestion(block.question));
+  // In a v2 document the title is the author's, even if it is the question.
+  const v2 = migrateNotebook({ ...v1, schemaVersion: 2 });
+  assert.equal(v2.changed, false);
+  assert.equal(v2.notebook.title, block.question);
 });
 
 test("a single-question fixture (Ford travel block) migrates without losing a field", () => {

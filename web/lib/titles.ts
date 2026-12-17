@@ -41,7 +41,9 @@ function rephrase(s: string): string {
 
   // "Which federal departments spent the most on travel" → "Federal department travel spending"
   m = /^(?:which|what)\s+(.+?)\s+(?:spent|spend|spends|have spent|has spent)\s+(?:the\s+)?(?:most|least|more|less)?\s*on\s+(.+)$/i.exec(s);
-  if (m) return `${asModifier(m[1])} ${m[2]} spending`;
+  // A short topic reads as a noun ("travel spending"); a longer one after
+  // "on" ("spending on professional services contracts").
+  if (m) return m[2].split(" ").length <= 2 ? `${asModifier(m[1])} ${m[2]} spending` : `${asModifier(m[1])} spending on ${m[2]}`;
 
   // "How much did Doug Ford's office spend on travel" → "Doug Ford's office spending on travel"
   m = new RegExp(`^how much(?: money)?\\s+${AUX}\\s+(.+?)\\s+(?:spend|spent)(?:\\s+on\\s+(.+))?$`, "i").exec(s);
@@ -91,7 +93,11 @@ function rephrase(s: string): string {
  * "Federal department travel spending, 2024–25".
  */
 export function titleFromQuestion(question: string): string {
-  let s = dashYears(question.replace(/\s+/g, " ").trim())
+  // The question is the headline; a note after it ("…in 2023-24? Top
+  // 10.", "…? Use CPI.") is an instruction to the agent, not the topic.
+  const asked = question.replace(/\s+/g, " ").trim();
+  const q = /^([^?]{8,}\?)\s+\S/.exec(asked);
+  let s = dashYears(q ? q[1] : asked)
     .replace(/^(what|who|where|how|which)['’]s\b/i, "$1 is")
     .replace(/[?!.…\s]+$/, "")
     .trim();
@@ -155,11 +161,16 @@ export function titleRepeatsQuestion(title: string, question: string): boolean {
 
 /**
  * A stored title, cleaned: a title cut with "…" from one of the
- * notebook's questions becomes that question's headline; any other
- * trailing "…" goes. Anything else is the author's and is kept.
+ * notebook's questions, or the first question word for word (the title
+ * an older build gave a notebook made from chat), becomes that
+ * question's headline; any other trailing "…" goes. Anything else is
+ * the author's and is kept: with no record of who wrote a title, only
+ * an exact copy of the first question is taken to be the app's.
  */
 export function cleanNotebookTitle(title: string, questions: string[]): string {
   const t = (title ?? "").trim();
+  const first = questions[0]?.trim() ?? "";
+  if (first && t === first) return titleFromQuestion(first);
   if (!/…$/.test(t)) return t || "Untitled notebook";
   const stem = t.slice(0, -1).trimEnd();
   const q = questions.find((x) => x.trim().startsWith(stem));

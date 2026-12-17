@@ -188,7 +188,8 @@ export function EditableAnswer({
     const r = mergeChunkBackward(cur, index, md);
     if (!r) return false;
     const prev = root.current?.querySelector(`[data-chunk="${index - 1}"] [data-rich-edit]`) ?? null;
-    pendingCaret.current = { index: index - 1, offset: visibleLength(prev) };
+    // The caret lands at the join: after the space that was added.
+    pendingCaret.current = { index: index - 1, offset: visibleLength(prev) + (r.space ? 1 : 0) };
     change(r.text, { from: r.previous.source, to: [r.merged] });
     return true;
   }, []);
