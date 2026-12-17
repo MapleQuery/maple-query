@@ -1,8 +1,9 @@
-# Accounts and Postgres: optional sign-in, synced notebooks, share links
+# Accounts and Postgres: optional sign-in, synced notebooks and chats, share links
 
 Status: **design only** (2026-12-17). Nothing in this document has been
 provisioned or built. The provisioning steps in
-[Rollout](#9-rollout) are for the lead to run later.
+[Rollout](#9-rollout) are for the lead to run later. Every question
+for the user has been answered; see [section 10](#10-questions-for-the-user-all-resolved).
 
 Decided before this design:
 
@@ -10,8 +11,9 @@ Decided before this design:
   integration. It is managed and billed in the Vercel dashboard, and
   Vercel injects the database credentials. Free plan, no card, $0.
 - **Accounts are optional.** Anyone can still ask questions and keep
-  notebooks in `localStorage`. Signing in adds cross-device sync,
-  durable notebooks and share links.
+  notebooks in `localStorage`. Signing in adds cross-device sync of
+  **notebooks and chats**, durable copies, a 30-day trash and share
+  links.
 
 ## Decision summary
 
@@ -20,14 +22,16 @@ Decided before this design:
 | Auth | **Neon Auth (Managed Better Auth)**. It is free up to 60k MAU, the same Vercel integration provisions it, and users and sessions live in our own database (`neon_auth` schema). Sign-in at launch by **email one-time code** and **Google** (our own OAuth client in GCP `maplequery`). Sign-in is off on preview deployments. Not Clerk, which adds another vendor holding user data. Not Auth.js, which is in maintenance mode under Better Auth and is more work to set up. |
 | Session to `/api/mq` | The relay reads the session server-side (`auth.getSession()`) and adds `X-MQ-User: <user id>` to the upstream request beside the bearer token. The browser can't set that header, because the relay builds the upstream headers from scratch. The relay moves from the edge runtime to Node (Fluid compute, 300 s). |
 | Database access | `@neondatabase/serverless` HTTP driver, plain SQL, no ORM. All SQL lives in one server-only repository module. Every statement on user data filters by `owner_id`, and a structural test enforces that. |
-| Schema | `app_users`; `notebooks` holds **one jsonb document per notebook**, with `schema_version`, `revision` and `doc_sha256`; `shares` stores the token's hash, never the token; `usage_daily` holds the optional spend counters. The primary key is `(owner_id, id)`, so one user's notebook ids can never collide with another's. |
+| Schema | `app_users`; `notebooks` and `conversations` (chats) each hold **one jsonb document per item**, with `schema_version`, `revision`, `doc_sha256` and `deleted_at` (trash); `shares` stores the token's hash and a **snapshot**, never the token; The primary key is `(owner_id, id)`, so one user's ids can never collide with another's. |
 | Migrations | Numbered plain `.sql` files in `web/db/migrations/`, each one idempotent, plus a small runner (`pnpm db:migrate`) that records applied files with checksums. An operator runs it, as with `infra/scripts/apply_*.sh`. It doesn't run in the Vercel build. |
-| Sync | **Local-first.** `localStorage` stays the working copy. A signed-in notebook is pushed 2 s after the last edit, as a whole-document `PUT` with `If-Match: <revision>`. |
-| Conflicts | Optimistic concurrency on `revision`. On a 409 nothing is overwritten: if this copy has no unsaved edits it takes the server's copy silently, otherwise a banner offers **Keep mine / Use theirs / Keep both**. Tabs on one device coordinate with `BroadcastChannel`, so they rarely conflict. |
-| Offline / down | Notebooks keep working locally. A status line reads "Saved on this device · syncing…", then "Synced". Retries are bounded, and an unsynced notebook stays marked so the next page load retries it. Nothing is evicted or dropped while it has unsynced changes. |
-| First sign-in | The user is asked whether to add this browser's notebooks to the account. The import is idempotent (`ON CONFLICT DO NOTHING` plus a hash comparison), so running it twice changes nothing. |
-| Share links | `/s/<token>`, read-only and server-rendered from a **public projection**: the visible answer only, with no hidden blocks, no earlier versions, no original-vs-edited text, no conversation ids and no account data. Tokens carry 256 bits of randomness and only their SHA-256 hash is stored. Revoking takes effect on the next request (`no-store`). |
-| Spend caps | Optional, behind `MQ_SPEND_CAPS=off|observe|enforce`, default `off`. The relay counts each turn's `done.total_dollars` per user, per anonymous IP hash and globally. The global daily cap is the useful one. If Neon is unreachable, caps fail open. |
+| Sync | **Local-first.** `localStorage` stays the working copy. A signed-in notebook is pushed 2 s after the last edit; a chat is pushed when a turn finishes. Both use a whole-document `PUT` with `If-Match: <revision>`. |
+| Conflicts | Optimistic concurrency on `revision`. On a 409 nothing is overwritten. Notebooks: if this copy has no unsaved edits it takes the server's copy silently, otherwise a banner offers **Keep mine / Use theirs / Keep both**. Chats are append-only, so the longer history wins when one is a prefix of the other; if both devices added turns, the local turns become a new chat ("continued on this device"). Tabs on one device coordinate with `BroadcastChannel`, so they rarely conflict. |
+| Offline / down | Notebooks and chats keep working locally. A status line reads "Saved on this device · syncing…", then "Synced". Retries are bounded, and an unsynced notebook stays marked so the next page load retries it. Nothing is evicted or dropped while it has unsynced changes. |
+| First sign-in | The user is asked whether to add this browser's notebooks and chats to the account. The import is idempotent (`ON CONFLICT DO NOTHING` plus a hash comparison), so running it twice changes nothing. |
+| Share links | `/s/<token>`, read-only, a **snapshot taken at share time** (decided) of a **public projection**: the visible answer only, with no hidden blocks, no earlier versions, no original-vs-edited text, no conversation ids and no account data. Tokens carry 256 bits of randomness and only their SHA-256 hash is stored. Revoking takes effect on the next request (`no-store`). Later edits never reach a shared link unless the owner clicks **Update shared copy**. |
+| Deleting | **30-day trash** (decided) for notebooks and chats. Deleting moves an item to Trash, where it can be restored. A daily Vercel Cron job (allowed on Hobby) deletes items trashed more than 30 days ago. |
+| Size caps | **2 MB per notebook, 200 notebooks per account** (decided). Proposed to match: **2 MB per chat, 200 chats per account**, plus 100 MB per account across everything, including trash and share snapshots. |
+| Spend caps | **Not planned** (decided). Possible later. |
 | Vercel plan | **Hobby (confirmed).** Node runtime with `maxDuration = 300`, the Hobby maximum. Hobby is for non-commercial use only: fine for a school project, and Pro would be needed if MapleQuery ever became commercial. |
 | Region | **AWS us-east-1.** Neon has no Canadian region (checked 2026-12-17), and us-east-1 sits next to Vercel's default function region (`iad1`). |
 
@@ -81,15 +85,22 @@ is what talks to Postgres.
   (720 h × 0.25 = 180 CU-h) would be suspended late in the month. So:
   - **Cap autoscaling at 0.25 CU** (provisioning step 6). A larger
     compute burns CU-hours faster and we don't need it.
-  - **Anonymous traffic never touches Postgres** unless spend caps are
-    in `observe`/`enforce`. With caps on, the global counter is one
-    small upsert per *finished turn*, not per page view.
-  - Sync is debounced (2 s) and only signed-in users sync.
+  - **Anonymous traffic never touches Postgres.**
+  - Only signed-in users sync. Notebooks are debounced (2 s) and chats
+    are pushed once per finished turn.
+  - The daily trash purge wakes the compute once a day, about
+    5 minutes.
 - **Storage.** A notebook holds its answers' rows and datasets, so
   expect roughly 50–500 KB of jsonb, which Postgres compresses (TOAST).
-  1 GB is a few thousand notebooks. We cap one notebook at **2 MB**
-  serialised and one account at **200 notebooks**, so one user can't
-  fill the project.
+  A chat costs about 10–40 KB per turn. 1 GB is a few thousand
+  notebooks or long chats. The caps are:
+  - **2 MB** per notebook or chat;
+  - **200 notebooks and 200 chats** per account;
+  - **100 MB** per account in total, including Trash and share
+    snapshots.
+
+  Ten heavy users can't fill the project, and a school-sized class
+  stays well inside it.
 - **Branches.** Turn off Vercel's per-preview database branching at
   first. With 10 branches, a preview branch per PR would run out fast.
 
@@ -169,7 +180,6 @@ browser ── cookie ──▶ /api/mq/chat (Next route, Node runtime)
                         2. headers built from scratch:
                              Authorization: Bearer $MAPLEQUERY_API_TOKEN   (server env, unchanged)
                              X-MQ-User: <app user id>                      (only if signed in)
-                        3. [spend caps, if enabled: check, then count on `done`]
                         ──▶ agent-service /chat (Cloud Run)
 ```
 
@@ -199,8 +209,8 @@ browser ── cookie ──▶ /api/mq/chat (Next route, Node runtime)
 
 ## 3. Schema
 
-The doc decides the notebook storage shape: **one jsonb document per
-notebook.** The coming notebook-model work (sections, per-paragraph
+This design sets the storage shape: **one jsonb document per notebook,
+and one per chat.** The coming notebook-model work (sections, per-paragraph
 hide, WYSIWYG text blocks; Team B) changes only the inside of `doc`.
 The database never looks inside `doc` beyond what the share projection
 reads, so that work needs no migration.
@@ -227,28 +237,43 @@ CREATE TABLE IF NOT EXISTS notebooks (
   revision        bigint NOT NULL DEFAULT 1, -- optimistic concurrency; +1 on every accepted write
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
+  deleted_at      timestamptz,               -- in Trash since; purged 30 days later
   PRIMARY KEY (owner_id, id)
 );
 CREATE INDEX IF NOT EXISTS notebooks_owner_updated ON notebooks (owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS notebooks_trash ON notebooks (deleted_at) WHERE deleted_at IS NOT NULL;
+
+-- Chats. Same envelope as notebooks; doc is the StoredConversation, whole.
+CREATE TABLE IF NOT EXISTS conversations (
+  owner_id        uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+  id              uuid NOT NULL,             -- client-generated, same id as localStorage and as /chat's conversation_id
+  title           text NOT NULL CHECK (char_length(title) <= 300),
+  schema_version  integer NOT NULL CHECK (schema_version >= 1),
+  doc             jsonb NOT NULL,
+  doc_sha256      bytea NOT NULL,
+  doc_bytes       integer NOT NULL CHECK (doc_bytes <= 2097152),
+  turn_count      integer NOT NULL,          -- user messages in doc.history; used for fast-forward checks
+  revision        bigint NOT NULL DEFAULT 1,
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  updated_at      timestamptz NOT NULL DEFAULT now(),
+  deleted_at      timestamptz,
+  PRIMARY KEY (owner_id, id)
+);
+CREATE INDEX IF NOT EXISTS conversations_owner_updated ON conversations (owner_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS conversations_trash ON conversations (deleted_at) WHERE deleted_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS shares (
   token_sha256  bytea PRIMARY KEY,           -- sha256 of the 32-byte random token; the token itself is never stored
   owner_id      uuid NOT NULL,
   notebook_id   uuid NOT NULL,
+  snapshot      jsonb NOT NULL,              -- projectForShare(doc) at share time (or at "Update shared copy")
+  snapshot_bytes integer NOT NULL CHECK (snapshot_bytes <= 2097152),
+  snapshot_at   timestamptz NOT NULL DEFAULT now(),
   created_at    timestamptz NOT NULL DEFAULT now(),
   revoked_at    timestamptz,
   FOREIGN KEY (owner_id, notebook_id) REFERENCES notebooks (owner_id, id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS shares_owner_notebook ON shares (owner_id, notebook_id);
-
--- Optional: spend caps (section 7). subject is 'u:<app_users.id>', 'a:<daily-salted ip hash>' or 'global'.
-CREATE TABLE IF NOT EXISTS usage_daily (
-  subject   text NOT NULL,
-  day       date NOT NULL,                   -- America/Toronto calendar day
-  turns     integer NOT NULL DEFAULT 0,
-  dollars   numeric(10,4) NOT NULL DEFAULT 0,
-  PRIMARY KEY (subject, day)
-);
 
 CREATE TABLE IF NOT EXISTS schema_migrations (
   filename    text PRIMARY KEY,
@@ -278,10 +303,20 @@ Notes on the shape:
   as `migrateInlineCharts` does today, through a single
   `migrateNotebook(doc)` chain. The server checks only the envelope
   (id, title, a `blocks` array, an integer version, the size).
+- **Chats use the same envelope** in their own table, not a shared
+  `documents` table with a `kind` column. The repository functions are
+  shared and take the table from a fixed allowlist of two names. A
+  separate table keeps ownership checks and the structural test simple,
+  and gives chats their own cap and `turn_count`.
+- **Trash is a column, not a table.** `deleted_at` set means "in
+  Trash". Every list query filters `deleted_at IS NULL`; the Trash view
+  filters the opposite. Restoring clears it.
+- **Snapshots live in `shares`.** A share link reads only
+  `shares.snapshot` and never the live notebook, so later edits can't
+  leak into a link that was already sent.
 - **No server-side history of edits.** `revision` is a counter, not a
   log. The undo stack stays in the browser. That keeps storage small
   and means there is no edit history to leak.
-- **Usage counters** are only written when spend caps are enabled.
 
 ### Migrations approach
 
@@ -329,13 +364,18 @@ devices.
 
 ### The API (all `runtime = "nodejs"`, all require a session)
 
+The same routes exist under `/api/notebooks` and `/api/conversations`
+(shown here as `/api/<kind>`):
+
 | Route | Does |
 |---|---|
-| `GET /api/notebooks` | List: `id, title, revision, updated_at`. |
-| `GET /api/notebooks/:id` | The document plus `ETag: "<revision>"`. |
-| `PUT /api/notebooks/:id` + `If-Match: "<rev>"` (or `If-None-Match: *` to create) | Writes the document if `revision` matches; returns the new revision. |
-| `DELETE /api/notebooks/:id` + `If-Match` | Deletes the notebook and its shares (cascade). |
-| `POST /api/notebooks/import` | First-sign-in import, see below. |
+| `GET /api/<kind>` | List: `id, title, revision, updated_at`, trashed items excluded. `?trash=1` lists Trash with `deleted_at`. |
+| `GET /api/<kind>/:id` | The document plus `ETag: "<revision>"`. |
+| `PUT /api/<kind>/:id` + `If-Match: "<rev>"` (or `If-None-Match: *` to create) | Writes the document if `revision` matches; returns the new revision. |
+| `DELETE /api/<kind>/:id` + `If-Match` | Moves the item to **Trash** (`deleted_at = now()`, `revision + 1`). |
+| `POST /api/<kind>/:id/restore` | Takes it out of Trash. |
+| `DELETE /api/<kind>/:id?forever=1` | Deletes it now (from Trash only); its shares go with it (cascade). |
+| `POST /api/<kind>/import` | First-sign-in import, see below. |
 
 Two rules make the `PUT` idempotent:
 
@@ -419,9 +459,9 @@ overwrite each other's localStorage copy.
 
 ### Importing localStorage notebooks on first sign-in
 
-On the first sign-in on a browser that has local notebooks without an
-owner, a dialog asks: *"Add the 7 notebooks on this device to your
-account?"* with **Add all / Choose… / Not now**. Asking matters on a
+On the first sign-in on a browser that has local notebooks or chats
+without an owner, a dialog asks: *"Add the 7 notebooks and 12 chats on
+this device to your account?"* with **Add all / Choose… / Not now**. Asking matters on a
 shared computer.
 
 `POST /api/notebooks/import` takes up to 20 `{id, doc}` per call. Each
@@ -448,9 +488,122 @@ result.** It is a pure insert-if-absent, keyed by `(owner, id)`, and
 the hash check tells "already there" apart from "someone changed it".
 A test runs the import twice and checks the outcome is identical.
 
-**Signing out** removes this account's *synced* notebooks from the
-browser and keeps anonymous ones. If any notebook is still dirty,
+Chats are imported the same way, through `POST /api/conversations/import`,
+with the same three outcomes. Notebooks are imported before chats, so
+a chat's `notebookId` link points at a notebook that is already in the
+account.
+
+**Signing out** removes this account's *synced* notebooks and chats
+from the browser and keeps anonymous ones. If any item is still dirty,
 sign-out first says so and offers to wait or keep them local.
+
+### Chats (conversations)
+
+**Where chats live today.** Only in the browser. `StoredConversation`
+is kept in `localStorage` under `mq:conversations:v1:*` (LRU, 50
+entries) by `web/components/chat/chat-container.tsx`. The client sends
+the history with every `/chat` turn. agent-service keeps **no
+conversation store**:
+- its replay cache (`core/agent/memory.py`) is an in-process LRU+TTL
+  of answer digests, keyed by the question, not by the conversation;
+- `conversation_id` is used only to group tracing spans and as a log
+  and PostHog id.
+
+So syncing chats is a web-app change only. The agent needs no change,
+and a chat continued on another device sends the same history the
+agent would have seen on the first.
+
+**What is stored.** The `StoredConversation`, whole, as the browser
+holds it:
+- `title`;
+- `history` (user, assistant and **tool** messages; tool output is
+  most of the size);
+- `evidenceByTurnId` (the evidence cards: sources, datasets,
+  `tool_result.coverage`);
+- `turnRecords` (server-built, last 50);
+- `notebookId`.
+
+It gets a new `schemaVersion: 1`, with a `migrateConversation` chain
+like the notebook one.
+
+**Provenance is kept.** Stored answers keep their sources and coverage
+**exactly as returned**:
+- the server validates only the envelope (id, title, a `history`
+  array, version, size) and stores `doc` as sent;
+- the client never rewrites `history` or `evidenceByTurnId` when
+  syncing or migrating, except for additive shape changes;
+- chats aren't editable today, and sync adds no editing.
+
+**When it syncs.**
+- After each **finished** turn, on the same `conversations.save` that
+  already runs after `done`. Turns still streaming are never pushed.
+- On delete (to Trash) and on linking a notebook.
+- No debounce is needed: these are rare, discrete writes.
+
+**Conflicts.** A chat only grows: turns are appended and never edited.
+On a `409` the client compares the two histories by their user
+messages and keeps the first rule that fits:
+
+1. **One is a prefix of the other** (the usual case: the other device
+   is just behind): take the longer one, fast-forward, and say nothing.
+   Then `notebookId` is merged (keep whichever is set) and the title is
+   taken from the newer copy.
+2. **Both added turns after a common prefix** (the same chat continued
+   on two devices while offline): the server copy stays as the chat,
+   and the local copy is saved as a **new chat** titled
+   "… (continued on this device)", with a toast linking both. Nothing
+   is lost and no banner blocks the composer.
+
+`turn_count` lets the server answer "is the incoming chat behind?"
+without opening the document.
+
+**Size.** One turn with its tool messages and evidence measures about
+10–40 KB in the captured `/chat` responses (`web/tests/fixtures/*.sse`).
+So 2 MB holds roughly 50–200 turns. The existing 200-message wall
+(`lib/history.ts`) already ends a chat at about 50–60 question turns,
+so most chats fit.
+
+A chat over 2 MB is **quarantined, not dropped**:
+- it stays in the browser, marked `Not synced · chat too long to sync`;
+- that message offers **Open as notebook**, which keeps only the
+  answers, plus **New chat**;
+- the server logs `conversation_rejected` with `reason: "too_large"`.
+
+### Trash (30 days)
+
+Decided: deleting moves an item to Trash for 30 days.
+
+- **Signed in.**
+  - `DELETE` sets `deleted_at`.
+  - Notebooks and chats have a **Trash** view (in the notebook and chat
+    switchers) with **Restore** and **Delete forever**.
+  - A trashed item's share links stop working (404) and work again if
+    it is restored.
+  - Other devices see `deleted_at` on their next list sync and move
+    their local copy to Trash too. If that local copy is dirty, it is
+    restored instead and pushed: an unsynced edit outranks a delete,
+    and the user can delete again.
+- **Anonymous.** The same 30-day Trash in localStorage: a `deletedAt`
+  on the entry. Trashed entries are purged on load once older than 30
+  days, and the LRU evicts trashed entries first.
+- **Purging.**
+  - A daily Vercel Cron job (`/api/cron/purge-trash`) runs:
+
+    ```sql
+    DELETE FROM notebooks WHERE deleted_at < now() - interval '30 days';
+    DELETE FROM conversations WHERE deleted_at < now() - interval '30 days';
+    ```
+
+  - Hobby allows cron jobs once a day, with ±59 min precision. That's
+    enough here (<https://vercel.com/docs/cron-jobs/usage-and-pricing>,
+    checked 2026-12-17).
+  - The route requires `Authorization: Bearer $CRON_SECRET`, which
+    Vercel sends to cron jobs.
+  - It is idempotent: a second run that day deletes nothing.
+  - If a run is missed, lists still hide items past 30 days, and the
+    next run deletes them.
+- **Caps.** Trashed items don't count toward the 200-item caps. They do
+  count toward the 100 MB per-account total until they are purged.
 
 ---
 
@@ -463,15 +616,27 @@ sign-out first says so and offers to wait or keep them local.
   menu lists active links (created date, *Revoke*). It can show them
   because the client keeps the token it was given; the server can
   never show a token again.
-- **Viewing** (`/s/[token]`, a server component). The server hashes the
-  token, looks up a share with `revoked_at IS NULL`, loads the notebook
-  by `(owner_id, notebook_id)`, and renders the **public projection**
-  read-only, with the same components in a read-only mode. The view is
-  **live**: it shows the owner's current version. (Open question 2
-  offers a snapshot instead.)
+- **Snapshot at share time** (decided). When the link is created, the
+  server runs `projectForShare(doc)` and stores the result in
+  `shares.snapshot`. The link always shows that snapshot. Later edits
+  to the notebook don't appear until the owner clicks **Update shared
+  copy**, which replaces the snapshot in place (same URL,
+  `snapshot_at` updated). That fits handing a notebook in: what the
+  reader sees is what was sent.
+- **Viewing** (`/s/[token]`, a server component).
+  - The server hashes the token and looks up a share with
+    `revoked_at IS NULL` whose notebook isn't in Trash.
+  - It renders `shares.snapshot` read-only, with the same components
+    in a read-only mode, and a line saying "Shared on 17 Dec 2026".
+  - It never reads the live `doc`.
 - **The public projection** is a pure function, `projectForShare(doc)`
-  in `lib/share.ts`, with unit tests. It is applied on the server, so
-  the full document never reaches the viewer's browser.
+  in `lib/share.ts`, with unit tests. It runs on the server before the
+  snapshot is stored, so the full document is never stored in, or
+  served from, a share.
+- **Only notebooks can be shared** in v1, not chats. A chat can be
+  shared by opening it as a notebook first.
+- **Limit:** 50 active links per account. Snapshots count toward the
+  100 MB account total.
 
   | Kept | Dropped |
   |---|---|
@@ -493,7 +658,8 @@ sign-out first says so and offers to wait or keep them local.
     them.
 - **Revoking** sets `revoked_at`. The URL then returns the same 404 as a
   token that never existed, so a revoked link and a wrong guess look
-  the same. Deleting the notebook deletes its shares (cascade).
+  the same. Moving the notebook to Trash disables its links. Deleting
+  it forever (or the 30-day purge) deletes its shares (cascade).
 
 ---
 
@@ -503,12 +669,14 @@ sign-out first says so and offers to wait or keep them local.
 
 - **One door.** All SQL lives in `web/lib/server/repo.ts`. Its
   functions take `ownerId` as the first argument, and every statement
-  on `notebooks`, `shares` or `usage_daily` filters on it. Route
+  on `notebooks`, `conversations` or `shares` filters on it. The one
+  exception is the cron purge, which deletes only by `deleted_at` and is
+  allowlisted by name in the structural test. Route
   handlers get `ownerId` only from `requireUser()` (the session, then
   `app_users`), never from the request body or URL.
 - **The rule is mechanical.** A `node --test` structural test parses
-  `repo.ts` and fails if any SQL string that names `notebooks` or
-  `shares` lacks `owner_id`. One function is allowlisted:
+  `repo.ts` and fails if any SQL string that names `notebooks`,
+  `conversations` or `shares` lacks `owner_id`. One function is allowlisted:
   `getSharedNotebook(tokenHash)`, which joins through `shares`. A
   second test fails if any module outside `lib/server/` imports the
   database driver.
@@ -524,12 +692,12 @@ sign-out first says so and offers to wait or keep them local.
 
 | Threat | Mitigation |
 |---|---|
-| **IDOR on notebook ids** (guessing or reusing another user's id) | Every read and write is keyed by `(owner_id, id)`, with `owner_id` from the session. Someone else's id finds nothing (404) or creates a row in your own namespace. Ids are random UUIDs anyway. |
+| **IDOR on notebook or chat ids** (guessing or reusing another user's id) | Every read and write is keyed by `(owner_id, id)`, with `owner_id` from the session. Someone else's id finds nothing (404) or creates a row in your own namespace. Ids are random UUIDs anyway. |
 | **Share-token guessing** | 256-bit tokens; only the hash is stored, so a database leak doesn't reveal working links. Revoked and unknown tokens get the same 404. Constant-time comparison isn't needed because the lookup is by hash. |
 | **CSRF on mutations** | Better Auth's cookies are `SameSite=Lax`, so cross-site `POST`/`PUT`/`DELETE` arrive without them. Mutating routes also require `Content-Type: application/json` and an `Origin` header matching the deployment (a structural test checks each mutating route calls `assertSameOrigin`). No `GET` changes state. |
 | **XSS through shared notebooks** | Shared notebooks render through the same `rehype-sanitize` and `span[style]` filters as today (see [web](../services/web.md#prose-formatting)). The projection doesn't add raw HTML. |
 | **Spoofed user identity to the agent** | Covered in [section 2](#how-the-session-reaches-apimq): the relay builds upstream headers from scratch. |
-| **Oversized or abusive writes** | 2 MB per notebook (also checked by a `CHECK` constraint), 200 notebooks per account, 20 per import call. Vercel's 4.5 MB request limit sits behind these. |
+| **Oversized or abusive writes** | 2 MB per notebook or chat (also checked by a `CHECK` constraint), 200 notebooks and 200 chats per account, 100 MB per account in total, 50 active share links, 20 items per import call. Vercel's 4.5 MB request limit sits behind these. |
 | **Session theft** | HttpOnly, Secure, signed cookies (`NEON_AUTH_COOKIE_SECRET`). Sign out everywhere through Better Auth's revoke-sessions. |
 
 ### Secrets
@@ -539,7 +707,7 @@ sign-out first says so and offers to wait or keep them local.
 | `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PG*` | Injected by the Vercel integration |
 | `NEON_AUTH_BASE_URL` | Injected if Auth is on; otherwise added by the lead |
 | `NEON_AUTH_COOKIE_SECRET` | Added by the lead |
-| `MQ_IP_HASH_SECRET` | Optional, for spend caps; added by the lead |
+| `CRON_SECRET` | Added by the lead; Vercel sends it to the trash-purge cron job |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Added by the lead, **Production only**. They are a record of the values; Neon Auth holds the working copy and the app doesn't read them. |
 
 - All of them are server-only and marked **Sensitive** in Vercel.
@@ -561,26 +729,26 @@ sign-out first says so and offers to wait or keep them local.
 | Sessions: token, expiry, **IP address and user agent** (Better Auth defaults) | `neon_auth.session` | Session management |
 | Google account link | `neon_auth.account` | OAuth |
 | Notebooks: the user's questions, edits and titles | `notebooks.doc` | The product |
-| Share records | `shares` | Share links |
-| Daily turn and dollar counts | `usage_daily` (if caps are on) | Spend caps |
-| Anonymous: a **daily-salted HMAC** of the IP, never the raw IP; kept 30 days | `usage_daily` (if caps are on) | Spend caps |
+| Chats: questions, answers, tool output and evidence, as returned | `conversations.doc` | The product |
+| Share records and their snapshots | `shares` | Share links |
+| Trashed notebooks and chats (up to 30 days) | `deleted_at` rows | Trash |
 
 **Delete my account** (account page; asks for confirmation by typing
 the email). It is idempotent, and safe to retry if it stops halfway:
 
 1. Set `app_users.deleted_at` (blocks new writes).
-2. `DELETE FROM app_users WHERE id = $1`. This cascades to `notebooks`
-   and `shares`. The same transaction runs
-   `DELETE FROM usage_daily WHERE subject = 'u:'||$1`.
+2. `DELETE FROM app_users WHERE id = $1`. This cascades to `notebooks`,
+   `conversations` and `shares`, trashed items included. Account
+   deletion skips the Trash.
 3. Delete the auth user through Neon Auth (Better Auth `deleteUser`,
    which removes `user`, `session` and `account`). If this fails, the
    step is retried. A user with no `app_users` row whose deletion is
    pending is finished on their next request.
-4. Clear this browser's synced notebooks.
+4. Clear this browser's synced notebooks and chats.
 
 Neon keeps 6 hours of restore history on Free, so deleted rows are gone
 from point-in-time restore within 6 hours. The privacy note should say
-so. **Export all** (one JSON file of every notebook) sits next to
+so. **Export all** (one JSON file of every notebook and chat) sits next to
 *Delete* on the account page.
 
 ### Fit with `docs/SECURITY.md`
@@ -605,57 +773,12 @@ design meets each section:
 
 ---
 
-## 7. Spend caps (optional)
+## 7. Not planned: spend caps
 
-So far the project has chosen not to rate-limit, and the agent already
-has a soft cap of about $0.35 per turn. Accounts make per-person caps
-possible. The design ships **off** (`MQ_SPEND_CAPS=off`); the user
-decides whether to turn it on.
-
-- **Modes:**
-  - `off`: no database calls on `/chat`.
-  - `observe`: counts and logs `would_block`, never blocks.
-  - `enforce`: blocks.
-- **Counting.** The relay passes the SSE stream through and watches for
-  the `done` frame (`total_dollars`, already sent by agent-service).
-  After the stream ends it runs:
-
-  ```sql
-  INSERT INTO usage_daily (subject, day, turns, dollars)
-  VALUES ($1, $2, 1, $3)
-  ON CONFLICT (subject, day) DO UPDATE
-    SET turns = usage_daily.turns + 1,
-        dollars = usage_daily.dollars + $3;
-  ```
-
-  This runs for the user's subject (`u:<id>` or `a:<iphash>`) and for
-  `global`. A turn that ends in `error` with no `done` counts as one
-  turn and $0. Because counting happens after the stream, a lost count
-  can only *undercount*, and only by one turn.
-- **Checking** happens before relaying: one `SELECT` of today's rows for
-  the subject and `global`. If one is over its cap, the relay answers
-  with an SSE `error` frame ("Today's question limit is reached.
-  It resets at midnight Toronto time. Sign in for a higher limit.")
-  and never calls the agent.
-- **Suggested starting caps** (open question 4):
-
-  | Who | Cap |
-  |---|---|
-  | **Global** (the circuit breaker that protects the OpenAI bill) | $10/day |
-  | Signed-in user | $2/day (≈10 turns) |
-  | Anonymous IP | $0.50/day (≈2–3 turns) |
-
-  A signed-in user's count follows the account across devices.
-  Anonymous counting by IP is weak (shared NATs, VPNs), which is
-  acceptable for a soft limit.
-- **Database down → fail open.** Answering matters more than caps; the
-  relay logs `spend_cap_unchecked` with the reason. The global cap is
-  the one that protects money, so if the bill matters more than
-  availability, flip that one cap to fail closed with
-  `MQ_SPEND_CAPS_FAIL=closed`.
-- **Compute-hour cost:** one read before and one upsert after each
-  *turn*. At under 100 turns a day, that keeps the database awake less
-  than 8 hours a day, inside the budget in section 1.
+Not planned (decided 2026-12-17). The OpenAI key has auto top-up off,
+and the user will ask if caps are wanted later. Accounts would make
+per-user caps possible, counted in the relay from each turn's
+`done.total_dollars`. Nothing in this design depends on caps.
 
 ---
 
@@ -668,7 +791,8 @@ Following [RELIABILITY.md](../RELIABILITY.md).
 | **Neon cold** (scaled to zero) | The first query wakes it in "a few hundred milliseconds" (Neon docs). The status shows `Syncing…`. There is no special handling, just a 10 s request timeout. |
 | **Neon slow, or a request times out** | The push fails and retries with backoff at 2 s, 5 s, 15 s, 30 s, then every 60 s, **at most 10 attempts per page session**. That bound comes from RELIABILITY.md. The notebook stays dirty, so a new page load starts a fresh, bounded attempt. The status shows `Not synced · retrying in …` and a **Retry now** button. |
 | **Neon down or suspended** (SQLSTATE `53000`, HTTP 402, 5xx) | Same as slow. The API maps them to `503 {reason: "db_unavailable" \| "db_suspended"}`, and the status says so in words ("Cloud sync is paused; your notebook is saved on this device."). The notebook list falls back to local entries. Share pages show "This shared notebook can't be loaded right now", never a blank page. |
-| **Permanent rejection** (over 2 MB, over 200 notebooks, newer `schema_version` than this client understands, malformed) | **Quarantine, not drop.** The server returns `422 {reason}`. The client keeps the local copy, stops retrying that version, and shows `Not synced · notebook is over 2 MB` (for example). The server logs `notebook_rejected` with `owner_id`, `notebook_id`, `bytes` and `reason`. The next edit retries once. |
+| **Permanent rejection** (over 2 MB, over 200 items, over the 100 MB account total, newer `schema_version` than this client understands, malformed) | **Quarantine, not drop.** The server returns `422 {reason}`. The client keeps the local copy, stops retrying that version, and shows `Not synced · notebook is over 2 MB` or `Not synced · chat too long to sync` (for example). The server logs `notebook_rejected` or `conversation_rejected` with `owner_id`, the id, `bytes` and `reason`. The next edit or turn retries once. |
+| **Trash purge cron missed or run twice** | Lists hide items trashed more than 30 days ago whether or not they have been purged. The next run deletes them; a second run the same day deletes nothing. The cron logs `trash_purged` with row counts. |
 | **Lost response after a successful write** | The retry has the same `doc_sha256`, so it gets a `200` no-op (section 4). This is the idempotency rule for the one non-idempotent-looking entry point. |
 | **Client reads a doc with a newer `schema_version`** (an old tab after Team B ships) | The notebook opens **read-only** with "This notebook was saved by a newer version of MapleQuery. Reload to edit." An old client never writes an older shape over a newer one. The server also rejects a `PUT` whose `schema_version` is lower than the stored one, with `422 {reason:"schema_downgrade"}`. |
 | **Sign-in or auth service unavailable** | The app works anonymously. Notebooks already on the device stay usable. |
@@ -692,11 +816,11 @@ anonymous users see no change.
 | **0** (this PR) | This design and its link from `docs/index.md`. | Review. |
 | **1. Database and migrations** | `web/db/migrations/0001_accounts.sql`, `web/scripts/db-migrate.mjs`, `pnpm db:migrate`, `web/lib/server/db.ts`, the `@neondatabase/serverless` dependency. INFRA.md gets a Neon section (region, plan, compute cap, how to migrate). No user-visible change. | `node --test`: runner order, checksum mismatch fails the run, skip-applied (fake executor), and the `IF NOT EXISTS` structural test. Manually: `pnpm db:migrate` twice against the dev database; the second run prints "nothing to apply". |
 | **2. Sign-in** | `@neon/auth`, `app/api/auth/[...path]`, a sign-in page (email code and Google), an account menu in the masthead, lazy `app_users`. `/api/mq` moves to `runtime = "nodejs"` and adds `X-MQ-User`; agent-service accepts the header (log field and PostHog id only). SECURITY.md gets the "User data" section; web.md's "What this is not" is updated. | Unit: the relay never forwards a client-sent `X-MQ-User` and adds it only with a session. Preview: a cold-agent `/chat` still streams on Node. Manual: sign in and out with an email code on production and localhost, and with Google on production. Check that a preview deployment offers no sign-in. Agent-service: pytest that the header is optional and ends up only in logs. |
-| **3. Notebook API** | `lib/server/repo.ts`; `/api/notebooks` (list, get, put, delete, import); `schemaVersion: 1` on `StoredNotebook`; `migrateNotebook()` chain (wraps `migrateInlineCharts`); `assertSameOrigin`. No sync UI yet. | `node --test` with a fake `sql` tag: `If-Match` conflict, same-hash no-op, 2 MB and 200-notebook limits, downgrade rejection, import twice gives the same result. Structural tests: `owner_id` in every statement, the driver imported only under `lib/server/`, `assertSameOrigin` on every mutating route. |
-| **4. Sync in the client** | `lib/sync.ts` (dirty records, 2 s debounce, bounded backoff, status line, conflict banner, `BroadcastChannel`), no eviction of dirty notebooks in `storage.ts`, the first-sign-in import dialog, the server-merged notebook list, sign-out cleanup. | `node --test` on the sync state machine with a fake fetch and clock: offline, then 503, then recovery; 409 when clean (silent) and when dirty (banner); retry-after-lost-response; eviction skips dirty entries. Manual: two browsers, edit both, see the banner, try all three choices. |
-| **5. Share links** | Share menu, `/api/shares` (create, list, revoke), `/s/[token]` read-only page, `projectForShare`, "Copy to my notebooks". | `node --test` on `projectForShare`: no hidden blocks, no `versions`, no original text of an edited answer, no conversation or owner ids. Manual: a revoked link returns 404 on the next load; `curl -I` shows `no-store`, `noindex` and `no-referrer`. |
-| **6. Account page** | Export all (JSON), delete account (idempotent, section 6), privacy note. | Test that deletion interrupted after step 2 completes on the next request. Manual: delete, then the database has no rows for that user. |
-| **7. Spend caps** (if wanted) | `usage_daily` counting and checking in the relay, `MQ_SPEND_CAPS` and `MQ_IP_HASH_SECRET`. Ship in `observe` and read a week of `would_block` logs before `enforce`. | Unit: `done` frame parsing, fail-open, the message on block. Manual on preview with a $0.01 cap. |
+| **3. Notebook and chat API** | `lib/server/repo.ts` (one implementation, table from a two-name allowlist); `/api/notebooks` and `/api/conversations` (list, get, put, trash, restore, delete forever, import); `schemaVersion: 1` on `StoredNotebook` and `StoredConversation`; `migrateNotebook()` (wraps `migrateInlineCharts`) and `migrateConversation()`; `assertSameOrigin`; the trash-purge cron route and its `vercel.json` entry (daily). No sync UI yet. | `node --test` with a fake `sql` tag: `If-Match` conflict, same-hash no-op, 2 MB, 200-item and 100 MB-account limits, downgrade rejection, import twice gives the same result, trash then restore, purge run twice deletes once, the cron route refuses a request without `CRON_SECRET`. Structural tests: `owner_id` in every statement, the driver imported only under `lib/server/`, `assertSameOrigin` on every mutating route. |
+| **4. Notebook sync in the client** | `lib/sync.ts` (dirty records, 2 s debounce, bounded backoff, status line, conflict banner, `BroadcastChannel`), no eviction of dirty entries in `storage.ts`, the first-sign-in import dialog, the server-merged notebook list, the notebook Trash view (local and synced), sign-out cleanup. | `node --test` on the sync state machine with a fake fetch and clock: offline, then 503, then recovery; 409 when clean (silent) and when dirty (banner); retry-after-lost-response; eviction skips dirty entries; a remote trash of a dirty local copy restores it. Manual: two browsers, edit both, see the banner, try all three choices. |
+| **5. Chat sync** | The same engine for `StoredConversation`: push after each finished turn, fast-forward or "continued on this device" fork on conflict, chats in the import dialog, the chat Trash view, the "chat too long to sync" quarantine with **Open as notebook**. | `node --test`: prefix fast-forward in both directions, a diverged history forks into a new chat with nothing lost, `history` and `evidenceByTurnId` are byte-identical after a round trip (provenance), and an over-2 MB chat is kept locally with its reason. Manual: start a chat on one device and continue it on another. |
+| **6. Share links** | Share menu, `/api/shares` (create, list, update snapshot, revoke), `/s/[token]` read-only page that renders `shares.snapshot`, `projectForShare`, "Copy to my notebooks". | `node --test` on `projectForShare`: no hidden blocks, no `versions`, no original text of an edited answer, no conversation or owner ids. A test that editing the notebook after sharing leaves the link unchanged until **Update shared copy**. Manual: a revoked or trashed notebook's link returns 404 on the next load; `curl -I` shows `no-store`, `noindex` and `no-referrer`. |
+| **7. Account page** | Export all (JSON, notebooks and chats), delete account (idempotent, section 6), privacy note (data stored in the US, what's kept, 30-day trash). | Test that deletion interrupted after step 2 completes on the next request. Manual: delete, then the database has no rows for that user. |
 
 **Where Team B's notebook-model work fits** (sections, per-paragraph
 hide, WYSIWYG text blocks):
@@ -709,11 +833,11 @@ hide, WYSIWYG text blocks):
   migration step. It needs no database migration and no server change:
   the server stores `doc` as given and checks only the envelope. The
   read-only rule above protects open old tabs.
-- **One coordination point:** `projectForShare` (PR 5) reads block
+- **One coordination point:** `projectForShare` (PR 6) reads block
   fields to strip private ones. If Team B adds a field that holds
   private or draft content (a per-paragraph *hidden* flag, for
   example), it must update `projectForShare` and its test in the same
-  PR. PR 5 adds a test that fails when a block type has a field the
+  PR. PR 6 adds a test that fails when a block type has a field the
   projection doesn't classify as kept or dropped, so this can't be
   missed.
 
@@ -787,7 +911,8 @@ hide, WYSIWYG text blocks):
    - add `NEON_AUTH_COOKIE_SECRET` (`openssl rand -base64 32`),
      sensitive, in all environments;
    - add `NEON_AUTH_BASE_URL` if the integration didn't inject it;
-   - (PR 7 only) add `MQ_IP_HASH_SECRET` and `MQ_SPEND_CAPS=off`.
+   - add `CRON_SECRET` (`openssl rand -base64 32`), sensitive,
+     Production only, for the trash-purge cron (PR 3).
 10. **Local:** `cd web && vercel env pull .env.local` (don't commit it).
 11. **Migrate:** `cd web && pnpm db:migrate` (after PR 1 is merged; it
     uses `DATABASE_URL_UNPOOLED`). Run it again; it should report
@@ -796,34 +921,16 @@ hide, WYSIWYG text blocks):
 
 ---
 
-## 10. Open questions for the user
+## 10. Questions for the user: all resolved
 
-1. **Sync chats too?** This design syncs **notebooks only**.
-   Conversations stay in the browser. Chats could sync the same way
-   later, with a second jsonb table.
-2. **Live or snapshot share links?** Live (recommended) shows the
-   notebook as it is now, and later edits appear. A snapshot freezes it
-   at share time, which is safer for something you hand in, but each
-   link stores a copy.
-3. ~~**Which sign-in methods?**~~ **Resolved (2026-12-17):** email
-   one-time codes on Neon's shared sender **and** Google with our own
-   OAuth client, both at launch. A custom email sender on our own
-   domain (about $10/year for the domain, then Resend's free plan) is
-   **later**, if codes go to spam or hit the rate limit.
-4. **Spend caps:** turn them on at all? If so, are $10/day global,
-   $2/day per account and $0.50/day per anonymous IP the right numbers?
-   And should the global cap fail closed when the database is down?
-5. **Data residency:** the data lives in the US (`aws-us-east-1`),
-   because Neon has no Canadian region. Notebooks hold the questions
-   people asked plus public government data. Is that acceptable for the
-   school project, and does it need a privacy note?
-6. ~~**Sign-in on preview deployments?**~~ **Resolved (2026-12-17):**
-   off. Sign-in works on production and localhost only.
-7. **Deleted notebooks:** delete for good (this design), or a 30-day
-   trash?
-8. **Limits:** are 2 MB per notebook and 200 notebooks per account the
-   right caps?
-9. ~~**Vercel plan?**~~ **Resolved (2026-12-17): Hobby.** The Node
-   runtime keeps `maxDuration = 300`, the Hobby maximum. Hobby is for
-   non-commercial use only, so a school project fits. Moving to Pro would be
-   needed if MapleQuery ever became commercial.
+| # | Question | Decision (2026-12-17) |
+|---|---|---|
+| 1 | Sync chats too? | **Yes, notebooks and chats** (section 4, "Chats"). |
+| 2 | Live or snapshot share links? | **Snapshot at share time**, with an explicit **Update shared copy** (section 5). |
+| 3 | Sign-in methods? | **Email one-time codes and Google** at launch. Our own Google OAuth client. A custom email sender on our own domain is later. |
+| 4 | Spend caps? | **No.** Not planned; possible later (section 7). |
+| 5 | Data stored in the US (`aws-us-east-1`)? | **Accepted.** The privacy note says so (PR 7). |
+| 6 | Sign-in on preview deployments? | **Off.** Production and localhost only. |
+| 7 | Deleted notebooks? | **30-day trash**, for notebooks and chats (section 4, "Trash"). |
+| 8 | Size caps? | **2 MB per notebook, 200 per account.** Chats match: **2 MB per chat, 200 per account**. A 100 MB per-account total (trash and share snapshots included) protects the 1 GB project. |
+| 9 | Vercel plan? | **Hobby.** `maxDuration = 300` (the Hobby maximum). Hobby is non-commercial only, so Pro would be needed if MapleQuery became commercial. Hobby's once-a-day cron is enough for the trash purge. |
