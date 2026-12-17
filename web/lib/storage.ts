@@ -65,14 +65,24 @@ export function loadEntry<T>(c: Collection, id: string): T | null {
 export function saveEntry<T extends { id: string; title: string; updatedAt: string }>(
   c: Collection,
   entry: T,
+  opts: { keepPosition?: boolean } = {},
 ): boolean {
   if (!isBrowser()) return false;
   const payload = JSON.stringify(entry);
   const stored = attemptWrite(c, entry.id, payload);
   if (!stored) return false;
 
-  let idx = getIndex(c).filter((e) => e.id !== entry.id);
-  idx.unshift({ id: entry.id, title: entry.title, updatedAt: entry.updatedAt });
+  const was = getIndex(c);
+  const at = was.findIndex((e) => e.id === entry.id);
+  const row = { id: entry.id, title: entry.title, updatedAt: entry.updatedAt };
+  // A rewrite that is not an edit (a schema migration) keeps its place
+  // in the recent list.
+  if (opts.keepPosition && at !== -1) {
+    writeIndex(c, was.map((e, i) => (i === at ? row : e)));
+    return true;
+  }
+  let idx = was.filter((e) => e.id !== entry.id);
+  idx.unshift(row);
   idx = enforceCap(c, idx);
   writeIndex(c, idx);
   return true;
@@ -130,6 +140,7 @@ function isQuotaError(err: unknown): boolean {
 import type { ChartOverrides } from "./chart";
 import type { ResultDataset } from "./datasets";
 import type { HistoryMessage, SuggestionT } from "./types";
+import { migrateNotebook } from "./notebook-schema";
 
 export interface EvidenceCard {
   id: string;
@@ -242,6 +253,10 @@ export interface StoredNotebookBlockQuery extends StoredNotebookBlockBase {
    * mark are worked out against it. Absent: not edited. See
    * `lib/answer-edit.ts`. */
   editedText?: string;
+  /** Paragraphs, lists or tables of the answer kept out of the export,
+   * by their Markdown (trimmed). Not an edit: the text is unchanged.
+   * Absent: every part exports. See `lib/answer-edit.ts`. */
+  hiddenChunks?: string[];
   /** Which answer this is, counting re-runs (absent: 1). */
   answerNo?: number;
   /** Earlier (or later) answers to this block, kept when it is re-run or
@@ -278,6 +293,7 @@ export interface StoredAnswerVersion {
   question: string;
   result: NonNullable<StoredNotebookBlockQuery["result"]>;
   editedText?: string;
+  hiddenChunks?: string[];
 }
 /**
  * A chart of some query block's result.
@@ -305,6 +321,9 @@ export interface StoredNotebookBlockChart extends StoredNotebookBlockBase {
   /** The answer table (`answer:<n>`'s n) an auto chart was planned
    * from, so "Chart this table" finds it rather than adding a copy. */
   answerTable?: number;
+  /** Moved on its own, not with its question's section (`lib/sections.ts`).
+   * Absent: a chart straight after its question moves with it. */
+  detached?: boolean;
 }
 
 export type StoredNotebookBlock =
@@ -312,7 +331,16 @@ export type StoredNotebookBlock =
   | StoredNotebookBlockQuery
   | StoredNotebookBlockChart;
 
+/**
+ * One notebook: the document the accounts work stores as one jsonb
+ * value (`docs/design/accounts-postgres.md`). Everything in it is plain
+ * JSON. Older shapes are brought up to date by `migrateNotebook`
+ * (`lib/notebook-schema.ts`) whenever one is read.
+ */
 export interface StoredNotebook {
+  /** The shape this document was written in. Absent: version 1, the
+   * shape before the field existed. See `NOTEBOOK_SCHEMA_VERSION`. */
+  schemaVersion?: number;
   id: string;
   title: string;
   createdAt: string;
@@ -325,8 +353,36 @@ export interface StoredNotebook {
 
 export const notebooks = {
   list: () => getIndex("notebooks"),
-  load: (id: string) => loadEntry<StoredNotebook>("notebooks", id),
+  /** The notebook in the current shape (migrated on read; see
+   * `loadStored` for whether that changed anything). */
+  load: (id: string): StoredNotebook | null => {
+    const raw = loadEntry<unknown>("notebooks", id);
+    return raw ? migrateNotebook(raw).notebook : null;
+  },
+  /** As `load`, and whether the stored copy was in an older shape. */
+  loadStored: (id: string): { notebook: StoredNotebook; migrated: boolean } | null => {
+    const raw = loadEntry<unknown>("notebooks", id);
+    if (!raw) return null;
+    const r = migrateNotebook(raw);
+    return { notebook: r.notebook, migrated: r.changed };
+  },
   save: (n: StoredNotebook) => saveEntry("notebooks", n),
+  /** Write back a migrated notebook: not an edit, so its place in the
+   * recent list and its "last edited" stay. */
+  saveMigrated: (n: StoredNotebook) => saveEntry("notebooks", n, { keepPosition: true }),
+  /** Bring every stored notebook to the current shape, so the list of
+   * notebooks shows cleaned titles before each one is opened. Safe to
+   * run any number of times: a current notebook is not rewritten. */
+  migrateAll: (): number => {
+    let n = 0;
+    for (const e of getIndex("notebooks")) {
+      const raw = loadEntry<unknown>("notebooks", e.id);
+      if (!raw) continue;
+      const r = migrateNotebook(raw);
+      if (r.changed && saveEntry("notebooks", r.notebook, { keepPosition: true })) n += 1;
+    }
+    return n;
+  },
   remove: (id: string) => deleteEntry("notebooks", id),
   /** The localStorage key a notebook is saved under, for the `storage`
    * event another tab's save fires. */

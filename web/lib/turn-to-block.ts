@@ -9,6 +9,8 @@
  * exactly the numbers the user just read.
  */
 
+import { NOTEBOOK_SCHEMA_VERSION } from "./notebook-schema";
+import { notebookTitleFor } from "./titles";
 import { inferChartSpec } from "./chart";
 import { planCharts } from "./chart-plan";
 import {
@@ -27,7 +29,7 @@ import {
   type StoredNotebookBlockQuery,
   type StoredSource,
 } from "./storage";
-import { truncate, uuid } from "./utils";
+import { uuid } from "./utils";
 
 export interface TurnSnapshot {
   question: string;
@@ -188,10 +190,14 @@ export function addTurnsToNotebook(
   const now = new Date().toISOString();
   const existing = "notebookId" in target ? notebooks.load(target.notebookId) : null;
   const nb: StoredNotebook = existing ?? {
+    schemaVersion: NOTEBOOK_SCHEMA_VERSION,
     id: "notebookId" in target ? target.notebookId : uuid(),
-    title:
-      ("newTitle" in target && target.newTitle) ||
-      truncate(turns[0]?.question ?? "Untitled notebook", 60),
+    // A short headline from the question (`lib/titles.ts`), never the
+    // question cut with "…".
+    title: notebookTitleFor(
+      "newTitle" in target ? target.newTitle : undefined,
+      turns.map((t) => t.question),
+    ),
     createdAt: now,
     updatedAt: now,
     blocks: [],
