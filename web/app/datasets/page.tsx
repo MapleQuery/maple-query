@@ -83,7 +83,7 @@ export default function DatasetsPage() {
           {loading && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted" />}
         </span>
       </label>
-      <p className="mb-8 font-mono text-[11px] text-muted">
+      <p className="mb-8 tabular-nums text-[11px] text-muted">
         {committedQ
           ? `Ranked by meaning for “${committedQ}”. Lower distance = closer match.`
           : "Showing the first 40. Search to rank by meaning."}

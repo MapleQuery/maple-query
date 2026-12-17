@@ -37,7 +37,7 @@ export function PageHeader({
       </div>
       <div className="mt-8 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
         <div className="min-w-0">
-          <h1 className="max-w-4xl font-serif text-[2.25rem] font-medium leading-[1.08] tracking-[-0.015em] text-ink md:text-5xl">
+          <h1 className="max-w-4xl font-serif text-[2.25rem] font-light leading-[1.08] tracking-[-0.015em] text-ink md:text-5xl">
             {title}
           </h1>
           {lede && (
@@ -75,7 +75,7 @@ export function SectionHeading({
       )}
     >
       {folio && <span className="folio">{folio}</span>}
-      <Tag className="font-serif text-[1.6rem] font-medium leading-tight tracking-[-0.01em] text-ink">
+      <Tag className="font-serif text-[1.6rem] font-light leading-tight tracking-[-0.01em] text-ink">
         {title}
       </Tag>
       {meta && <div className="ml-auto flex items-center gap-3">{meta}</div>}
@@ -98,10 +98,10 @@ export function StatTile({
   return (
     <div className={cn("border border-hairline bg-white px-4 py-3.5", className)}>
       <p className="label-caps text-[10px] text-muted">{label}</p>
-      <p className="mt-2 font-serif text-[1.65rem] font-medium leading-none tracking-[-0.01em] text-ink tabular-nums">
+      <p className="mt-2 font-serif text-[1.65rem] font-light leading-none tracking-[-0.01em] text-ink tabular-nums">
         {value}
       </p>
-      {note && <p className="mt-2 font-mono text-[10.5px] text-muted">{note}</p>}
+      {note && <p className="mt-2 tabular-nums text-[10.5px] text-muted">{note}</p>}
     </div>
   );
 }

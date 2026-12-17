@@ -228,9 +228,9 @@ export function RowsTable({
                       className={cn(
                         "px-3 py-2 align-top",
                         f.kind === "measure"
-                          ? "whitespace-nowrap text-right font-mono tabular-nums"
+                          ? "whitespace-nowrap text-right tabular-nums"
                           : f.kind === "id" || f.kind === "time"
-                            ? "whitespace-nowrap font-mono text-[12px] text-muted"
+                            ? "whitespace-nowrap tabular-nums text-[12px] text-muted"
                             : "min-w-[140px] max-w-[360px]",
                       )}
                     >
@@ -249,7 +249,7 @@ export function RowsTable({
                     key={f.name}
                     className={cn(
                       "border-t border-hairline px-3 py-2",
-                      sums[i] !== null && "text-right font-mono tabular-nums",
+                      sums[i] !== null && "text-right tabular-nums",
                     )}
                   >
                     {sums[i] !== null
@@ -270,7 +270,7 @@ export function RowsTable({
       </div>
       </div>
       {moreRight && (
-        <div className="flex items-center justify-end gap-1.5 border-t border-hairline bg-surface-soft/60 px-3 py-1.5 font-mono text-[10.5px] text-muted">
+        <div className="flex items-center justify-end gap-1.5 border-t border-hairline bg-surface-soft/60 px-3 py-1.5 tabular-nums text-[10.5px] text-muted">
           Scroll sideways for more columns <span aria-hidden="true">→</span>
         </div>
       )}

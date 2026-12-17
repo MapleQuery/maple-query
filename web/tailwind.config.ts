@@ -94,11 +94,12 @@ const config: Config = {
         },
       },
       fontFamily: {
-        // sans: UI, labels, tables. serif/display: headings and reading.
-        // mono: figures, identifiers, small-caps-style labels.
+        // Two families. sans (Plex Sans): headlines, body, answers,
+        // tables, figures. serif/display: kept names, now Plex Sans too.
+        // mono (Plex Mono): buttons and small uppercase UI labels only.
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],
-        serif: ["var(--font-serif)", "Georgia", "serif"],
-        display: ["var(--font-serif)", "Georgia", "serif"],
+        serif: ["var(--font-sans)", "system-ui", "sans-serif"],
+        display: ["var(--font-sans)", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
       letterSpacing: {

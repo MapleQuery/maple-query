@@ -1,26 +1,21 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "@/styles/globals.css";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { ToastProvider } from "@/components/ui/toast";
 import { PostHogProvider } from "@/components/analytics/posthog-provider";
 
-// Three families, one job each (docs/design/visual-language.md):
-// serif for headings and reading, sans for UI, mono for figures/labels.
-// latin-ext so accented names (Québec, Nunavut place names) set in the
-// same face rather than a fallback.
-const serif = Source_Serif_4({
-  subsets: ["latin", "latin-ext"],
-  style: ["normal", "italic"],
-  axes: ["opsz"],
-  variable: "--font-serif",
-  display: "swap",
-});
-
+// Two families (docs/design/visual-language.md): IBM Plex Sans for
+// everything people read (headlines, body, answers, tables, figures) and
+// IBM Plex Mono only for buttons and small uppercase UI labels.
+// --font-serif is an alias of Plex Sans (styles/globals.css) so the old
+// font-serif / font-display classes keep working. latin-ext so accented
+// names (Québec, Nunavut place names) set in the same face.
 const sans = IBM_Plex_Sans({
   subsets: ["latin", "latin-ext"],
-  weight: ["400", "500", "600"],
+  weight: ["300", "400", "500", "600"],
+  style: ["normal", "italic"],
   variable: "--font-sans",
   display: "swap",
 });
@@ -54,7 +49,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${serif.variable} ${sans.variable} ${mono.variable}`}
+      className={`${sans.variable} ${mono.variable}`}
     >
       <body className="min-h-screen bg-canvas font-sans text-body antialiased">
         <a

@@ -36,7 +36,14 @@
 
     /* Paper grain: one small fractal-noise tile, rasterised once and
        repeated. Kept as a variable so cards can reuse it. */
-    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.28  0 0 0 0 0.16  0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    /* Paper texture, two layers, both neutral grey so the stock keeps
+       its own warmth and the grain adds no tan cast:
+       --grain  fine tooth (high-frequency noise), 160px tile;
+       --fibre  slow mottle stretched horizontally like pulp fibre,
+                520px tile. Card stock uses neither, so it reads
+                smoother than the page. */
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.30  0 0 0 0 0.30  0 0 0 0 0.31  0 0 0 0.19 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.028' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.28  0 0 0 0 0.28  0 0 0 0 0.30  0 0 0 0.10 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
   html {
@@ -44,15 +51,30 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     font-feature-settings: "kern" 1;
+    /* No serif: the serif token name aliases Plex Sans so existing
+       font-serif / font-display classes still work. */
+    --font-serif: var(--font-sans);
+    font-family: var(--font-sans), system-ui, sans-serif;
   }
 
-  /* Stock plus grain on the body itself: it scrolls with the page, so
-     there is no fixed layer to repaint and long pages stay grained. */
+  /* Stock colour on the body; the texture sits on one fixed layer behind
+     everything, so it never shimmers or repaints on scroll and adds no
+     layout. A faint grey vignette darkens the sheet's edges. */
   body {
     background-color: var(--paper);
-    background-image: var(--grain);
-    background-size: 180px 180px;
     color: var(--body);
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(ellipse 120% 90% at 50% 40%, transparent 60%, rgba(70, 70, 74, 0.05) 100%),
+      var(--fibre),
+      var(--grain);
+    background-size: 100% 100%, 520px 520px, 160px 160px;
   }
 
   h1,
@@ -80,13 +102,10 @@
 @layer components {
   /* ---- The sheet ---------------------------------------------------- */
 
-  /* A raised sheet of card stock, with its own grain so it doesn't read
-     as a flat screen rectangle sitting on paper. */
+  /* A raised sheet of card stock: smooth, so content on it reads
+     cleanly against the textured page. */
   .paper-card {
     background-color: var(--paper-card);
-    background-image: var(--grain);
-    background-size: 180px 180px;
-    background-blend-mode: multiply;
     border: 1px solid var(--hairline);
   }
 
@@ -200,7 +219,7 @@
   .prose-body h2,
   .prose-body h3,
   .prose-body h4 {
-    font-family: var(--font-serif), Georgia, serif;
+    font-family: var(--font-sans), system-ui, sans-serif;
     color: var(--ink);
     font-weight: 600;
     line-height: 1.25;
@@ -264,7 +283,7 @@
     border-left: 2px solid var(--red);
     padding-left: 0.9em;
     color: var(--body);
-    font-family: var(--font-serif), Georgia, serif;
+    font-family: var(--font-sans), system-ui, sans-serif;
     font-style: italic;
   }
   .prose-body hr {

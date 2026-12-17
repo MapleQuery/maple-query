@@ -147,10 +147,10 @@ export default function DatasetDetailPage() {
                         <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] uppercase text-muted">
                           {d.file_format}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[12.5px] text-ink">
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[12.5px] text-ink">
                           {d.row_count != null ? d.row_count.toLocaleString() : ""}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[12.5px] text-muted">
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums text-[12.5px] text-muted">
                           {d.published_date ?? ""}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
@@ -279,7 +279,7 @@ export default function DatasetDetailPage() {
                           c.description || null
                         )}
                       </td>
-                      <td className="px-4 py-3 font-mono text-[11px] text-muted">
+                      <td className="px-4 py-3 tabular-nums text-[11px] text-muted">
                         {(c.sample_values ?? [])
                           .slice(0, 3)
                           .map((v) => String(v))
@@ -303,7 +303,7 @@ export default function DatasetDetailPage() {
           <section className="mt-14">
             <div className="flex flex-col gap-4 border border-ink bg-white p-6 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 className="font-serif text-2xl font-medium text-ink">
+                <h3 className="font-serif text-2xl font-light text-ink">
                   Ready to query?
                 </h3>
                 <p className="mt-1 text-sm text-muted">

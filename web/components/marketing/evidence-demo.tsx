@@ -68,7 +68,7 @@ export function EvidenceDemo() {
               </span>
             </div>
             <p className="mt-1.5 text-[12.5px] font-medium text-ink">{c.title}</p>
-            <p className="mt-0.5 font-mono text-[10.5px] text-muted">{c.body}</p>
+            <p className="mt-0.5 tabular-nums text-[10.5px] text-muted">{c.body}</p>
           </li>
         ))}
       </ol>

@@ -32,25 +32,34 @@ Rules of thumb:
 4. **Red is rare.** Canadian red marks *the one thing*: the primary
    action, a section's short rule, a citation marker, a stamp. A screen
    with red on everything has no red on anything.
-5. **Serif reads, sans operates, mono counts.** Headings and long-form
-   answers are serif; controls and tables are sans; figures, IDs, labels
-   and folios are mono.
+5. **Two families, no more.** IBM Plex Sans for everything people read;
+   IBM Plex Mono only for buttons and small uppercase UI labels.
 
 ## Type
 
+The rule: **IBM Plex Sans for everything you read, IBM Plex Mono for
+everything you press or scan as a label.** There is no serif.
+
 | Family | Token | Use |
 | -- | -- | -- |
-| Source Serif 4 (opsz) | `font-serif`, `font-display` | Page titles, section heads, answer prose, pull figures. |
-| IBM Plex Sans | `font-sans` (default) | UI, body copy in dense surfaces, table cells. |
-| IBM Plex Mono | `font-mono` | Figures, IDs, dates in tables, `.label-caps`, `.folio`. |
+| IBM Plex Sans 300–600, italic | `font-sans` (default), `font-display`, `font-serif` | Headlines, body, chat answers, tables, figures. `font-serif` / `font-display` are kept names that now point at Plex Sans. |
+| IBM Plex Mono 400–500 | `font-mono` | Nav items, button text, uppercase eyebrows and section labels (`.label-caps`), folios, badges and chips, code and IDs. |
 
-All three load through `next/font` with `latin` + `latin-ext`, so accented
+Do not set running text or numbers in table cells in mono. Figures get
+their alignment from `tabular-nums` (global on tables), not from a
+monospace face.
+
+Hierarchy comes from weight, size, tracking and case:
+
+- headlines: Plex Sans Light (300), large and tight. Hero 56–66px /
+  1.04 at `-0.03em`; page titles 36–48px; section heads 24–40px at
+  `-0.01em`;
+- body and answers: Plex Sans 400 at 15–16px, 1.7 leading for answers;
+- labels: Plex Mono 500, 11px uppercase at `0.12em`.
+
+Both load through `next/font` with `latin` + `latin-ext`, so accented
 names (Québec, Île-du-Prince-Édouard, Nunavummiut place names) set in the
 same face rather than a fallback.
-
-Scale (desktop): hero 56–64px serif / 1.02; page title 40px serif;
-section head 24–28px serif; body 15–16px; table 13–14px; labels 11px mono
-caps at `0.12em` tracking. Tables get tabular, lining figures globally.
 
 ## Colour tokens
 
@@ -121,16 +130,22 @@ there for completeness; past six series, group the tail as "Other" in
 the selected series), which is why it is second rather than first.
 
 Chart furniture: gridlines `hairline`, axes and tick labels `muted` in
-mono 11px, the zero line `ink` at 1px, titles serif. No rounded bar ends
+Plex Sans 11px with tabular figures, the zero line `ink` at 1px, titles
+Plex Sans. No rounded bar ends
 needed; square ends match the rest of the system.
 
 ## Texture and marks
 
 All in `globals.css`:
 
-- `.site-backdrop` — the page: `canvas` plus a fractal-noise grain tile
-  (one ~180px inline SVG, rasterised once) and a faint edge vignette.
-- `.paper-card` — card stock with its own grain for hero objects.
+- `body::before` — the page texture, one fixed layer behind everything
+  (so it never shimmers on scroll): `--fibre`, a slow mottle stretched
+  sideways like pulp fibre (520px tile), over `--grain`, a fine tooth
+  (160px tile), plus a faint grey edge vignette. Both noise layers are
+  neutral grey, so the warm stock colour does the warming and the
+  texture adds no tan cast.
+- `.paper-card` — card stock, smooth (no texture), so content on it reads
+  more cleanly than the page.
 - `.ledger` — ruled foolscap lines; `.dot-field` — a sepia dot grid.
 - `.label-caps` — 11px mono uppercase label. `.folio` — red section
   number ("01").
@@ -154,5 +169,7 @@ paper page could otherwise read as official.
 - `prefers-reduced-motion` disables animation globally.
 - Content never starts hidden. No fade-in-on-scroll and no demo that
   fills in over time: every panel renders complete on first paint.
-- Grain is a single inline SVG tile; no image request, no blend on scroll
-  beyond the fixed backdrop.
+- Texture is two small inline SVG tiles on one fixed layer: no image
+  request, no layout shift, no repaint on scroll. Measured on the
+  textured page, `muted` text stays at 4.7:1 or better and `body` at
+  9.8:1.

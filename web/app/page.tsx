@@ -36,9 +36,9 @@ function Hero() {
 
       <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-4 pb-20 pt-12 md:px-6 md:pb-24 md:pt-16 lg:grid-cols-[1.15fr_0.85fr]">
         <div>
-          <h1 className="max-w-3xl font-serif text-[2.6rem] font-medium leading-[1.04] tracking-[-0.02em] text-ink sm:text-6xl md:text-[4.1rem]">
+          <h1 className="max-w-3xl font-serif text-[2.6rem] font-light leading-[1.04] tracking-[-0.03em] text-ink sm:text-6xl md:text-[4.1rem]">
             Ask hard questions of government data. Get answers you can{" "}
-            <em className="font-normal italic text-coral">cite</em>.
+            <em className="italic text-coral">cite</em>.
           </h1>
           <p className="mt-7 max-w-xl text-[17px] leading-relaxed text-body">
             MapleQuery researches your question in government sources only:
@@ -106,7 +106,7 @@ function HowItWorks() {
       <div className="mx-auto max-w-6xl px-4 py-20 md:px-6 md:py-24">
         <Reveal className="max-w-2xl">
           <span className="rule-red" />
-          <h2 className="mt-4 font-serif text-3xl font-medium tracking-[-0.01em] text-ink md:text-[2.5rem] md:leading-tight">
+          <h2 className="mt-4 font-serif text-3xl font-light tracking-[-0.01em] text-ink md:text-[2.5rem] md:leading-tight">
             How an answer is made
           </h2>
           <p className="mt-3 text-body">
@@ -121,7 +121,7 @@ function HowItWorks() {
                 <StepBand kind={s.band} />
                 <div className="flex flex-1 flex-col p-5">
                   <span className="font-mono text-sm text-muted">{s.n}</span>
-                  <h3 className="mt-4 font-serif text-[22px] font-medium leading-snug text-ink">
+                  <h3 className="mt-4 font-serif text-[22px] font-light leading-snug text-ink">
                     {s.title}
                   </h3>
                   <p className="mt-2 text-sm leading-relaxed text-body">
@@ -217,7 +217,7 @@ function Feature({
             <span className="font-serif text-lg italic text-coral">{folio}.</span>
             <span className="label-caps text-muted">{kicker}</span>
           </p>
-          <h2 className="mt-3 max-w-lg font-serif text-3xl font-medium leading-tight tracking-[-0.01em] text-ink md:text-[2.4rem]">
+          <h2 className="mt-3 max-w-lg font-serif text-3xl font-light leading-tight tracking-[-0.01em] text-ink md:text-[2.4rem]">
             {title}
           </h2>
           <p className="mt-4 max-w-lg leading-relaxed text-body">{body}</p>
@@ -264,7 +264,7 @@ function SourcesBand() {
             {PUBLISHERS.map((p) => (
               <li
                 key={p}
-                className="flex items-center gap-3 border-b border-white/20 py-3.5 font-mono text-[13px] tracking-wide text-[#F1EADB] sm:odd:pr-6"
+                className="flex items-center gap-3 border-b border-white/20 py-3.5 text-[14px] text-[#F1EADB] sm:odd:pr-6"
               >
                 <span aria-hidden="true" className="h-1.5 w-1.5 bg-coral" />
                 {p}

@@ -509,7 +509,7 @@ function EmptyState() {
   return (
     <div className="mx-auto max-w-2xl pt-10 text-center md:pt-16">
       <span className="stamp">Government sources only</span>
-      <h1 className="mt-7 font-serif text-[2.1rem] font-medium leading-tight tracking-[-0.015em] text-ink md:text-5xl">
+      <h1 className="mt-7 font-serif text-[2.1rem] font-light leading-tight tracking-[-0.015em] text-ink md:text-5xl">
         What do you want to know about Canada?
       </h1>
       <p className="mx-auto mt-4 max-w-xl leading-relaxed text-body">

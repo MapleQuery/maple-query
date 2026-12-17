@@ -78,7 +78,7 @@ function LeaderCard({ p, n }: { p: PoliticianCard; n: number }) {
           </span>
           <span className="text-muted">{p.level}</span>
         </div>
-        <h2 className="mt-4 font-serif text-[1.6rem] font-medium leading-tight text-ink group-hover:underline group-hover:decoration-coral group-hover:decoration-1 group-hover:underline-offset-4">
+        <h2 className="mt-4 font-serif text-[1.6rem] font-light leading-tight text-ink group-hover:underline group-hover:decoration-coral group-hover:decoration-1 group-hover:underline-offset-4">
           {p.display_name}
         </h2>
         <p className="mt-1 text-sm leading-snug text-body">{p.current_title}</p>
@@ -96,7 +96,7 @@ function LeaderCard({ p, n }: { p: PoliticianCard; n: number }) {
                 title={`${CATEGORY_SHORT[c]}: ${style.label}${cat.records ? ` (${cat.records} records)` : ""}`}
               >
                 <dt className="text-body">{CATEGORY_SHORT[c]}</dt>
-                <dd className={cn("flex items-center gap-1.5 font-mono text-[11px]", style.className)}>
+                <dd className={cn("flex items-center gap-1.5 tabular-nums text-[11px]", style.className)}>
                   {cat.records ? (
                     <span className="tabular-nums">{cat.records.toLocaleString()}</span>
                   ) : (

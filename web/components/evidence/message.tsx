@@ -26,7 +26,7 @@ export function Message({ role, content, streaming, progress, meta }: MessagePro
     return (
       <div className="mx-auto w-full max-w-3xl animate-rise">
         <p className="label-caps text-[10px] text-muted">Question</p>
-        <p className="mt-1.5 border-l-2 border-ink pl-4 font-serif text-[1.3rem] leading-snug text-ink md:text-[1.45rem]">
+        <p className="mt-1.5 border-l-2 border-ink pl-4 font-light text-[1.3rem] leading-snug tracking-[-0.01em] text-ink md:text-[1.45rem]">
           {content}
         </p>
       </div>
@@ -41,7 +41,7 @@ export function Message({ role, content, streaming, progress, meta }: MessagePro
           <span className="label-caps text-[10px] text-ink">MapleQuery</span>
           <span className="label-caps text-[10px] text-muted">· Answer</span>
         </div>
-        <div className="prose-body prose-answer max-w-none font-serif text-[17px] leading-[1.7] text-body">
+        <div className="prose-body prose-answer max-w-none font-sans text-[16px] leading-[1.7] text-body">
           {content ? (
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}

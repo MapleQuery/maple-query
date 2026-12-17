@@ -510,7 +510,7 @@ function ActiveStepView({
           <p className="font-mono text-[10px] uppercase tracking-wider text-muted">
             Active step
           </p>
-          <h2 className="font-serif text-[1.75rem] font-medium leading-tight text-ink">
+          <h2 className="font-serif text-[1.75rem] font-light leading-tight text-ink">
             {step.status === "ok"
               ? `${step.rowCount.toLocaleString()} rows`
               : truncate(step.reason ?? step.status, 90)}

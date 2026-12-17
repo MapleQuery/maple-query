@@ -24,20 +24,20 @@ export function CostBadge({
     >
       <div className="flex items-center gap-1.5">
         <span className="font-mono uppercase tracking-wider">Cost</span>
-        <span className="font-mono font-semibold text-ink">
+        <span className="tabular-nums font-semibold text-ink">
           {formatDollars(dollars)}
         </span>
       </div>
       {toolCalls != null && (
         <div className="flex items-center gap-1.5">
           <span className="font-mono uppercase tracking-wider">Tools</span>
-          <span className="font-mono font-semibold text-ink">{toolCalls}</span>
+          <span className="tabular-nums font-semibold text-ink">{toolCalls}</span>
         </div>
       )}
       {elapsedMs != null && (
         <div className="flex items-center gap-1.5">
           <span className="font-mono uppercase tracking-wider">Elapsed</span>
-          <span className="font-mono font-semibold text-ink">
+          <span className="tabular-nums font-semibold text-ink">
             {elapsedMs < 1000
               ? `${elapsedMs} ms`
               : `${(elapsedMs / 1000).toFixed(1)} s`}

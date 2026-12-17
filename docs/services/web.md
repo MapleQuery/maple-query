@@ -82,11 +82,13 @@ categorical chart palette, also exposed as CSS variables). `white` is
 re-pointed at card stock (`#FFFCF5`), the radius scale is pulled in to
 0–4px (`rounded-full` stays round), and shadows are flat and warm.
 
-Three families via `next/font/google`, each with one job: **Source Serif
-4** (`font-serif`, `font-display`) for headings and answer prose, **IBM
-Plex Sans** (`font-sans`, the default) for UI and tables, **IBM Plex
-Mono** (`font-mono`) for figures, IDs, dates and `.label-caps` labels.
-All load `latin-ext` so accented names set in the same face.
+Two families via `next/font/google`: **IBM Plex Sans** for everything
+read (headlines in Light, body, chat answers, tables and figures with
+`tabular-nums`) and **IBM Plex Mono** only for buttons, nav and small
+uppercase labels. `font-serif` and `font-display` are kept as names and
+point at Plex Sans. Both load `latin-ext` so accented names set in the
+same face. The page texture is a fixed `body::before` layer of two
+neutral-grey SVG noise tiles (fine grain plus fibre mottle).
 
 Browse pages (`/politicians`, `/datasets`, their detail pages) open with
 `PageHeader` and use `SectionHeading` / `StatTile` from

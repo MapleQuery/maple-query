@@ -392,7 +392,7 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
                 >
                   {c.title}
                 </a>
-                <span className="ml-1 font-mono text-[10px] text-muted">
+                <span className="ml-1 tabular-nums text-[10px] text-muted">
                   {[c.table_id, c.frequency, c.end ? `to ${c.end}` : null]
                     .filter(Boolean)
                     .join(" · ")}
@@ -430,7 +430,7 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
             <span className="group-hover:underline">{card.title}</span>
             <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-muted" />
           </a>
-          <p className="mt-0.5 font-mono text-[10px] text-muted">
+          <p className="mt-0.5 text-[11px] leading-snug text-muted">
             {sourceLine(card, window)}
           </p>
           <div className="mt-2">

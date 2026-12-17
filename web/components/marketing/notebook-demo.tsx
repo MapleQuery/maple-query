@@ -41,7 +41,7 @@ export function NotebookDemo() {
                     <td className="max-w-0 truncate px-3 py-1.5 text-ink" title={r.name}>
                       {r.name}
                     </td>
-                    <td className="w-20 px-3 py-1.5 text-right font-mono tabular-nums text-navy">
+                    <td className="w-20 px-3 py-1.5 text-right tabular-nums text-navy">
                       {billions(r.value)}
                     </td>
                   </tr>

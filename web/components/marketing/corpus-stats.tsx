@@ -44,7 +44,7 @@ export function CorpusStats() {
               {String(i + 1).padStart(2, "0")}
             </span>
             <dt className="label-caps order-3 mt-3 text-ink">{s.label}</dt>
-            <dd className="order-2 mt-3 font-serif text-[2.1rem] font-medium leading-none tracking-[-0.01em] text-ink tabular-nums md:text-[2.6rem]">
+            <dd className="order-2 mt-3 font-serif text-[2.1rem] font-light leading-none tracking-[-0.01em] text-ink tabular-nums md:text-[2.6rem]">
               {s.headline}
             </dd>
             <p className="order-4 mt-1 text-xs text-muted">{s.sublabel}</p>

@@ -56,7 +56,7 @@ export function ExampleQuestions() {
         <Reveal>
           <span className="rule-red" />
           <p className="label-caps mt-4 text-muted">Try one on</p>
-          <h2 className="mt-2 max-w-3xl font-serif text-3xl font-medium leading-tight tracking-[-0.01em] text-ink md:text-[2.5rem]">
+          <h2 className="mt-2 max-w-3xl font-serif text-3xl font-light leading-tight tracking-[-0.01em] text-ink md:text-[2.5rem]">
             Real questions the corpus can answer.
           </h2>
           <p className="mt-3 max-w-xl text-body">

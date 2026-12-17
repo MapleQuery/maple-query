@@ -48,7 +48,7 @@ export function MiniChat() {
                   <span className="truncate text-[11.5px] text-body" title={r.name}>
                     {r.name}
                   </span>
-                  <span className="font-mono text-[11px] tabular-nums text-ink">
+                  <span className="tabular-nums text-[11px] tabular-nums text-ink">
                     {billions(r.value)}
                   </span>
                   <span

@@ -297,7 +297,7 @@ function CategorySection({
                 const note = noteOf.get(r.source_key);
                 return (
                   <tr key={`${r.source_url}-${i}`} className="align-top transition-colors hover:bg-white/70">
-                    <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-[11.5px] text-muted">
+                    <td className="whitespace-nowrap py-2.5 pr-4 tabular-nums text-[11.5px] text-muted">
                       {recordDate(r)}
                     </td>
                     <td className="whitespace-nowrap py-2.5 pr-4 text-xs capitalize text-body">{typeLabel(r.record_type)}</td>
@@ -309,7 +309,7 @@ function CategorySection({
                         </span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pr-4 text-right font-mono text-[13px] text-ink">
+                    <td className="whitespace-nowrap py-2.5 pr-4 text-right tabular-nums text-[13px] text-ink">
                       {money(r.amount_cad)}
                       {r.is_cumulative && <span className="block text-[10px] text-muted">cumulative</span>}
                     </td>
