@@ -141,6 +141,9 @@ export interface ChartOverrides {
   legendPosition?: "top" | "bottom";
   /** Caption under the category axis. Empty or absent: none. */
   categoryAxisLabel?: string;
+  /** Numbers drawn together, chosen by hand: lines, stacked parts or
+   * side-by-side bars. Absent: the inferred series. */
+  series?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -485,12 +488,18 @@ export function resolveChartSpec(
     // Inference declining is not a veto. A user who names both columns
     // has said more than the heuristic could work out.
     if (category && value) {
+      let type: ChartType = overrides?.type ?? "bar";
+      const picked = (overrides?.series ?? []).filter((c) => columns.has(c)).slice(0, MAX_SERIES);
+      const many = picked.length >= 2 && type !== "table" && value !== COUNT_COLUMN;
+      // A stack needs its parts: without two picked, it is a plain bar.
+      if (type === "stacked" && !many) type = "bar";
+      const seriesColumns = many ? picked : [value];
       return {
-        type: overrides?.type ?? "bar",
+        type,
         categoryColumn: category,
-        valueColumn: value,
-        aggregate: value === COUNT_COLUMN ? "count" : (overrides?.aggregate ?? "sum"),
-        seriesColumns: [value],
+        valueColumn: seriesColumns[0],
+        aggregate: value === COUNT_COLUMN ? "count" : seriesColumns.length > 1 ? "sum" : (overrides?.aggregate ?? "sum"),
+        seriesColumns,
       };
     }
     return null;
@@ -506,10 +515,16 @@ export function resolveChartSpec(
   else if (inferred.type === "stacked" && categoryColumn !== inferred.categoryColumn && !value) type = "stacked";
   else type = isSeries(rows, categoryColumn) && (ctx?.source === "statcan" || groupCount(rows, categoryColumn) > 12) ? "line" : "bar";
 
-  // Which numbers: a stacked chart draws its parts; a multi-series line
-  // keeps its series unless the user picked one number.
+  // Which numbers: series picked by hand win; a stacked chart draws its
+  // parts; a multi-series line keeps its series unless the user picked
+  // one number.
+  const picked = (overrides?.series ?? []).filter((c) => columns.has(c)).slice(0, MAX_SERIES);
   let seriesColumns: string[];
-  if (type === "stacked") {
+  if (picked.length >= 2 && type !== "table") {
+    seriesColumns = picked;
+  } else if (picked.length === 1 && type !== "stacked") {
+    seriesColumns = picked;
+  } else if (type === "stacked") {
     const fields = profileFields(rows);
     const parts = componentColumns(rows, fields, ctx);
     const multi = seriesMeasureColumns(fields, ctx);

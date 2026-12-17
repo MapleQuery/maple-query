@@ -260,7 +260,12 @@ function markdownNodes(
       const rows: string[][] = [];
       i += 2;
       while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) {
-        rows.push(split(lines[i]));
+        // Every row as wide as the header, as GFM renders it: answers
+        // sometimes add a trailing citation cell, and pdfmake never
+        // settles a table whose rows are wider than its columns.
+        const cells = split(lines[i]).slice(0, columns.length);
+        while (cells.length < columns.length) cells.push("");
+        rows.push(cells);
         i += 1;
       }
       i -= 1;

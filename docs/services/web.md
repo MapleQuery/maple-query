@@ -130,10 +130,9 @@ restores the earlier add-and-stay behaviour.
   and goes there. Opening the same answer twice does not add it twice.
   The menu: add and stay, a new notebook, or a recent one.
 - An answer moves as *finished* blocks: the question, the answer with
-  its citations, its data, and a chart for each dataset worth one
-  (`chartBlocksFor`: the last dataset first, at most three, none for a
-  single group). Nothing re-runs, so the notebook shows the numbers just
-  read, at no second cost.
+  its citations, its data, and the charts `planCharts` picks
+  (`lib/chart-plan.ts`, see "Which charts" below). Nothing re-runs, so
+  the notebook shows the numbers just read, at no second cost.
 - Every `source_data` the turn produced becomes a `ResultDataset`
   (`lib/datasets.ts`), carrying the publisher's units, plain labels,
   coverage (period, as-of, completeness from `tool_result.coverage`),
@@ -325,6 +324,29 @@ Word writers rasterise. They cannot disagree.
 - No pie. A **table** is always available, and is the only form when a
   chart would mislead (one group).
 
+**Which charts** (`planCharts`, tested in `web/tests/chart-plan.test.ts`).
+No chart beats a junk chart; at most three, most relevant first:
+
+1. A table in the answer's Markdown that matches a tool dataset (same
+   row labels, same figures within 2%) decides the measure and the rows:
+   the chart draws the column the table is sorted by, filtered to the
+   groups the table lists. The numbers drawn are still the tool's.
+2. Otherwise a cited dataset whose measure matches the question's words.
+   Subcategory columns stack only when they sum to a total column in
+   every row (`componentColumns`).
+3. Otherwise no chart. A web-only answer gets none.
+
+A ranking is drawn only from rows ranked by the drawn measure
+(`ResultDataset.rankedBy`, from the query's sort) or holding every
+group (`allGroups`); never from a partial or unsorted slice. Record
+counts chart only when the question asks how many.
+
+**Magnitude**: a column name or header that carries one (`_kdollars`,
+`_thousands`, `_millions`, `($000)`, `x 1,000`) is scaled to base units
+before drawing (`columnMagnitude`, `ChartContext.scales`) and dropped
+from the label. StatCan values are not rescaled: the backend's
+`scale_value` already applied the scalar factor.
+
 **Numbers** (`lib/number-format.ts`): `$703M`, `$42.7M`, `$4,938` in
 full under $10K, `6.3%`, fiscal years as `2024–25`, one tick scale per
 axis on 1/2/2.5/5 steps. Values are never recomputed beyond summing rows
@@ -358,12 +380,35 @@ at line ends and bar tips, tabular numerals. The chart is drawn at the
 width it is shown, so labels stay legible on a phone.
 
 **Editing** writes `ChartOverrides` only, so an untouched chart keeps
-the inference and a re-run re-infers: type (only forms that fit), sort,
-top 5/10/all, measure and grouping ("Show … by … from …", which also
-switches dataset), series chips that hide/show, title and subtitle
-edited in place, axis label, value labels, legend (downloads), size
-S/M/L, reset. Controls appear on hover or keyboard focus; everything is
-reachable by keyboard and every change is one undo step. Per chart:
+the inference and a re-run re-infers. The hover toolbar keeps the quick
+controls (type, sort, top N, size, download); **Edit** opens one editor
+(`components/notebook/chart-editor.tsx`, state mapping in
+`lib/chart-editor.ts`, tested in `web/tests/chart-editor.test.ts`),
+inline under the chart and a bottom sheet under 640px:
+
+- type (bar, column, line, stacked bar, table; a form that does not fit
+  is disabled with the reason), table, category field, value field with
+  its unit, series for line/stacked (same unit only);
+- combine rows: none, sum, average, count. Sum and average only for
+  additive units (dollars, counts), and the chart then says so;
+- filter: include/exclude groups, or a period range on a time axis;
+  sort and top N;
+- title, subtitle, both axis labels, value labels, legend top/bottom/off,
+  number format (auto, K/M/B, full, %);
+- highlight one category in red with the rest in ink; short notes
+  pinned to a bar or point; reset.
+
+The source line and coverage notes are not editable. Every change is
+one undo step (text coalesces), persists with the notebook, and reaches
+every export through `resolveChart`.
+
+**Adding a chart**: the insert row's **Chart** lists every table in the
+notebook (`notebookTables`: tool datasets with numbers, plus tables
+parsed from answers, `answer:<n>`), and each Data table and each table
+in an answer has **Add chart**. The new chart opens drawn with
+`defaultChartOverrides` (subtotal rows excluded) and its editor open.
+A chart of an answer table draws the answer's printed figures and says
+so in its source line. No new queries. Per chart:
 **PNG** (2×), **SVG**, **CSV** (the drawn numbers, unformatted, UTF-8
 with BOM).
 

@@ -17,11 +17,13 @@
 
 import type { Unit } from "./number-format";
 import type { ResultDataset } from "./datasets";
-import { columnMagnitude } from "./fields";
+import { columnMagnitude, stripMagnitude } from "./fields";
 
 export interface AnswerTable {
   headers: string[];
   rows: string[][];
+  /** 1-based line of the header row in the Markdown, as remark counts. */
+  line?: number;
 }
 
 const SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
@@ -55,7 +57,7 @@ export function parseMarkdownTables(markdown: string): AnswerTable[] {
       while (row.length < headers.length) row.push("");
       rows.push(row.slice(0, headers.length));
     }
-    if (headers.length >= 2 && rows.length > 0) out.push({ headers, rows });
+    if (headers.length >= 2 && rows.length > 0) out.push({ headers, rows, line: i + 1 });
     i = j - 1;
   }
   return out;
@@ -160,7 +162,8 @@ export function answerTableDataset(
   // dropped rather than offered as something to chart.
   const kept = cols.filter((c) => !c.ordinal);
   for (const c of kept) {
-    labels[c.key] = c.header;
+    // "Estimates ($000)" is drawn in dollars, so the label drops the "($000)".
+    labels[c.key] = c.scale !== 1 ? stripMagnitude(c.header) || c.header : c.header;
     if (c.numeric) units[c.key] = c.unit;
   }
   const rows = t.rows.map((r) => {

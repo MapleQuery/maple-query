@@ -193,6 +193,43 @@ export function answerDatasets(block: StoredNotebookBlockQuery | null): ResultDa
     .filter((d): d is ResultDataset => d !== null);
 }
 
+/** A table a chart can be made from: a tool result or a table printed in an answer. */
+export interface NotebookTable {
+  sourceBlockId: string;
+  datasetId: string;
+  /** The question it answers. */
+  question: string;
+  /** "Proactive Disclosure - Travel Expenses — by department, 2024–25". */
+  label: string;
+  kind: "data" | "answer";
+  rows: number;
+}
+
+/** Every table in the notebook with at least one number to chart. */
+export function notebookTables(blocks: StoredNotebookBlock[]): NotebookTable[] {
+  const out: NotebookTable[] = [];
+  for (const b of blocks) {
+    if (b.type !== "query" || !b.result) continue;
+    const question = b.question.trim() || "Untitled question";
+    for (const d of b.result.datasets ?? []) {
+      const numeric = d.rows.some((r) => Object.values(r).some((v) => typeof v === "number" || (typeof v === "string" && /^-?[\d,.]+$/.test(v.trim()) && v.trim() !== "")));
+      if (!numeric) continue;
+      out.push({
+        sourceBlockId: b.id,
+        datasetId: d.id,
+        question,
+        label: [d.title, d.label].filter(Boolean).join(" — "),
+        kind: "data",
+        rows: d.rows.length,
+      });
+    }
+    for (const d of answerDatasets(b)) {
+      out.push({ sourceBlockId: b.id, datasetId: d.id, question, label: d.label, kind: "answer", rows: d.rows.length });
+    }
+  }
+  return out;
+}
+
 export interface ResolvedChart {
   dataset: ResultDataset;
   ctx?: ChartContext;
@@ -255,6 +292,10 @@ export function resolveChart(
     source: sourceLine,
     notes: [
       ...modelNotes(model),
+      // Series stacked by hand are not known to be parts of one whole.
+      ...(spec.type === "stacked" && (block.overrides?.series?.length ?? 0) > 1
+        ? ["Stacked as chosen: each bar's length adds the series together."]
+        : []),
       // The tool's "showing 10 of the groups" is about its query, and
       // reads as a contradiction beside the chart's own "Showing 5 of 10".
       ...(dataset.notes ?? []).map((n) =>

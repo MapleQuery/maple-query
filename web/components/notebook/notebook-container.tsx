@@ -45,7 +45,7 @@ import { MarkdownLink } from "@/components/evidence/markdown-link";
 import { streamChat } from "@/lib/sse";
 import { EMPTY_RESULT_ROWS, mergeRowsFrame, seedPreviewRows } from "@/lib/result-rows";
 import { getCachedDatasetTitles, rememberDatasetTitles, useDatasetTitles } from "@/lib/dataset-titles";
-import { cn, uuid } from "@/lib/utils";
+import { cn, truncate, uuid } from "@/lib/utils";
 import { SqlBlock } from "@/components/evidence/sql-block";
 import { RowsTable } from "@/components/evidence/rows-table";
 import { DatasetChip } from "@/components/evidence/dataset-chip";
@@ -65,7 +65,16 @@ import {
   type Selection,
 } from "@/lib/prose";
 import { ChartBlock, ChartIcon } from "./chart-block";
-import { chartableSources, hiddenBlockCount, migrateInlineCharts } from "@/lib/notebook";
+import {
+  chartDataset,
+  chartableSources,
+  hiddenBlockCount,
+  migrateInlineCharts,
+  notebookTables,
+  type NotebookTable,
+} from "@/lib/notebook";
+import { defaultChartOverrides } from "@/lib/chart-plan";
+import { answerTableDataset, parseMarkdownTables } from "@/lib/answer-tables";
 import { NOTEBOOK_FIRST } from "@/lib/workspace";
 import { downloadBlob } from "./download";
 import { citedSources, sourceCitation } from "@/lib/turn-to-block";
@@ -268,14 +277,42 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     setBlocks(blocks, { history: false });
   };
 
-  const insertChart = (sourceBlockId: string) => {
+  /** The chart just added by hand: it opens with its editor. */
+  const [justAddedChart, setJustAddedChart] = React.useState<string | null>(null);
+
+  /**
+   * A new chart of one table, already drawn with the best default, with
+   * its editor open. Lands at `atIndex` (the insert row), or after the
+   * charts already under its question.
+   */
+  const addChart = (sourceBlockId: string, datasetId?: string, atIndex?: number) => {
     const cur = nbRef.current;
     if (!cur) return;
-    const idx = cur.blocks.findIndex((b) => b.id === sourceBlockId);
-    if (idx === -1) return;
+    const src = cur.blocks.findIndex((b) => b.id === sourceBlockId);
+    if (src === -1) return;
+    const source = cur.blocks[src];
+    const dataset = source.type === "query" ? chartDataset(source, datasetId) : null;
+    const overrides = dataset ? defaultChartOverrides(dataset) : undefined;
+    let at = atIndex;
+    if (at === undefined) {
+      at = src + 1;
+      while (at < cur.blocks.length) {
+        const b = cur.blocks[at];
+        if (b.type !== "chart" || b.sourceBlockId !== sourceBlockId) break;
+        at += 1;
+      }
+    }
+    const block: StoredNotebookBlock = {
+      type: "chart",
+      id: uuid(),
+      sourceBlockId,
+      ...(datasetId ? { datasetId } : {}),
+      ...(overrides ? { overrides } : {}),
+    };
     const blocks = [...cur.blocks];
-    blocks.splice(idx + 1, 0, { type: "chart", id: uuid(), sourceBlockId });
+    blocks.splice(at, 0, block);
     setBlocks(blocks);
+    setJustAddedChart(block.id);
   };
 
   /** Every finished answer of a saved conversation, appended in order. */
@@ -347,7 +384,8 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
 
   const hiddenCount = hiddenBlockCount(nb);
   const exportableCount = nb.blocks.length - hiddenCount;
-  const canChart = chartableSources(nb.blocks).length > 0;
+  const tables = notebookTables(nb.blocks);
+  const canChart = tables.length > 0;
   const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 
   return (
@@ -482,7 +520,13 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
               <div onDragOver={(e) => dragId && e.preventDefault()}>
                 {nb.blocks.map((b, i) => (
                   <React.Fragment key={b.id}>
-                    <BlockInsert onAdd={(kind) => addBlock(kind, i)} canChart={canChart} active={dragId !== null && dropAt === i} />
+                    <BlockInsert
+                      onAdd={(kind) => addBlock(kind, i)}
+                      tables={tables}
+                      onAddChart={(t) => addChart(t.sourceBlockId, t.datasetId, i)}
+                      canChart={canChart}
+                      active={dragId !== null && dropAt === i}
+                    />
                     <NotebookBlock
                       block={b}
                       blocks={nb.blocks}
@@ -493,7 +537,8 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                       onRemove={() => removeBlock(b.id)}
                       onToggleHidden={() => updateBlock(b.id, (x) => ({ ...x, hidden: !x.hidden }))}
                       onUpdate={updateBlock}
-                      onInsertChart={insertChart}
+                      onAddChart={(id, ds) => addChart(id, ds)}
+                      startEditing={b.id === justAddedChart}
                       onRunFinished={onRunFinished}
                       onDragStart={() => setDragId(b.id)}
                       onDragEnd={() => {
@@ -510,6 +555,8 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                 ))}
                 <BlockInsert
                   onAdd={(kind) => addBlock(kind, nb.blocks.length)}
+                  tables={tables}
+                  onAddChart={(t) => addChart(t.sourceBlockId, t.datasetId, nb.blocks.length)}
                   canChart={canChart}
                   active={dragId !== null && dropAt === nb.blocks.length}
                 />
@@ -662,20 +709,29 @@ function NotebookEmpty({
 
 function BlockInsert({
   onAdd,
+  tables,
+  onAddChart,
   canChart,
   active,
 }: {
   onAdd: (k: BlockKind) => void;
+  /** Tables a chart could be made from. */
+  tables: NotebookTable[];
+  onAddChart: (t: NotebookTable) => void;
   canChart: boolean;
   /** A dragged block would land here. */
   active: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
+  const [picking, setPicking] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+      if (!ref.current?.contains(e.target as Node)) {
+        setOpen(false);
+        setPicking(false);
+      }
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
@@ -693,7 +749,16 @@ function BlockInsert({
     </button>
   );
   return (
-    <div ref={ref} className="group/insert relative h-6 sm:h-8" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+    <div
+      ref={ref}
+      className="group/insert relative h-6 sm:h-8"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          setOpen(false);
+          setPicking(false);
+        }
+      }}
+    >
       <div className={cn("absolute inset-x-0 top-1/2 h-px transition-colors", active ? "h-0.5 bg-navy" : "bg-transparent group-hover/insert:bg-hairline")} />
       <div className="relative flex h-full items-center justify-center">
         <button
@@ -708,15 +773,89 @@ function BlockInsert({
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
-        {open && (
+        {open && !picking && (
           <div className="absolute top-7 z-10 flex gap-0.5 border border-hairline bg-white p-1 shadow-md">
             {item("prose", <FileText className="h-3.5 w-3.5" />, "Text")}
             {item("query", <MessageSquare className="h-3.5 w-3.5" />, "Question")}
-            {canChart && item("chart", <ChartIcon className="h-3.5 w-3.5" />, "Chart")}
+            {canChart && (
+              <button
+                type="button"
+                onClick={() => setPicking(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none"
+              >
+                <ChartIcon className="h-3.5 w-3.5" /> Chart
+              </button>
+            )}
           </div>
+        )}
+        {open && picking && (
+          <TablePicker
+            tables={tables}
+            onPick={(t) => {
+              onAddChart(t);
+              setOpen(false);
+              setPicking(false);
+            }}
+          />
         )}
       </div>
     </div>
+  );
+}
+
+/** "Chart which table?": every table in the notebook, by question. */
+function TablePicker({ tables, onPick }: { tables: NotebookTable[]; onPick: (t: NotebookTable) => void }) {
+  const first = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => first.current?.focus(), []);
+  const byQuestion = new Map<string, NotebookTable[]>();
+  for (const t of tables) byQuestion.set(t.sourceBlockId, [...(byQuestion.get(t.sourceBlockId) ?? []), t]);
+  let n = 0;
+  return (
+    <div
+      role="menu"
+      aria-label="Chart which table?"
+      className="absolute top-7 z-20 max-h-80 w-[min(26rem,calc(100vw-2rem))] overflow-y-auto border border-ink bg-white text-left shadow-md"
+    >
+      <p className="label-caps border-b border-hairline px-3 py-2 text-[10px] text-muted">Chart which table?</p>
+      {[...byQuestion.values()].map((group) => (
+        <div key={group[0].sourceBlockId} className="border-b border-hairline last:border-b-0">
+          <p className="px-3 pt-2 text-xs font-medium text-ink">{truncate(group[0].question, 80)}</p>
+          {group.map((t) => {
+            const isFirst = n++ === 0;
+            return (
+              <button
+                key={t.datasetId}
+                ref={isFirst ? first : undefined}
+                type="button"
+                role="menuitem"
+                onClick={() => onPick(t)}
+                className="flex w-full items-baseline justify-between gap-3 px-3 py-1.5 text-left text-sm text-body hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none"
+              >
+                <TableLabel table={t} />
+                <span className="label-caps shrink-0 text-[10px] text-muted">{t.rows} rows</span>
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What sets a table apart first ("by department, 2025"), its dataset under it. */
+function TableLabel({ table }: { table: NotebookTable }) {
+  const cut = table.label.lastIndexOf(" — ");
+  const [lead, under] =
+    table.kind === "answer"
+      ? [table.label, "Table in the answer"]
+      : cut > 0
+        ? [table.label.slice(cut + 3), table.label.slice(0, cut)]
+        : [table.label, ""];
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate">{lead}</span>
+      {under && <span className="truncate text-xs text-muted">{under}</span>}
+    </span>
   );
 }
 
@@ -730,7 +869,8 @@ function NotebookBlock({
   onRemove,
   onToggleHidden,
   onUpdate,
-  onInsertChart,
+  onAddChart,
+  startEditing,
   onRunFinished,
   onDragStart,
   onDragEnd,
@@ -745,7 +885,8 @@ function NotebookBlock({
   onRemove: () => void;
   onToggleHidden: () => void;
   onUpdate: UpdateBlock;
-  onInsertChart: (sourceBlockId: string) => void;
+  onAddChart: (sourceBlockId: string, datasetId?: string) => void;
+  startEditing: boolean;
   onRunFinished: (blockId: string) => void;
   onDragStart: () => void;
   onDragEnd: () => void;
@@ -845,13 +986,13 @@ function NotebookBlock({
             onChangeOverrides={(overrides, opts) =>
               onUpdate(block.id, (b) => (b.type === "chart" ? { ...b, overrides } : b), opts)
             }
+            startEditing={startEditing}
           />
         ) : (
           <QueryBlock
             block={block}
-            hasChart={blocks.some((b) => b.type === "chart" && b.sourceBlockId === block.id)}
             onUpdate={onUpdate}
-            onInsertChart={onInsertChart}
+            onAddChart={onAddChart}
             onRunFinished={onRunFinished}
           />
         )}
@@ -966,15 +1107,13 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
 
 function QueryBlock({
   block,
-  hasChart,
   onUpdate,
-  onInsertChart,
+  onAddChart,
   onRunFinished,
 }: {
   block: StoredNotebookBlockQuery;
-  hasChart: boolean;
   onUpdate: UpdateBlock;
-  onInsertChart: (sourceBlockId: string) => void;
+  onAddChart: (sourceBlockId: string, datasetId?: string) => void;
   onRunFinished: (blockId: string) => void;
 }) {
   const [draft, setDraft] = React.useState(block.question);
@@ -1213,7 +1352,7 @@ function QueryBlock({
 
       {block.state === "done" && block.result && (
         <div className="space-y-3">
-          {block.result.assistantText && <Answer text={block.result.assistantText} />}
+          {block.result.assistantText && <Answer text={block.result.assistantText} onChartTable={(id) => onAddChart(block.id, id)} />}
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
             {cited.length > 0 && (
@@ -1251,13 +1390,13 @@ function QueryBlock({
                   {showData ? "Hide data" : `Data${datasets.length > 1 ? ` (${datasets.length} tables)` : rows.length ? ` (${rows.length} rows)` : ""}`}
                 </button>
               )}
-              {chartable && !hasChart && (
+              {chartable && (
                 <button
                   type="button"
-                  onClick={() => onInsertChart(block.id)}
+                  onClick={() => onAddChart(block.id, datasets.at(-1)?.id)}
                   className="inline-flex items-center gap-1 px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
                 >
-                  <ChartIcon className="h-3.5 w-3.5" /> Chart this
+                  <ChartIcon className="h-3.5 w-3.5" /> Add chart
                 </button>
               )}
             </span>
@@ -1268,14 +1407,24 @@ function QueryBlock({
               {datasets.length > 1
                 ? datasets.map((d) => (
                     <div key={d.id} className="space-y-1.5">
-                      <p className="text-xs font-medium text-body">
-                        {d.title}
-                        {d.label && <span className="font-normal text-muted"> · {d.label}</span>}
-                      </p>
+                      <div className="flex items-baseline justify-between gap-3">
+                        <p className="text-xs font-medium text-body">
+                          {d.title}
+                          {d.label && <span className="font-normal text-muted"> · {d.label}</span>}
+                        </p>
+                        <AddChartLink onClick={() => onAddChart(block.id, d.id)} />
+                      </div>
                       <RowsTable rows={d.rows} maxRows={200} totals />
                     </div>
                   ))
-                : rows.length > 0 && <RowsTable rows={rows} maxRows={200} totals />}
+                : rows.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="flex justify-end">
+                        <AddChartLink onClick={() => onAddChart(block.id, datasets[0]?.id)} />
+                      </div>
+                      <RowsTable rows={rows} maxRows={200} totals />
+                    </div>
+                  )}
               {block.result.sql && <SqlBlock sql={block.result.sql} status="accepted" />}
             </div>
           )}
@@ -1294,7 +1443,30 @@ function QueryBlock({
   );
 }
 
-function Answer({ text }: { text: string }) {
+function AddChartLink({ onClick, label = "Add chart" }: { onClick: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex shrink-0 items-center gap-1 border border-hairline bg-white px-2 py-1 font-mono text-[10px] uppercase tracking-[0.08em] text-ink hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+    >
+      <ChartIcon className="h-3 w-3" /> {label}
+    </button>
+  );
+}
+
+function Answer({ text, onChartTable }: { text: string; onChartTable?: (datasetId: string) => void }) {
+  // Tables with a number in them can be charted; markdown renders them in
+  // the same order `parseMarkdownTables` reads them.
+  // Keyed by the line the table starts on, which remark reports on each
+  // node: a render counter would drift under React's double render.
+  const chartableByLine = React.useMemo(() => {
+    const out = new Map<number, number>();
+    parseMarkdownTables(text).forEach((t, i) => {
+      if (t.line && answerTableDataset(t, i, undefined)) out.set(t.line, i);
+    });
+    return out;
+  }, [text]);
   return (
     <div className="prose-body text-[15px] leading-relaxed text-body [&_table]:my-3 [&_table]:w-full [&_table]:text-sm [&_td]:border-b [&_td]:border-hairline [&_td]:py-1 [&_td]:pr-3 [&_th]:border-b [&_th]:border-ink/60 [&_th]:py-1 [&_th]:pr-3 [&_th]:text-left [&_th]:font-medium">
       <ReactMarkdown
@@ -1302,11 +1474,21 @@ function Answer({ text }: { text: string }) {
         components={{
           a: MarkdownLink,
           // Wide tables scroll inside the sheet instead of past its edge.
-          table: ({ children }) => (
-            <div className="-mx-1 overflow-x-auto px-1">
-              <table>{children}</table>
-            </div>
-          ),
+          table: ({ children, node }) => {
+            const i = chartableByLine.get(node?.position?.start.line ?? -1);
+            return (
+              <div className="my-3">
+                <div className="-mx-1 overflow-x-auto px-1">
+                  <table className="!my-0">{children}</table>
+                </div>
+                {onChartTable && i !== undefined && (
+                  <div className="mt-1.5 flex justify-end">
+                    <AddChartLink label="Chart this table" onClick={() => onChartTable(`answer:${i}`)} />
+                  </div>
+                )}
+              </div>
+            );
+          },
         }}
       >
         {text}

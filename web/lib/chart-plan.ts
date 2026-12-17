@@ -271,3 +271,37 @@ export function planCharts(input: {
     .slice(0, MAX_AUTO_CHARTS)
     .map(({ datasetId, overrides, reason }) => ({ datasetId, ...(overrides ? { overrides } : {}), reason }));
 }
+
+/**
+ * Overrides that make a hand-picked table draw at once: none when the
+ * inference already charts it, otherwise the first grouping and the
+ * number the tool ranked by (or the first number), top ten.
+ */
+export function defaultChartOverrides(d: ResultDataset): ChartOverrides | undefined {
+  const ctx = chartContext(d);
+  const inferred = inferChartSpec(d.rows, ctx);
+  let out: ChartOverrides | undefined;
+  let category = inferred?.categoryColumn;
+  if (!inferred) {
+    const fields = profileFields(d.rows);
+    const options = categoryOptions(d.rows, fields, ctx);
+    const pick =
+      options.find((o) => fields.some((f) => f.name === o.key && (f.kind === "category" || f.kind === "time"))) ?? options[0];
+    const measures = fields.filter((f) => f.kind === "measure").map((f) => f.name);
+    const value = d.rankedBy && measures.includes(d.rankedBy) ? d.rankedBy : measures[0];
+    if (!pick || !value) return undefined;
+    category = pick.key;
+    out = { categoryColumn: pick.key, valueColumn: value, type: "bar", topN: 10 };
+  }
+  // A table that prints its subtotals beside its parts ("Operating
+  // expenses total") would rank the total against the parts. The totals
+  // start out excluded; the editor's checklist brings them back.
+  if (category && d.rows.every((r) => Object.prototype.hasOwnProperty.call(r, category))) {
+    const keys = [...new Set(d.rows.map((r) => String(r[category] ?? "")))];
+    const totals = keys.filter((k) => TOTAL_ROW.test(k));
+    if (totals.length > 0 && keys.length - totals.length >= 2) out = { ...out, exclude: totals };
+  }
+  return out;
+}
+
+const TOTAL_ROW = /^(grand\s+)?total\b|\btotal$|\btotals?\s*\(|^all\s/i;
