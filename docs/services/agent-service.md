@@ -1,6 +1,6 @@
 # services/agent-service
 
-FastAPI wrap around the `semantic-enrich` 5.1 agent loop. Deployed to Cloud Run in `us-central1`; exposes SSE `/chat`, a public `/sql/run`, dataset browsing endpoints, and health probes to the web app.
+FastAPI wrap around the `semantic-enrich` agent (the best-effort turn pipeline; see [ARCHITECTURE](../../ARCHITECTURE.md#how-a-question-is-answered)). Deployed to Cloud Run in `us-central1`; exposes SSE `/chat`, the `/politicians` profile endpoints, a public `/sql/run`, dataset browsing endpoints, and health probes to the web app.
 
 Almost no business logic lives here — the routes marshal HTTP↔loop, enforce the bearer-token check, and stream the loop's typed events as SSE frames. The loop, tools, cache, event schema, guard, and executor all live in the sibling `services/semantic-enrich` package and are imported directly (path dependency via `tool.uv.sources`).
 
@@ -21,6 +21,8 @@ services/agent-service/
 │       ├── chat.py       # POST /chat (SSE)
 │       ├── sql.py        # POST /sql/run
 │       ├── datasets.py   # GET /datasets, /datasets/{id}, /datasets/{id}/columns
+│       ├── corpus.py     # GET /corpus/stats
+│       ├── politicians.py # GET /politicians, /politicians/{slug}
 │       └── health.py     # GET /healthz, /readyz
 └── tests/                # auth / cors / chat / sql / datasets / health / startup
 ```
@@ -35,6 +37,8 @@ services/agent-service/
 | GET    | `/datasets/{package_id}`          | Bearer | Single semantic row by exact `package_id` (title, summary, grain, measures, dimensions, coverage). The detail page uses this instead of searching its own UUID via `?q=`, which rarely returned the row. 404 when unknown. |
 | GET    | `/datasets/{package_id}/columns`  | Bearer | Per-package column list from `semantic.columns`.                                                     |
 | GET    | `/datasets/{package_id}/documents`| Bearer | Loaded source files from `raw.documents` (title, `source_url` download link, format, rows, published date). `is_representative` marks the doc the enrichment pass described, read back from `semantic.datasets.representative_document_id`. Downloads link straight to open.canada.ca — never proxied through this service. |
+| GET    | `/politicians`                    | Bearer | The PM and 13 premiers with a coverage status per category, from the curated profile tables. Same functions as the agent's `politician_profile` tool. |
+| GET    | `/politicians/{slug}`             | Bearer | One leader's profile: offices, per-category sources with status and reason, totals and newest records with government `source_url`s. |
 | GET    | `/healthz`                        | —      | Cloud Run liveness. Always 200.                                                                      |
 | GET    | `/readyz`                         | —      | OpenAI + BQ + snapshot canary. 503 if any fails. Cloud Run startup probe.                            |
 
@@ -73,7 +77,7 @@ Two settings layers:
 - **Timeouts**: Cloud Run request 300s; loop wall-clock `WHENRICH_AGENT_TURN_TIMEOUT_SECONDS` (75s hard), research wraps up at 40s — the loop's own cap wins by design.
 - **Image**: `gcr.io/<project>/agent-service:<sha>`. Multi-stage Dockerfile at repo root context; `uv sync --frozen --no-dev` in the builder, runtime image runs as non-root.
 
-Terraform is `infra/terraform/agent_service.tf`. IAM grants: `roles/bigquery.dataViewer` on `raw` + `semantic`, `roles/bigquery.jobUser` on the project, `roles/secretmanager.secretAccessor` on `openai-api-key` and `mqagent-api-token`, `roles/logging.logWriter` for stdout → Cloud Logging.
+Terraform is `infra/terraform/agent_service.tf`. IAM grants: `roles/bigquery.dataViewer` on `raw` + `semantic` (and on `facts` and `curated`, granted by `infra/scripts/apply_stream_b.sh` / `apply_stream_c.sh`), `roles/bigquery.jobUser` on the project, `roles/secretmanager.secretAccessor` on `openai-api-key` and `mqagent-api-token`, `roles/logging.logWriter` for stdout → Cloud Logging.
 
 ## Local dev
 
@@ -104,15 +108,18 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/datasets | jq .
 
 CD is wired via `.github/workflows/deploy-agent-service.yml`. On push to `main` touching `services/agent-service/**` or `services/semantic-enrich/**`:
 
-1. Run `ruff`, `mypy --strict`, `pytest` against the agent-service tree.
+1. Run `ruff`, `mypy --strict`, `pytest` against the agent-service tree, and `ruff` + the unit suite against semantic-enrich.
 2. Build the image with the Dockerfile (context = repo root).
 3. Push to Artifact Registry (`us-central1-docker.pkg.dev/<project>/agent-service/agent-service:<sha>`).
 4. `gcloud run services update agent-service --image=<sha>`.
-5. Poll `/readyz` for 100s to confirm the new revision is serving.
+5. `gcloud run services update-traffic agent-service --to-latest`, so traffic follows the new revision even after a tagged no-traffic test revision pinned it (see [EVAL.md](../EVAL.md#testing-a-branch-on-cloud-run)).
+6. Poll `/readyz` for 100s to confirm the new revision is serving.
 
 Terraform manages the *shape* of the Cloud Run service (concurrency, scaling, probes, env, secrets); the workflow only rolls the image. `lifecycle.ignore_changes = [template[0].containers[0].image]` on the service keeps Terraform from reverting an image drift when it plans.
 
 ### Bootstrap (one-time, per operator)
+
+**Fresh project only.** Terraform has no state for the `maplequery` project, so never run this `terraform apply` there: it would try to recreate everything ([INFRA.md](../INFRA.md)). This section records how CD was first wired.
 
 Auth uses Workload Identity Federation — no long-lived JSON keys. Run once from an operator's box:
 

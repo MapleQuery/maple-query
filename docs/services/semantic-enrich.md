@@ -1,6 +1,12 @@
 # services/semantic-enrich
 
-A Python package + Typer CLI for two responsibilities:
+A Python package + Typer CLI. **It is also the agent**: the best-effort
+turn pipeline, its tools and prompts, and the live-source clients, served
+by [agent-service](agent-service.md). Agent readers start at
+"Turn pipeline v2: best effort" below; the evaluation workflow is in
+[EVAL.md](../EVAL.md).
+
+The enrichment side has two responsibilities:
 
 1. **Library (4.3).** Two functions the pipeline imports directly:
    - `core.generate.generate_json` — guided JSON generation backed by `outlines` + `transformers`. Returns a parsed dict that conforms to the supplied pydantic schema or JSON Schema.
@@ -71,6 +77,8 @@ If a card can't hold 14B-bf16, swap to `Qwen/Qwen2.5-7B-Instruct` via `WHENRICH_
 | `WHENRICH_EVAL_ROW_LIMIT`          | `100`                         | Hard `LIMIT` enforced by the guard                       |
 
 `WHENRICH_DEV=1` swaps the structlog JSON renderer for the console renderer so local runs are readable.
+
+The agent's knobs (`WHENRICH_AGENT_*`: models, time and cost limits, guard, warehouse-tools flag) are in `config/settings.py`; the main ones are listed under "Turn pipeline v2" below. `WHENRICH_OPENAI_GENERATION_MODEL` (`gpt-4o`) above is only the 4.6 retrieval harness, not the agent.
 
 ## First-time setup on the GPU box
 
@@ -442,6 +450,10 @@ Every question grade is appended to `<run_id>.partial.jsonl` before the next que
 
 ### Agent-mode baseline capture
 
+Predates the best-effort pipeline: the fixture's `expected.triage` labels
+and the `guided_recovery` block describe the deleted triage / surrender
+behaviour. Kept for the retrieval harness; not an agent acceptance check.
+
 `eval --agent-mode` replays a labeled question fixture through the live agent loop instead of the retrieval harness — one fresh single-turn conversation per question, tracing on when configured:
 
 ```sh
@@ -511,10 +523,9 @@ time; nothing is ingested and the warehouse is never touched:
   `status: source_error, reason: statcan_unavailable`: the model is told
   not to guess.
 - Each data fetch lands in `TurnTrace.sql_runs` tagged `source: statcan`,
-  so verify, the evidence footer and the turn record treat it as answer
-  evidence. StatCan tables are tracked in `LoopState.statcan_tables`,
-  never in the warehouse package sets, so suggestion chips never scope
-  a turn to them.
+  so the turn record counts it as answer evidence. StatCan tables are
+  tracked in `LoopState.statcan_tables`, never in the warehouse package
+  sets.
 - Events: `source_search` and `source_data` (additive; the web rail
   renders both).
 
@@ -613,10 +624,14 @@ division, LEGISinfo bill, Hansard intervention anchor).
   5 detail fetches per call, one retry on 5xx/429, none on timeout.
 - A ballot the record does not hold reads `not recorded` (not an MP at
   the time, or absent), never a guessed vote.
-- Route `parliament` in `ROUTE_TOOLS`; triage puts federal politicians'
-  public record in scope and keeps character / private life out.
 
 ## Live end-to-end eval (`scripts/live_eval.py`)
+
+**Superseded as the merge gate by `truth_eval.py`** (below and
+[EVAL.md](../EVAL.md)). It predates the best-effort pipeline: its route
+and triage flags read `triage_result`, which is no longer emitted, and
+the committed baseline was recorded on the old, faster pipeline, so
+"slower" / "costlier" flags fire on nearly every question.
 
 Real questions against the deployed agent, compared with a baseline.
 Fixture: `eval/questions-live-sources.yaml` (sets `stay_great`,
@@ -685,7 +700,8 @@ Prompt: `agent/prompts/v2/system.j2` (≤2,000 tokens, `tests/unit/test_prompt_v
 
 ## Truth eval (`scripts/truth_eval.py`)
 
-The acceptance harness. Every run generates fresh questions from a random seed (jurisdiction × domain × shape × register, ~10% system probes, ~40% grounded in a random StatCan table, open.canada.ca package, proactive-disclosure record or LEGISinfo bill). `--focus spending` weights topics and seeds toward federal money and statistics (still random). Never commit or paste generated questions into prompts or code.
+The acceptance harness. Workflow (cost, checking sources are up first,
+testing a branch on a tagged revision): [EVAL.md](../EVAL.md). Every run generates fresh questions from a random seed (jurisdiction × domain × shape × register, ~10% system probes, ~40% grounded in a random StatCan table, open.canada.ca package, proactive-disclosure record or LEGISinfo bill). `--focus spending` weights topics and seeds toward federal money and statistics (still random). Never commit or paste generated questions into prompts or code.
 
 ```
 cd services/semantic-enrich

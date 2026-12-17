@@ -1,21 +1,26 @@
 # Docs index
 
 ## Architecture
-- [Top-level architecture](../ARCHITECTURE.md)
+- [Top-level architecture](../ARCHITECTURE.md): how a question is answered, live vs. mirrored data, storage contracts, known gaps.
+- [Infrastructure](INFRA.md): Terraform declares, `infra/scripts/apply_*.sh` create (never `terraform apply`); deploys and schedules.
+- [Evaluating agent changes](EVAL.md): `truth_eval.py`, checking sources are up, testing a branch on a tagged no-traffic revision.
 
 ## Services
-- [`services/ingest`](services/ingest.md): CKAN ingestion job (GCS + run log).
-- [`services/warehouse-load`](services/warehouse-load.md): GCS → BigQuery `raw.documents` / `raw.rows`.
-- [`services/semantic-enrich`](services/semantic-enrich.md): dataset/column enrichment, and the agent (pipeline, tools, live sources, routing, evals).
+- [`services/semantic-enrich`](services/semantic-enrich.md): the agent (best-effort pipeline, tools, live sources, evals), plus dataset/column enrichment.
+- [`services/agent-service`](services/agent-service.md): FastAPI wrapper serving `/chat`, `/politicians` and friends on Cloud Run.
 - [`services/facts-load`](services/facts-load.md): nightly typed mirror of the four federal proactive-disclosure tables (`facts.*`), reconciled to the publisher's row count; plus the StatCan title index.
-- [`services/curate`](services/curate.md): Normalize (M3), the curated people, terms and linked contributions tables, and the weekly politician profiles.
-- [`services/agent-service`](services/agent-service.md): FastAPI wrapper serving `/chat` and friends on Cloud Run.
-- [`web`](services/web.md): Next.js app (chat, evidence rail, notebook, explorer).
+- [`services/curate`](services/curate.md): the weekly politician profiles (`curate politicians`), and the people-spine commands (not run in production).
+- [`web`](services/web.md): Next.js app (chat, evidence rail, notebook, explorer, `/politicians`).
+- [`services/ingest`](services/ingest.md): CKAN ingestion job (GCS + run log). Old warehouse path.
+- [`services/warehouse-load`](services/warehouse-load.md): GCS → BigQuery `raw.documents` / `raw.rows`. Old warehouse path; the agent's SQL tools over it are off by default.
 
 ## Design
-- [People spine](design/people-spine.md): a politician table in `curated` to join contributions, lobbying and expenses on.
 - [Politician profiles](design/politician-profiles.md): the PM and 13 premiers, from government sources only; source registry, coverage statuses, weekly job.
+- [People spine](design/people-spine.md) (**dormant**): a table of every MP to join contributions and expenses on. Built in code, never run in production; politician profiles is the live politician surface.
 
 ## Policy
 - [Reliability](RELIABILITY.md)
 - [Security](SECURITY.md)
+
+## UI concepts
+- [MapleQuery concepts](UIUX/maplequery-concepts/README.md): clickable front-end mockups the web app's design system comes from.

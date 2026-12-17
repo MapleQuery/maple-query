@@ -1,8 +1,10 @@
 # services/curate: read before working here
 
-Normalize (M3). Builds `curated.*` (people, name variants, Commons terms,
-linked election contributions, linked MP office expenses). Design: `docs/design/people-spine.md`;
-operator doc: `docs/services/curate.md`.
+Normalize (M3). Builds `curated.*`: the weekly politician profiles (PM and
+13 premiers; design `docs/design/politician-profiles.md`), and the dormant
+people spine (people, name variants, Commons terms, linked election
+contributions, linked MP office expenses; design `docs/design/people-spine.md`).
+Operator doc: `docs/services/curate.md`.
 
 Rules specific to this service:
 

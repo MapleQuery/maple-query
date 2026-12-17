@@ -1,8 +1,13 @@
 # services/curate
 
 Normalize (M3): builds the `curated` dataset from automatable sources.
-Design and rationale: [people spine](../design/people-spine.md),
-[politician profiles](../design/politician-profiles.md).
+Design and rationale: [politician profiles](../design/politician-profiles.md),
+[people spine](../design/people-spine.md).
+
+In production only `curate politicians` runs (weekly Cloud Run Job). The
+people-spine commands (`people`, `contributions`, `expenses`) work and are
+tested, but have never written to the `maplequery` project: their tables
+don't exist and the agent's `person_record` tool is off.
 
 | Command | Reads | Writes |
 |---|---|---|

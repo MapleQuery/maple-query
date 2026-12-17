@@ -1,6 +1,8 @@
 # AGENTS.md — read first, every task
 
-MapleQuery ingests open government data into BigQuery so an LLM agent can answer natural-language questions with cited sources. This file is a **map**, not a manual.
+MapleQuery is an LLM agent that answers natural-language questions about Canadian governments with cited sources. It reads government sources live and from a few BigQuery mirrors. This file is a **map**, not a manual.
+
+**Product rule:** government sources only, and a best-effort answer to anything except questions about the system itself. The system guard is the only refusal; a change that makes the agent refuse or narrow other questions is a regression.
 
 ## Core beliefs
 
@@ -12,7 +14,7 @@ MapleQuery ingests open government data into BigQuery so an LLM agent can answer
 ## Operating rules
 
 1. **Read this file before every task.** It points at the right deeper doc; it is not the doc.
-2. **Service-local `AGENTS.md` overrides this one.** Each `services/<name>/` ships its own short `AGENTS.md`. Read it before working in that directory.
+2. **Service-local `AGENTS.md` overrides this one.** Where a service ships its own short `AGENTS.md` (`services/curate`, `services/facts-load`), read it before working in that directory.
 3. **Don't invent context.** If a fact is not in `docs/`, not in the code, and not in the conversation, ask.
 
 ## Where to find things
@@ -20,7 +22,10 @@ MapleQuery ingests open government data into BigQuery so an LLM agent can answer
 | Question | Go to |
 | -- | -- |
 | What's in the repo? | [`docs/index.md`](docs/index.md) |
-| How is the system layered? | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| How is a question answered? What is live vs. mirrored? | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
+| The agent (pipeline, tools, prompts) | [`docs/services/semantic-enrich.md`](docs/services/semantic-enrich.md) |
+| Testing an agent change before merge | [`docs/EVAL.md`](docs/EVAL.md) |
+| Infra changes, deploys, schedules (never `terraform apply`) | [`docs/INFRA.md`](docs/INFRA.md) |
 | Reliability / security bars | [`docs/RELIABILITY.md`](docs/RELIABILITY.md), [`docs/SECURITY.md`](docs/SECURITY.md) |
 
 ## What to load when
