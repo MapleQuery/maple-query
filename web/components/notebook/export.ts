@@ -1,14 +1,7 @@
 import { sourceCitation } from "@/lib/turn-to-block";
-import {
-  chartData,
-  chartRenderOptions,
-  renderChartSvg,
-  resolveChartSpec,
-  svgToDataUri,
-  type ChartOverrides,
-} from "@/lib/chart";
-import { chartSource, exportableBlocks } from "@/lib/notebook";
-import type { StoredNotebook } from "@/lib/storage";
+import { renderChartSvg, svgToDataUri } from "@/lib/chart";
+import { exportableBlocks, resolveChart } from "@/lib/notebook";
+import type { StoredNotebook, StoredNotebookBlockChart } from "@/lib/storage";
 import type { DatasetTitleMap } from "@/lib/dataset-titles";
 
 /**
@@ -56,8 +49,7 @@ export function exportNotebookAsMarkdown(
       // Resolved against every block, not just the exported ones: a
       // chart of a hidden query still belongs in the document if the
       // author put it there. Hiding the working-out is the point.
-      const source = chartSource(nb.blocks, b.sourceBlockId);
-      const chart = chartMarkdown(source?.result?.rows ?? [], b.overrides);
+      const chart = chartMarkdown(b, nb);
       if (chart) {
         parts.push(chart);
         parts.push("");
@@ -66,13 +58,6 @@ export function exportNotebookAsMarkdown(
       const name = (id: string): string =>
         b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
       parts.push(`### ${b.question || "(empty query)"}`);
-      if (b.scopePackageIds && b.scopePackageIds.length > 0) {
-        // A reader of the exported Markdown should be able to see what
-        // a question was narrowed to; otherwise a scoped block reads as
-        // an unaccountably specific answer.
-        parts.push(`_Scoped to: ${b.scopePackageIds.map(name).join(", ")}_`);
-        parts.push("");
-      }
       if (b.result?.assistantText) {
         parts.push(b.result.assistantText.trim());
         parts.push("");
@@ -114,23 +99,24 @@ export function exportNotebookAsMarkdown(
  * and still gets the table immediately below — the chart is an addition
  * to the export, never the only copy of the numbers.
  */
-function chartMarkdown(
-  rows: Record<string, unknown>[],
-  overrides: ChartOverrides | undefined,
-): string {
-  const spec = resolveChartSpec(rows, overrides);
-  if (!spec) return "";
-  const data = chartData(rows, spec);
-  const options = chartRenderOptions(data, spec);
-  const svg = renderChartSvg(data, spec, options);
+function chartMarkdown(block: StoredNotebookBlockChart, nb: StoredNotebook): string {
+  const chart = resolveChart(block, nb.blocks);
+  if (!chart) return "";
+  const caption = [...chart.notes, chart.source].map((l) => `_${l}_`).join("  \n");
+  const head = `**${chart.title}**${chart.subtitle ? `  \n${chart.subtitle}` : ""}`;
+  if (chart.model.type === "table") {
+    const rows = chart.model.categories.map((c, i) => {
+      const row: Record<string, unknown> = { [chart.model.categoryLabel]: c.label + (c.flag ? "*" : "") };
+      for (const s of chart.model.series) row[s.label] = s.values[i];
+      return row;
+    });
+    return `${head}\n\n${rowsToMarkdownTable(rows)}\n\n${caption}`;
+  }
+  const svg = renderChartSvg(chart.model, { width: 720 });
   if (!svg) return "";
-  const form = spec.type === "line" ? "Line chart" : "Bar chart";
   // Brackets and parens would terminate the image syntax early.
-  const alt = `${form}: ${options.valueLabel ?? ""}`.replace(
-    /[[\]()]/g,
-    "",
-  );
-  return `![${alt}](${svgToDataUri(svg)})`;
+  const alt = chart.title.replace(/[[\]()]/g, "");
+  return `${head}\n\n![${alt}](${svgToDataUri(svg)})\n\n${caption}`;
 }
 
 function rowsToMarkdownTable(rows: Record<string, unknown>[]): string {

@@ -17,13 +17,11 @@
  */
 
 import { sourceCitation } from "./turn-to-block";
-import {
-  chartData,
-  chartRenderOptions,
-  renderChartSvg,
-  resolveChartSpec,
-} from "./chart";
-import { chartSource, exportableBlocks } from "./notebook";
+import { renderChartSvg } from "./chart";
+import { withEmbeddedFonts } from "./export-fonts";
+import { exportableBlocks, resolveChart } from "./notebook";
+import { cellText as fieldCellText, formatNumber, isNoiseField, profileFields } from "./fields";
+import { formatValue } from "./number-format";
 import type { DatasetTitleMap } from "./dataset-titles";
 import type { StoredNotebook } from "./storage";
 
@@ -40,6 +38,8 @@ export interface ReportRun {
   color?: string;
   /** Multiplier on the body size, from the prose vocabulary. */
   scale?: number;
+  /** A hyperlink target. */
+  link?: string;
 }
 
 export type ReportNode =
@@ -56,7 +56,18 @@ export type ReportNode =
       /** e.g. "Showing first 20 of 103 rows." */
       note?: string;
     }
-  | { kind: "chart"; svg: string; width: number; height: number };
+  | {
+      kind: "chart";
+      svg: string;
+      width: number;
+      height: number;
+      /** Printed as text around the image, so it is selectable and
+       * searchable in the document. */
+      title: string;
+      subtitle?: string;
+      /** Notes, then the "Source: …" line. */
+      caption: string[];
+    };
 
 export interface Report {
   title: string;
@@ -83,7 +94,24 @@ const SIZE_DECL_RE = /font-size:\s*(\d+(?:\.\d+)?)em/i;
 export function parseInline(source: string): ReportRun[] {
   const runs: ReportRun[] = [];
 
-  const pushStyled = (text: string, base: Partial<ReportRun>): void => {
+  const pushStyled = (input: string, base: Partial<ReportRun>): void => {
+    // Links first: "[open.canada.ca](https://…)" becomes the words,
+    // linked, rather than the raw Markdown in the document. An answer
+    // cites with nested brackets ("[[PM](…)]"); the outer pair drops.
+    const linkRe = /\[\[([^\]]+)\]\(([^)\s]+)\)\]|\[([^\]]+)\]\(([^)\s]+)\)/g;
+    let at = 0;
+    let lm: RegExpExecArray | null;
+    while ((lm = linkRe.exec(input)) !== null) {
+      if (lm.index > at) pushPlain(input.slice(at, lm.index), base);
+      const label = lm[1] ?? lm[3];
+      const href = lm[2] ?? lm[4];
+      pushPlain(label, /^https?:\/\//.test(href) ? { ...base, link: href } : base);
+      at = lm.index + lm[0].length;
+    }
+    if (at < input.length) pushPlain(input.slice(at), base);
+  };
+
+  const pushPlain = (text: string, base: Partial<ReportRun>): void => {
     // Bold before italics: `**` must not be read as two `*`.
     const pattern = /(\*\*|__)(.+?)\1|(\*|_)(.+?)\3|`([^`]+)`/g;
     let last = 0;
@@ -128,13 +156,6 @@ export function parseInline(source: string): ReportRun[] {
 
 const SVG_SIZE_RE = /width="(\d+)"\s+height="(\d+)"/;
 
-function cellText(value: unknown): string {
-  if (value === null || value === undefined) return "";
-  if (typeof value === "number") return value.toLocaleString("en-CA");
-  if (typeof value === "object") return JSON.stringify(value);
-  return String(value);
-}
-
 /**
  * Walk the notebook into a document.
  *
@@ -149,35 +170,36 @@ export function buildReport(
 ): Report {
   const nodes: ReportNode[] = [];
   const push = (n: ReportNode) => nodes.push(n);
+  const exported = exportableBlocks(nb);
+  const charted = new Set(exported.filter((b) => b.type === "chart").map((b) => (b.type === "chart" ? b.sourceBlockId : "")));
 
-  for (const b of exportableBlocks(nb)) {
+  for (const b of exported) {
     if (b.type === "prose") {
-      for (const line of b.markdown.split("\n")) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
-        if (heading) {
-          const level = Math.min(3, heading[1].length) as 1 | 2 | 3;
-          push({ kind: "heading", level, runs: parseInline(heading[2]) });
-          continue;
-        }
-        const bullet = /^[-*]\s+(.*)$/.exec(trimmed);
-        if (bullet) {
-          push({ kind: "bullet", runs: parseInline(bullet[1]) });
-          continue;
-        }
-        push({ kind: "paragraph", runs: parseInline(trimmed) });
-      }
+      markdownNodes(b.markdown, push, { headingFloor: 1 });
       continue;
     }
 
     if (b.type === "chart") {
-      const source = chartSource(nb.blocks, b.sourceBlockId);
-      const rows = source?.result?.rows ?? [];
-      const spec = resolveChartSpec(rows, b.overrides);
-      if (!spec) continue;
-      const data = chartData(rows, spec);
-      const svg = renderChartSvg(data, spec, chartRenderOptions(data, spec));
+      // Resolved against every block, not just the exported ones: a
+      // chart of a hidden question still belongs in the document.
+      const chart = resolveChart(b, nb.blocks);
+      if (!chart) continue;
+      const caption = [...chart.notes, chart.source];
+      if (chart.model.type === "table") {
+        push({ kind: "heading", level: 3, runs: [{ text: chart.title }] });
+        if (chart.subtitle) push({ kind: "note", text: chart.subtitle });
+        push({
+          kind: "table",
+          columns: [chart.model.categoryLabel, ...chart.model.series.map((x) => x.label)],
+          rows: chart.model.categories.map((c, i) => [
+            `${c.label}${c.flag ? "*" : ""}`,
+            ...chart.model.series.map((x) => (x.values[i] === null ? "—" : formatValue(x.values[i] as number, chart.model.unit))),
+          ]),
+          note: caption.join(" "),
+        });
+        continue;
+      }
+      const svg = renderChartSvg(chart.model, { width: CHART_WIDTH });
       const size = svg ? SVG_SIZE_RE.exec(svg) : null;
       if (svg && size) {
         push({
@@ -185,56 +207,116 @@ export function buildReport(
           svg,
           width: Number(size[1]),
           height: Number(size[2]),
+          title: chart.title,
+          subtitle: chart.subtitle || undefined,
+          caption,
         });
       }
       continue;
     }
 
-    const name = (id: string): string =>
-      b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
+    const name = (id: string): string => b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
 
-    push({
-      kind: "heading",
-      level: 2,
-      runs: parseInline(b.question || "(empty query)"),
-    });
-    if (b.scopePackageIds && b.scopePackageIds.length > 0) {
-      push({
-        kind: "note",
-        text: `Scoped to ${b.scopePackageIds.map(name).join(", ")}`,
-      });
-    }
-    if (b.result?.assistantText) {
-      for (const line of b.result.assistantText.trim().split("\n")) {
-        if (line.trim()) push({ kind: "paragraph", runs: parseInline(line) });
-      }
-    }
-    if (b.result?.sql) {
-      push({ kind: "code", lines: b.result.sql.trim().split("\n") });
-    }
-    if (b.result?.rows && b.result.rows.length > 0) {
-      const rows = b.result.rows.slice(0, 20);
-      const columns = Object.keys(rows[0] ?? {});
-      push({
-        kind: "table",
-        columns,
-        rows: rows.map((row) => columns.map((c) => cellText(row[c]))),
-        note:
-          b.result.rows.length > rows.length
-            ? `Showing first ${rows.length} of ${b.result.rows.length} rows.`
-            : undefined,
-      });
-    }
+    push({ kind: "heading", level: 2, runs: parseInline(b.question || "(empty question)") });
+    const answer = b.result?.assistantText?.trim() ?? "";
+    const answerHasTable = /^\s*\|.*\|\s*$/m.test(answer);
+    if (answer) markdownNodes(answer, push, { headingFloor: 3 });
+    // The rows behind the answer, when nothing else on the page shows
+    // them: no chart of this question and no table in the answer.
+    const rows = b.result?.rows ?? [];
+    if (rows.length > 0 && !charted.has(b.id) && !answerHasTable) push(rowsTable(rows));
+    if (b.result?.sql) push({ kind: "code", lines: b.result.sql.trim().split("\n") });
     const cited = [
+      ...(b.result?.sources ?? []).map((src) => `${sourceCitation(src)}, ${src.url}`),
       ...(b.result?.packageIds ?? []).map(name),
-      ...(b.result?.sources ?? []).map((s) => `${sourceCitation(s)}, ${s.url}`),
     ];
-    if (cited.length > 0) {
-      push({ kind: "note", text: `Sources: ${cited.join("; ")}` });
-    }
+    if (cited.length > 0) push({ kind: "note", text: `Sources: ${cited.join("; ")}` });
   }
 
   return { title: nb.title || "Untitled notebook", nodes };
+}
+
+/** Charts are drawn at this width and placed at the page's text width. */
+const CHART_WIDTH = 560;
+
+/**
+ * Markdown → nodes: headings, bullets, numbered items, paragraphs and
+ * GFM tables. An answer that arrives with a table is exported with a
+ * table, not with lines of pipes.
+ */
+function markdownNodes(
+  markdown: string,
+  push: (n: ReportNode) => void,
+  opts: { headingFloor: 1 | 2 | 3 },
+): void {
+  const lines = markdown.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    if (/^\|.*\|$/.test(trimmed) && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
+      const split = (l: string) =>
+        l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => stripInline(c.trim()));
+      const columns = split(trimmed);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) {
+        rows.push(split(lines[i]));
+        i += 1;
+      }
+      i -= 1;
+      push({ kind: "table", columns, rows });
+      continue;
+    }
+    const heading = /^(#{1,6})\s+(.*)$/.exec(trimmed);
+    if (heading) {
+      const level = Math.min(3, Math.max(opts.headingFloor, heading[1].length)) as 1 | 2 | 3;
+      push({ kind: "heading", level, runs: parseInline(heading[2]) });
+      continue;
+    }
+    const bullet = /^(?:[-*]|\d+[.)])\s+(.*)$/.exec(trimmed);
+    if (bullet) {
+      push({ kind: "bullet", runs: parseInline(bullet[1]) });
+      continue;
+    }
+    // A paragraph set wholly in italics ("_Coverage: [table](url), …_")
+    // stays italic even with links inside, which the inline pass splits.
+    const italic = /^(?:_([^_].*)_|\*([^*].*)\*)$/.exec(trimmed);
+    if (italic) {
+      push({ kind: "paragraph", runs: parseInline(italic[1] ?? italic[2]).map((r) => ({ ...r, italic: true })) });
+      continue;
+    }
+    push({ kind: "paragraph", runs: parseInline(trimmed) });
+  }
+}
+
+/** "**$703.2M**" → "$703.2M"; "[PM](url)" → "PM". For table cells. */
+function stripInline(s: string): string {
+  return parseInline(s)
+    .map((r) => r.text)
+    .join("");
+}
+
+/** A result's rows as a readable table: plain headers, dollars
+ * formatted, noise columns dropped, at most six columns and 20 rows. */
+function rowsTable(all: Record<string, unknown>[]): ReportNode {
+  const fields = profileFields(all);
+  const keep = fields.filter((f) => !isNoiseField(f, fields) && f.kind !== "id").slice(0, 6);
+  const rows = all.slice(0, 20);
+  const notes: string[] = [];
+  if (all.length > rows.length) notes.push(`First ${rows.length} of ${all.length} rows.`);
+  if (keep.length < fields.length) notes.push(`${fields.length - keep.length} more columns in the notebook.`);
+  return {
+    kind: "table",
+    columns: keep.map((f) => f.label),
+    rows: rows.map((row) =>
+      keep.map((f) => {
+        const v = row[f.name];
+        if (f.kind === "measure" && typeof v === "number") return formatNumber(v, f.money);
+        return fieldCellText(v);
+      }),
+    ),
+    note: notes.length > 0 ? notes.join(" ") : undefined,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -261,6 +343,7 @@ export const REPORT_COLOR = {
   muted: "#5C6B75",
   hairline: "#D3DADD",
   soft: "#F4F6F8",
+  link: "#1F5F99",
 } as const;
 
 /** `docx` wants `RRGGBB`; the model and pdfmake both use `#rrggbb`. */
@@ -286,7 +369,9 @@ export async function rasterizeSvg(
   height: number,
   scale = 2,
 ): Promise<{ dataUri: string; bytes: Uint8Array } | null> {
-  const blob = new Blob([svg], { type: "image/svg+xml" });
+  // Plex goes inside the SVG: an image drawn to a canvas cannot see
+  // the page's web fonts.
+  const blob = new Blob([await withEmbeddedFonts(svg)], { type: "image/svg+xml" });
   const url = URL.createObjectURL(blob);
   try {
     const image = new Image();

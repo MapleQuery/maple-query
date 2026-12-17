@@ -127,6 +127,7 @@ function isQuotaError(err: unknown): boolean {
 // ---------------------------------------------------------------------------
 
 import type { ChartOverrides } from "./chart";
+import type { ResultDataset } from "./datasets";
 import type { HistoryMessage, SuggestionT } from "./types";
 
 export interface EvidenceCard {
@@ -225,8 +226,16 @@ export interface StoredNotebookBlockQuery extends StoredNotebookBlockBase {
     /** Live StatCan tables read for this result. Optional: older blocks
      * cite warehouse datasets only. */
     sources?: StoredSource[];
+    /** Every structured result the answer used — each live source
+     * frame and SQL result, with its citation and coverage — so a chart
+     * can draw any of them, not only the last. Optional: blocks saved
+     * before it existed chart `rows`. See `lib/datasets.ts`. */
+    datasets?: ResultDataset[];
   };
   errorMessage?: string;
+  /** Run as soon as it mounts, then chart what came back. Set by the
+   * notebook's ask bar; cleared when the run starts. */
+  autoRun?: boolean;
 }
 /**
  * A chart of some query block's result.
@@ -248,6 +257,9 @@ export interface StoredNotebookBlockChart extends StoredNotebookBlockBase {
    * rows infer", so a re-run against different columns re-infers rather
    * than pointing at a column that no longer exists. */
   overrides?: ChartOverrides;
+  /** Which of the source's datasets to draw (`ResultDataset.id`).
+   * Optional: absent means the source's primary `rows`. */
+  datasetId?: string;
 }
 
 export type StoredNotebookBlock =

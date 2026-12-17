@@ -1,26 +1,28 @@
 /**
- * Result rows → an SVG chart, as a pure function of the data.
+ * Result rows → a chart, as pure functions of the data.
  *
- * Two properties drive every decision here.
+ * Three stages, each a plain function so the screen, the per-chart PNG /
+ * SVG / CSV downloads and the PDF / Word exports all go through the same
+ * code and cannot disagree:
  *
- * **It renders to a string, not to a component tree.** The notebook's
- * Markdown and PDF exports run the blocks through `react-markdown` in a
- * detached iframe, so anything that exists only as mounted React is
- * absent from the exported report. A function that returns SVG markup
- * can be drawn on screen *and* embedded in the Markdown as an image, so
- * one definition serves both and neither can drift from the other.
+ *   1. **Spec** (`inferChartSpec` / `resolveChartSpec`): which column is
+ *      the category, which numbers are drawn, how rows combine, and the
+ *      form. Inferred from the rows — the loop already paid for a model
+ *      call to produce them, so the shape is worked out here,
+ *      deterministically and for free — with any stored override laid
+ *      over it.
+ *   2. **Model** (`buildChartModel`): grouped, combined, sorted and
+ *      capped values, plus everything the drawing needs to be honest
+ *      about (rows dropped, groups not shown, periods still in progress).
+ *   3. **Render** (`renderChartSvg`): a standalone SVG *string* — no
+ *      external font, no stylesheet, no script — so it can be mounted on
+ *      screen, saved, and rasterised for the documents. A chart that only
+ *      existed as mounted React would exist on screen and nowhere else.
  *
- * **The spec is inferred, not asked for.** Which column is the category
- * and which is the value is a structural question about the result set,
- * and the loop already paid for a model call to produce those rows. So
- * it is computed here — deterministically, offline, for free — and the
- * user can override it. The same reasoning the header detector uses.
- *
- * Colour, marks and labelling follow a validated single-hue spec:
- * `#005B9F` clears the lightness band, chroma floor and 3:1 contrast on
- * both the white card and white paper. Only one series is ever plotted,
- * so there is no legend — the block's question and the axis caption
- * already say what is drawn.
+ * Numbers are never re-computed into something new. Grouping adds rows
+ * that share a category (the reader's "by department"), which is the one
+ * combination a chart of records needs; every other value is drawn as
+ * the tool returned it.
  */
 
 import {
@@ -37,10 +39,24 @@ import {
   toNumber,
   type FieldProfile,
 } from "./fields";
+import { CHART_THEME, seriesColor } from "./chart-theme";
+import {
+  formatExact,
+  formatPeriod,
+  formatTicks,
+  formatValue,
+  niceTicks,
+  type Unit,
+} from "./number-format";
 
-export type ChartType = "bar" | "line";
+export { toNumber };
+
+/** Bar orientation follows the category: names run down, time runs across. */
+export type ChartType = "bar" | "line" | "stacked" | "table";
 /** How rows that share a category combine into one bar or point. */
 export type Aggregate = "sum" | "avg" | "count";
+export type SortOrder = "desc" | "asc" | "alpha" | "source";
+export type ChartSize = "s" | "m" | "l";
 
 /** The value "column" of a count: the number of rows in each group. */
 export const COUNT_COLUMN = "__count";
@@ -49,52 +65,76 @@ export interface ChartSpec {
   type: ChartType;
   /** A column, or a derived time bucket ("fiscal_year:agreement_start_date"). */
   categoryColumn: string;
-  /** A numeric column, or COUNT_COLUMN. */
+  /** The first (or only) number drawn: a numeric column, or COUNT_COLUMN. */
   valueColumn: string;
   aggregate: Aggregate;
+  /** Every number drawn, `valueColumn` first. One entry for a single
+   * series; several for a multi-line or stacked chart. */
+  seriesColumns: string[];
 }
 
-export interface ChartPoint {
-  label: string;
-  value: number;
+/**
+ * What the source said about these rows, when it said anything. Comes
+ * from the dataset (`lib/datasets.ts`); absent for older blocks, where
+ * everything is inferred from the column names.
+ */
+export interface ChartContext {
+  source?: string;
+  units?: Record<string, Unit>;
+  labels?: Record<string, string>;
+  /** Category value → "in progress" / "preliminary". */
+  flags?: Record<string, string>;
+  /** Display names for coded category values. */
+  categoryNames?: Record<string, string>;
 }
 
-export interface ChartData {
-  points: ChartPoint[];
-  /** Groups dropped by the cap below. Rendered, never swallowed. */
-  omitted: number;
-  /** Rows whose value or label would not parse. Also rendered. */
-  unusable: number;
-  /** Rows that went into the chart. */
-  rows: number;
-  /** Earlier amendments of the same agreement, left out of the sums. */
-  amendmentsCollapsed?: number;
+/**
+ * A chart block's stored preferences. Every field is optional: a block
+ * nobody touched stores nothing and gets the inference, and a re-run
+ * against different columns re-infers rather than pointing at a column
+ * that no longer exists.
+ */
+export interface ChartOverrides {
+  type?: ChartType;
+  categoryColumn?: string;
+  valueColumn?: string;
+  aggregate?: Aggregate;
+  /** Series hidden from a multi-series chart. Colour stays with the
+   * series, so hiding one never repaints the others. */
+  hiddenSeries?: string[];
+  sort?: SortOrder;
+  /** Groups shown; 0 means all. */
+  topN?: number;
+  title?: string;
+  subtitle?: string;
+  /** Names the numbers in default titles ("Contract value"). */
+  valueLabel?: string;
+  /** The caption over a value axis ("Canadian dollars"). Empty hides it. */
+  axisLabel?: string;
+  showValues?: boolean;
+  showLegend?: boolean;
+  size?: ChartSize;
 }
+
+// ---------------------------------------------------------------------------
+// Limits
+// ---------------------------------------------------------------------------
 
 /** Bars past this stop being a comparison and start being a table. */
 const MAX_BARS = 12;
-/** Years as bars: short labels, so more fit. */
+const DEFAULT_TOP = 10;
+/** Years as columns: short labels, so more fit. */
 const MAX_TIME_BARS = 24;
-/** A line can carry more, but not an unbounded number. */
 const MAX_LINE_POINTS = 60;
 /** More categories than this is a list, not something to chart. */
 const MAX_CATEGORY_DISTINCT = 40;
-
-const SERIES = "#005B9F";
-const HAIRLINE = "#D3DADD";
-const MUTED = "#5C6B75";
-const INK = "#13181B";
-const SURFACE = "#FFFFFF";
-const FONT =
-  "ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
-
-export { toNumber };
+/** Categorical slots; a seventh series is not drawn. */
+export const MAX_SERIES = 6;
 
 // ---------------------------------------------------------------------------
 // Choosing what to plot
 // ---------------------------------------------------------------------------
 
-/** A category the chart can group by, with what to call it. */
 export interface ChartOption {
   key: string;
   label: string;
@@ -104,7 +144,7 @@ export interface ChartOption {
 
 /** Names a reader groups grants, contracts and spending by. */
 const PREFERRED_CATEGORIES =
-  /^(owner_org_title|department|recipient_legal_name|vendor_name|prog_name_en|recipient_province|province|geo|match_basis|recipient_country)$/i;
+  /^(owner_org_title|department_name|department|recipient_legal_name|vendor_name|prog_name_en|recipient_province|province|geo|match_basis|recipient_country|name)$/i;
 
 function timeBucket(f: FieldProfile): string {
   // Federal money is reported by fiscal year (April to March).
@@ -127,30 +167,35 @@ function isTemporalKey(rows: Record<string, unknown>[], key: string): boolean {
   return values.length > 0 && values.filter((v) => temporalKey(v) !== null).length / values.length >= 0.8;
 }
 
-/**
- * A line for a series (one row per period: a StatCan table, a summary
- * the agent already grouped). Records added up by year are bars: their
- * years have gaps, and a line through them draws a trend that is not
- * there.
- */
-function lineFits(rows: Record<string, unknown>[], key: string): boolean {
-  if (!isTemporalKey(rows, key)) return false;
-  const groups = groupCount(rows, key);
-  return groups >= 3 && groups === latestAmendments(rows).rows.length;
+/** One row per period: a series, not records added up by year. */
+function isSeries(rows: Record<string, unknown>[], key: string): boolean {
+  return isTemporalKey(rows, key) && groupCount(rows, key) === latestAmendments(rows).rows.length;
+}
+
+export function columnLabel(name: string, ctx?: ChartContext): string {
+  if (name === COUNT_COLUMN) return "Number of records";
+  return ctx?.labels?.[name] ?? fieldLabel(name);
+}
+
+/** "department" beside "department_name": the code is noise. */
+function isCodeTwin(f: FieldProfile, names: Set<string>): boolean {
+  return names.has(`${f.name}_name`) || names.has(`${f.name}_title`);
 }
 
 /** Every way the rows could be grouped, best first. */
 export function categoryOptions(
   rows: Record<string, unknown>[],
   fields: FieldProfile[] = profileFields(rows),
+  ctx?: ChartContext,
 ): ChartOption[] {
   const out: ChartOption[] = [];
   const add = (key: string, suggested: boolean) => {
     if (!out.some((o) => o.key === key)) {
-      out.push({ key, label: fieldLabel(key), suggested });
+      out.push({ key, label: columnLabel(key, ctx), suggested });
     }
   };
-  const usable = fields.filter((f) => !isNoiseField(f, fields));
+  const names = new Set(fields.map((f) => f.name));
+  const usable = fields.filter((f) => !isNoiseField(f, fields) && !isCodeTwin(f, names));
   // The best-filled date first: an amendment date exists only on the
   // rows that were amended, a start date on every agreement.
   const times = usable
@@ -158,11 +203,11 @@ export function categoryOptions(
     .sort(
       (a, b) =>
         b.filled - a.filled ||
-        Number(/start|period/i.test(b.name)) - Number(/start|period/i.test(a.name)),
+        Number(/start|period|fiscal/i.test(b.name)) - Number(/start|period|fiscal/i.test(a.name)),
     );
   for (const f of times) {
     if (f.fullDates) {
-      // One bar per agreement date is noise; a year is a comparison.
+      // One bar per date is noise; a year is a comparison.
       const bucket = timeBucket(f);
       add(bucket, true);
       add(derivedKey(bucket.startsWith("fiscal") ? "year" : "fiscal_year", f.name), false);
@@ -178,95 +223,195 @@ export function categoryOptions(
         a.distinct - b.distinct,
     );
   for (const f of categories) add(f.name, f.distinct <= MAX_CATEGORY_DISTINCT);
-  for (const f of fields) if (!f.empty) add(f.name, false);
+  for (const f of fields) if (!f.empty && f.kind !== "measure") add(f.name, false);
   return out;
 }
 
-/** Every number the rows could show, best first. */
+export interface ValueOption {
+  column: string;
+  label: string;
+  unit: Unit;
+}
+
+export function columnUnit(
+  column: string,
+  ctx?: ChartContext,
+  field?: FieldProfile,
+): Unit {
+  if (column === COUNT_COLUMN) return "count";
+  const known = ctx?.units?.[column];
+  if (known) return known;
+  if (field?.money) return "cad";
+  if (/(^|_)(count|n|number)$/i.test(column)) return "count";
+  if (/(rate|percent|pct|share)/i.test(column)) return "percent";
+  return "number";
+}
+
+/** Every number the rows could show, best first: dollars, then totals,
+ * then everything else; counts last. */
 export function valueOptions(
   fields: FieldProfile[],
-): { column: string; label: string; money: boolean }[] {
+  ctx?: ChartContext,
+): ValueOption[] {
+  const rank = (f: FieldProfile): number => {
+    const unit = columnUnit(f.name, ctx, f);
+    let score = 0;
+    if (unit === "cad") score += 4;
+    if (unit === "percent") score += 3;
+    if (/^(value|total|amount|amount_cad)$/i.test(f.name)) score += 2;
+    if (/^sum_/i.test(f.name)) score -= 1;
+    if (unit === "count") score -= 3;
+    return score;
+  };
   const measures = fields
     .filter((f) => f.kind === "measure")
-    .sort((a, b) => Number(b.money) - Number(a.money));
+    .map((f, i) => ({ f, i, r: rank(f) }))
+    .sort((a, b) => b.r - a.r || a.i - b.i)
+    .map(({ f }) => f);
   return [
-    ...measures.map((f) => ({ column: f.name, label: f.label, money: f.money })),
-    { column: COUNT_COLUMN, label: "Number of records", money: false },
+    ...measures.map((f) => ({
+      column: f.name,
+      label: columnLabel(f.name, ctx),
+      unit: columnUnit(f.name, ctx, f),
+    })),
+    { column: COUNT_COLUMN, label: "Number of records", unit: "count" as Unit },
   ];
 }
 
-/** "Total agreement value", "Average salary", "Number of records". */
-export function valueLabel(spec: ChartSpec, combined = true): string {
-  if (spec.valueColumn === COUNT_COLUMN || spec.aggregate === "count") {
-    return "Number of records";
-  }
-  const label = fieldLabel(spec.valueColumn);
-  // One row per group: nothing was added up, so the value is as given.
-  if (!combined) return label;
-  // Already-summed columns ("Total agreement value") read as they are.
-  if (/^(total|sum|average|number)\b/i.test(label)) return label;
-  return `${spec.aggregate === "avg" ? "Average" : "Total"} ${label.toLowerCase()}`;
+/**
+ * Columns that are parts of one whole: `sum_airfare`, `sum_lodging`… or
+ * several StatCan series in one unit. Only the ones with any non-zero
+ * value — an all-zero part draws nothing and still takes a legend slot.
+ */
+function componentColumns(
+  rows: Record<string, unknown>[],
+  fields: FieldProfile[],
+): string[] {
+  const nonZero = (c: string) => rows.some((r) => (toNumber(r[c]) ?? 0) !== 0);
+  const sums = fields.filter((f) => f.kind === "measure" && /^sum_/i.test(f.name)).map((f) => f.name);
+  if (sums.length >= 2) return sums.filter(nonZero);
+  return [];
 }
 
-/** The caption under a chart: what it shows, grouped by what. */
-export function chartTitle(spec: ChartSpec, combined = true): string {
-  return `${valueLabel(spec, combined)} by ${fieldLabel(spec.categoryColumn).toLowerCase()}`;
+/** StatCan pivots: every measure column is a series in one unit. */
+function seriesMeasureColumns(
+  fields: FieldProfile[],
+  ctx?: ChartContext,
+): string[] {
+  if (ctx?.source !== "statcan") return [];
+  const measures = fields.filter((f) => f.kind === "measure").map((f) => f.name);
+  const units = new Set(measures.map((c) => columnUnit(c, ctx)));
+  return units.size === 1 ? measures : [];
+}
+
+function hasNegative(rows: Record<string, unknown>[], columns: string[]): boolean {
+  return rows.some((r) => columns.some((c) => (toNumber(r[c]) ?? 0) < 0));
 }
 
 /**
- * Choose a grouping, a number and a form, or return null when the rows
- * have nothing worth plotting.
+ * Choose a grouping, the numbers and a form, or return null when the
+ * rows have nothing worth plotting (fewer than two groups, nothing
+ * numeric).
  *
- * Rows the agent already summarised (one per fiscal year) and raw
- * records (one per agreement) go through the same rule: group by the
- * best category, add up the best measure. For a summary each group
- * holds one row, so the sum is the value as given; for records it is
- * the comparison the reader wanted. Identifiers and amendment counters
- * are never chosen.
+ * - A time category with one row per period is a **line** when it is a
+ *   continuous statistical series (StatCan, a rate, or many periods);
+ *   money summed by fiscal year draws as **columns**, which keeps a
+ *   partial year legible as a partial bar instead of a dip in a line.
+ * - Names (departments, vendors) are **bars**, largest first.
+ * - Parts of one whole (`sum_*` components) are **stacked**, but only
+ *   when at least two parts carry real weight; a 99/1 split is a bar.
+ * - Pies are never chosen: two or three parts read better as a stacked
+ *   bar, and more read worse as a pie.
  */
 export function inferChartSpec(
   rows: Record<string, unknown>[],
+  ctx?: ChartContext,
 ): ChartSpec | null {
   if (rows.length < 2) return null;
   const fields = profileFields(rows);
-  const category = categoryOptions(rows, fields).find(
+  const category = categoryOptions(rows, fields, ctx).find(
     (o) => o.suggested && groupCount(rows, o.key) >= 2,
   );
   if (!category) return null;
-  const value = valueOptions(fields)[0];
+  const values = valueOptions(fields, ctx);
+  const value = values[0];
+  const aggregate: Aggregate = value.column === COUNT_COLUMN ? "count" : "sum";
+  const temporal = isTemporalKey(rows, category.key);
+  const groups = groupCount(rows, category.key);
+
+  const multi = seriesMeasureColumns(fields, ctx);
+  if (temporal && multi.length >= 2) {
+    return {
+      type: "line",
+      categoryColumn: category.key,
+      valueColumn: multi[0],
+      aggregate: "sum",
+      seriesColumns: multi.slice(0, MAX_SERIES),
+    };
+  }
+
+  const parts = componentColumns(rows, fields);
+  if (parts.length >= 2 && !hasNegative(rows, parts)) {
+    const totals = parts.map((c) => rows.reduce((n, r) => n + (toNumber(r[c]) ?? 0), 0));
+    const whole = totals.reduce((a, b) => a + b, 0);
+    const weighty = totals.filter((t) => whole > 0 && t / whole >= 0.05).length;
+    if (weighty >= 2) {
+      return {
+        type: "stacked",
+        categoryColumn: category.key,
+        valueColumn: parts[0],
+        aggregate: "sum",
+        seriesColumns: parts.slice(0, MAX_SERIES),
+      };
+    }
+  }
+
+  const continuous =
+    ctx?.source === "statcan" || value.unit === "percent" || groups > 12;
+  const type: ChartType =
+    temporal && groups >= 3 && isSeries(rows, category.key) && continuous ? "line" : "bar";
   return {
-    type: lineFits(rows, category.key) ? "line" : "bar",
+    type,
     categoryColumn: category.key,
     valueColumn: value.column,
-    aggregate: value.column === COUNT_COLUMN ? "count" : "sum",
+    aggregate,
+    seriesColumns: [value.column],
   };
 }
 
-/**
- * A chart block's stored preferences. Every field is optional: a block
- * that has never been touched stores nothing and gets the inference,
- * which is what makes a chart draw itself the moment it is inserted.
- */
-export interface ChartOverrides {
-  type?: ChartType;
-  categoryColumn?: string;
-  valueColumn?: string;
-  aggregate?: Aggregate;
+/** The forms these rows can honestly take, for the type switcher. */
+export function availableTypes(
+  rows: Record<string, unknown>[],
+  spec: ChartSpec,
+  ctx?: ChartContext,
+): ChartType[] {
+  const out: ChartType[] = ["bar"];
+  if (isTemporalKey(rows, spec.categoryColumn) && groupCount(rows, spec.categoryColumn) >= 2) {
+    out.push("line");
+  }
+  const fields = profileFields(rows);
+  const parts = componentColumns(rows, fields);
+  const multi = seriesMeasureColumns(fields, ctx);
+  const stackable = parts.length >= 2 ? parts : multi.length >= 2 ? multi : [];
+  if (stackable.length >= 2 && !hasNegative(rows, stackable)) out.push("stacked");
+  out.push("table");
+  return out;
 }
 
 /**
  * The spec actually drawn: the inference, with any stored override laid
- * over it. Shared by the on-screen block and the export so the report
- * cannot disagree with the screen.
+ * over it. Shared by the on-screen block and every export.
  */
 export function resolveChartSpec(
   rows: Record<string, unknown>[],
   overrides?: ChartOverrides,
+  ctx?: ChartContext,
 ): ChartSpec | null {
+  if (rows.length === 0) return null;
   // A stored override outlives the run that produced it: re-running a
   // block against a reworded question returns different columns, and a
-  // preference naming a column that is no longer there has to yield to
-  // the fresh inference rather than draw an empty chart.
+  // preference naming a column that is no longer there yields to the
+  // fresh inference rather than drawing an empty chart.
   const columns = new Set(Object.keys(rows[0] ?? {}));
   const held = (name: string | undefined): string | undefined => {
     if (!name) return undefined;
@@ -276,10 +421,8 @@ export function resolveChartSpec(
   };
   const category = held(overrides?.categoryColumn);
   const value = held(overrides?.valueColumn);
-  const aggregate = (v: string, fallback: Aggregate): Aggregate =>
-    v === COUNT_COLUMN ? "count" : (overrides?.aggregate ?? fallback);
 
-  const inferred = inferChartSpec(rows);
+  const inferred = inferChartSpec(rows, ctx);
   if (!inferred) {
     // Inference declining is not a veto. A user who names both columns
     // has said more than the heuristic could work out.
@@ -288,109 +431,338 @@ export function resolveChartSpec(
         type: overrides?.type ?? "bar",
         categoryColumn: category,
         valueColumn: value,
-        aggregate: aggregate(value, "sum"),
+        aggregate: value === COUNT_COLUMN ? "count" : (overrides?.aggregate ?? "sum"),
+        seriesColumns: [value],
       };
     }
     return null;
   }
-  const valueColumn = value ?? inferred.valueColumn;
   const categoryColumn = category ?? inferred.categoryColumn;
-  // A new grouping brings its own form (years draw as a line,
-  // departments as bars) unless the user picked one.
-  const type =
-    overrides?.type ??
-    (categoryColumn === inferred.categoryColumn
-      ? inferred.type
-      : lineFits(rows, categoryColumn)
-        ? "line"
-        : "bar");
+  const valueColumn = value ?? inferred.valueColumn;
+  const aggregate: Aggregate =
+    valueColumn === COUNT_COLUMN ? "count" : (overrides?.aggregate ?? (inferred.aggregate === "count" ? "sum" : inferred.aggregate));
+
+  let type: ChartType;
+  if (overrides?.type) type = overrides.type;
+  else if (categoryColumn === inferred.categoryColumn && valueColumn === inferred.valueColumn) type = inferred.type;
+  else if (inferred.type === "stacked" && categoryColumn !== inferred.categoryColumn && !value) type = "stacked";
+  else type = isSeries(rows, categoryColumn) && (ctx?.source === "statcan" || groupCount(rows, categoryColumn) > 12) ? "line" : "bar";
+
+  // Which numbers: a stacked chart draws its parts; a multi-series line
+  // keeps its series unless the user picked one number.
+  let seriesColumns: string[];
+  if (type === "stacked") {
+    const fields = profileFields(rows);
+    const parts = componentColumns(rows, fields);
+    const multi = seriesMeasureColumns(fields, ctx);
+    seriesColumns = (parts.length >= 2 ? parts : multi).slice(0, MAX_SERIES);
+    if (seriesColumns.length < 2) {
+      type = "bar";
+      seriesColumns = [valueColumn];
+    }
+  } else if (!value && inferred.seriesColumns.length > 1 && inferred.type !== "stacked") {
+    seriesColumns = inferred.seriesColumns;
+  } else {
+    seriesColumns = [valueColumn];
+  }
   return {
     type,
     categoryColumn,
-    valueColumn,
-    aggregate: aggregate(
-      valueColumn,
-      valueColumn === COUNT_COLUMN ? "count" : inferred.aggregate === "count" ? "sum" : inferred.aggregate,
-    ),
+    valueColumn: seriesColumns[0] ?? valueColumn,
+    aggregate: seriesColumns.length > 1 ? "sum" : aggregate,
+    seriesColumns,
   };
 }
 
-/**
- * Group rows by the spec's category and combine each group's values,
- * then order for the form and cap. The cap and the drops come back as
- * counts so the caller can say what is missing rather than quietly
- * showing less.
- */
-export function chartData(
+// ---------------------------------------------------------------------------
+// Model
+// ---------------------------------------------------------------------------
+
+export interface ChartSeries {
+  key: string;
+  label: string;
+  color: string;
+  values: (number | null)[];
+}
+
+export interface ChartCategory {
+  /** The value as it appears in the rows. */
+  key: string;
+  /** As printed: fiscal years with an en dash. */
+  label: string;
+  /** "in progress", "preliminary": drawn hatched or hollow, footnoted. */
+  flag?: string;
+}
+
+export interface ChartModel {
+  type: ChartType;
+  orientation: "horizontal" | "vertical";
+  temporal: boolean;
+  categories: ChartCategory[];
+  /** Visible series, each keeping the colour of its slot in `allSeries`. */
+  series: ChartSeries[];
+  allSeries: { key: string; label: string; color: string; hidden: boolean }[];
+  unit: Unit;
+  valueLabel: string;
+  categoryLabel: string;
+  /** Caption over the value axis of a column or line chart. */
+  axisLabel: string;
+  /** Groups not shown because of the top-N cap. */
+  omitted: number;
+  /** Rows whose value or label would not parse. */
+  unusable: number;
+  /** Rows that went into the chart. */
+  rows: number;
+  /** True when groups hold more than one row each (values were added). */
+  combined: boolean;
+  amendmentsCollapsed: number;
+  /** Cumulative records left out of sums (they repeat earlier amounts). */
+  cumulativeExcluded: number;
+  showValues: boolean;
+  showLegend: boolean;
+  size: ChartSize;
+  sort: SortOrder;
+  topN: number;
+  totalGroups: number;
+}
+
+/** "Contract value", "Total contract value", "Average salary", "Number of records". */
+export function valueLabelFor(
+  spec: ChartSpec,
+  combined: boolean,
+  ctx?: ChartContext,
+): string {
+  if (spec.valueColumn === COUNT_COLUMN || spec.aggregate === "count") {
+    return "Number of records";
+  }
+  if (spec.seriesColumns.length > 1) {
+    const unit = columnUnit(spec.valueColumn, ctx);
+    return unit === "cad" ? "Dollars" : unit === "percent" ? "Percent" : "Value";
+  }
+  const label = columnLabel(spec.valueColumn, ctx);
+  if (!combined) return label;
+  if (/^(total|sum|average|number)\b/i.test(label)) return label;
+  return `${spec.aggregate === "avg" ? "Average" : "Total"} ${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+}
+
+export function buildChartModel(
   rows: Record<string, unknown>[],
   spec: ChartSpec,
-): ChartData {
+  overrides: ChartOverrides = {},
+  ctx?: ChartContext,
+): ChartModel {
   const counting = spec.aggregate === "count" || spec.valueColumn === COUNT_COLUMN;
   const deduped = latestAmendments(rows);
-  const groups = new Map<string, { sum: number; n: number }>();
-  let unusable = 0;
-  for (const row of deduped.rows) {
-    const label = englishPart(cellText(cellValue(row, spec.categoryColumn)));
-    const value = counting ? 1 : toNumber(row[spec.valueColumn]);
-    if (value === null || !label) {
-      unusable += 1;
-      continue;
-    }
-    const g = groups.get(label) ?? { sum: 0, n: 0 };
-    g.sum += value;
-    g.n += 1;
-    groups.set(label, g);
-  }
-  const parsed = Array.from(groups, ([label, g]) => ({
-    label,
-    value: spec.aggregate === "avg" && !counting ? g.sum / g.n : g.sum,
-    key: temporalKey(label),
-  }));
+  // Cumulative records (a year-to-date total beside the monthly ones)
+  // would double count in any sum.
+  const kept = deduped.rows.filter((r) => r.is_cumulative !== true);
+  const cumulativeExcluded = deduped.rows.length - kept.length;
+  const fields = profileFields(rows);
 
-  const temporal = parsed.length > 0 && parsed.every((p) => p.key !== null);
+  const allKeys = counting ? [COUNT_COLUMN] : spec.seriesColumns;
+  const hidden = new Set(overrides.hiddenSeries ?? []);
+  const allSeries = allKeys.map((key, i) => ({
+    key,
+    label: columnLabel(key, ctx),
+    color: seriesColor(i),
+    hidden: allKeys.length > 1 && hidden.has(key),
+  }));
+  // At least one series stays: hiding the last would draw nothing.
+  if (allSeries.every((s) => s.hidden)) allSeries[0].hidden = false;
+  const visible = allSeries.filter((s) => !s.hidden);
+
+  type Group = { key: string; order: number; sums: number[]; ns: number[]; partial: boolean };
+  const groups = new Map<string, Group>();
+  let unusable = 0;
+  kept.forEach((row, idx) => {
+    const key = englishPart(cellText(cellValue(row, spec.categoryColumn)));
+    if (!key) {
+      unusable += 1;
+      return;
+    }
+    const nums = visible.map((s) => (counting ? 1 : toNumber(row[s.key])));
+    if (nums.every((n) => n === null)) {
+      unusable += 1;
+      return;
+    }
+    const g = groups.get(key) ?? {
+      key,
+      order: idx,
+      sums: visible.map(() => 0),
+      ns: visible.map(() => 0),
+      partial: false,
+    };
+    nums.forEach((n, i) => {
+      if (n === null) return;
+      g.sums[i] += n;
+      g.ns[i] += 1;
+    });
+    if (row.in_progress === true) g.partial = true;
+    groups.set(key, g);
+  });
+
+  const temporal =
+    groups.size > 0 && Array.from(groups.keys()).every((k) => temporalKey(k) !== null);
+  const parsed = Array.from(groups.values()).map((g) => ({
+    ...g,
+    values: g.sums.map((s, i) =>
+      g.ns[i] === 0 ? null : spec.aggregate === "avg" && !counting ? s / g.ns[i] : s,
+    ),
+    time: temporalKey(g.key),
+  }));
+  const combined = kept.length - unusable > parsed.length;
+
+  const sort: SortOrder =
+    overrides.sort ?? (temporal ? "source" : spec.type === "line" ? "source" : "desc");
+  const total = (vs: (number | null)[]) => vs.reduce<number>((a, b) => a + (b ?? 0), 0);
   if (temporal) {
-    // A time axis reads left to right (or top to bottom) in time order,
-    // whichever form draws it.
-    parsed.sort((a, b) => (a.key as number) - (b.key as number));
-  } else if (spec.type === "bar") {
-    parsed.sort((a, b) => b.value - a.value);
+    // A time axis always reads in time order, whichever form draws it;
+    // "largest first" on years would scramble the story.
+    parsed.sort((a, b) => (a.time as number) - (b.time as number));
+    if (sort === "desc" || sort === "asc") {
+      // Allowed only for bars of years, where a ranking can be the point.
+      if (spec.type === "bar") {
+        parsed.sort((a, b) => (sort === "desc" ? total(b.values) - total(a.values) : total(a.values) - total(b.values)));
+      }
+    }
+  } else if (sort === "desc") {
+    parsed.sort((a, b) => total(b.values) - total(a.values));
+  } else if (sort === "asc") {
+    parsed.sort((a, b) => total(a.values) - total(b.values));
+  } else if (sort === "alpha") {
+    parsed.sort((a, b) => a.key.localeCompare(b.key, "en-CA"));
+  } else {
+    parsed.sort((a, b) => a.order - b.order);
   }
-  // Bars of years stay readable for longer than bars of names.
-  const cap = spec.type === "line" ? MAX_LINE_POINTS : temporal ? MAX_TIME_BARS : MAX_BARS;
+
+  const cap =
+    spec.type === "line" ? MAX_LINE_POINTS : temporal ? MAX_TIME_BARS : MAX_BARS;
+  const requested = overrides.topN;
+  const topN =
+    requested === undefined
+      ? temporal || parsed.length <= cap
+        ? 0
+        : DEFAULT_TOP
+      : requested;
+  const limit = Math.min(topN > 0 ? topN : parsed.length, spec.type === "table" ? parsed.length : cap);
   // A capped time axis keeps the most recent periods.
-  const points = temporal ? parsed.slice(-cap) : parsed.slice(0, cap);
+  const shown =
+    temporal && (sort === "source" || spec.type !== "bar")
+      ? parsed.slice(Math.max(0, parsed.length - limit))
+      : parsed.slice(0, limit);
+
+  const unit = counting ? "count" : columnUnit(visible[0]?.key ?? spec.valueColumn, ctx, fields.find((f) => f.name === visible[0]?.key));
+  const categoryLabel = columnLabel(spec.categoryColumn, ctx);
+  const flagFor = (key: string, partial: boolean): string | undefined =>
+    partial ? "in progress" : ctx?.flags?.[key];
+
+  const multi = visible.length > 1;
   return {
-    points: points.map(({ label, value }) => ({ label, value })),
-    omitted: parsed.length - points.length,
+    type: spec.type,
+    orientation: temporal ? "vertical" : "horizontal",
+    temporal,
+    categories: shown.map((g) => ({
+      key: g.key,
+      label: temporal ? formatPeriod(g.key) : (ctx?.categoryNames?.[g.key] ?? g.key),
+      flag: flagFor(g.key, g.partial),
+    })),
+    series: visible.map((s, i) => ({
+      key: s.key,
+      label: s.label,
+      color: s.color,
+      values: shown.map((g) => g.values[i]),
+    })),
+    allSeries,
+    unit,
+    valueLabel: overrides.valueLabel?.trim() || valueLabelFor(spec, combined, ctx),
+    categoryLabel,
+    // A unitless series named for itself needs no axis caption: the
+    // title already says "Canada · Food".
+    axisLabel:
+      overrides.axisLabel ??
+      (() => {
+        const vl = overrides.valueLabel?.trim() || valueLabelFor(spec, combined, ctx);
+        return unit === "number" && allSeries.some((s) => s.label === vl) ? "" : defaultAxisLabel(unit, vl);
+      })(),
+    omitted: parsed.length - shown.length,
     unusable,
-    rows: deduped.rows.length - unusable,
+    rows: kept.length - unusable,
+    combined,
     amendmentsCollapsed: deduped.collapsed,
+    cumulativeExcluded,
+    showValues:
+      overrides.showValues ??
+      (spec.type === "line" ? false : temporal ? shown.length <= 12 : true),
+    showLegend: overrides.showLegend ?? (multi && spec.type !== "line"),
+    size: overrides.size ?? "m",
+    sort,
+    topN,
+    totalGroups: parsed.length,
   };
 }
 
-// ---------------------------------------------------------------------------
-// Formatting
-// ---------------------------------------------------------------------------
+/** "Canadian dollars", "Percent", or what the numbers are. */
+export function defaultAxisLabel(unit: Unit, valueLabel: string): string {
+  if (unit === "cad") return "Canadian dollars";
+  if (unit === "percent") return "Percent";
+  return valueLabel;
+}
+
+/** "Contract value by department". */
+export function defaultTitle(model: ChartModel): string {
+  if (model.temporal) return model.valueLabel;
+  return `${model.valueLabel} by ${model.categoryLabel.charAt(0).toLowerCase()}${model.categoryLabel.slice(1)}`;
+}
 
 /**
- * Compact magnitude, hand-rolled rather than `Intl` so the same rows
- * always render the same string — the export has to match the screen.
+ * The honest small print under a chart: what was combined, what was cut,
+ * what was skipped, and which values are provisional. Every cap and drop
+ * is said here rather than silently applied.
  */
-export function formatCompact(value: number): string {
-  const abs = Math.abs(value);
-  const sign = value < 0 ? "-" : "";
-  const scaled = (divisor: number, suffix: string): string => {
-    const n = abs / divisor;
-    const digits = n < 10 ? 1 : 0;
-    return `${sign}${n.toFixed(digits)}${suffix}`;
-  };
-  if (abs >= 1e12) return scaled(1e12, "T");
-  if (abs >= 1e9) return scaled(1e9, "B");
-  if (abs >= 1e6) return scaled(1e6, "M");
-  if (abs >= 1e3) return scaled(1e3, "K");
-  if (Number.isInteger(value)) return String(value);
-  return `${sign}${abs.toFixed(2)}`;
+export function modelNotes(model: ChartModel): string[] {
+  const notes: string[] = [];
+  if (model.omitted > 0) {
+    notes.push(
+      `Showing ${model.categories.length} of ${model.totalGroups} ${model.temporal ? "periods" : "groups"}.`,
+    );
+  }
+  if (model.combined) {
+    notes.push(
+      `${model.rows.toLocaleString("en-CA")} ${model.amendmentsCollapsed ? "agreements (latest amendment of each)" : "records"} added up into ${model.totalGroups} groups.`,
+    );
+  }
+  if (model.cumulativeExcluded > 0) {
+    notes.push(`${model.cumulativeExcluded} cumulative record${model.cumulativeExcluded === 1 ? "" : "s"} left out of the totals.`);
+  }
+  if (model.unusable > 0) notes.push(`${model.unusable} row${model.unusable === 1 ? "" : "s"} without a usable value skipped.`);
+  const flagged = model.categories.filter((c) => c.flag);
+  if (flagged.length > 0) {
+    const byFlag = new Map<string, string[]>();
+    for (const c of flagged) byFlag.set(c.flag as string, [...(byFlag.get(c.flag as string) ?? []), c.label]);
+    for (const [flag, labels] of byFlag) {
+      notes.push(`* ${labels.join(", ")}: ${flag}${flag === "in progress" ? "; figures will grow as records are published" : ""}.`);
+    }
+  }
+  return notes;
 }
+
+/** Chart data as CSV: the drawn numbers, unformatted, one row per category. */
+export function chartCsv(model: ChartModel): string {
+  const esc = (s: string): string => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+  const header = [model.categoryLabel, ...model.series.map((s) => s.label)];
+  if (model.categories.some((c) => c.flag)) header.push("Note");
+  const lines = [header.map(esc).join(",")];
+  model.categories.forEach((c, i) => {
+    const cells = [c.label, ...model.series.map((s) => (s.values[i] === null ? "" : String(s.values[i])))];
+    if (header.length > model.series.length + 1) cells.push(c.flag ?? "");
+    lines.push(cells.map(esc).join(","));
+  });
+  return lines.join("\n") + "\n";
+}
+
+// ---------------------------------------------------------------------------
+// Rendering helpers
+// ---------------------------------------------------------------------------
 
 function escapeXml(s: string): string {
   return s
@@ -402,363 +774,570 @@ function escapeXml(s: string): string {
 }
 
 /**
- * Width of `text` at `size`, in px. An estimate — there is no text
- * metric available while building a string — deliberately run a little
- * wide so a gutter sized from it does not clip.
+ * Width of `text` at `size`, in px. An estimate — no text metrics exist
+ * while building a string — run a little wide so a gutter sized from it
+ * does not clip.
  */
-function textWidth(text: string, size: number): number {
-  return text.length * size * 0.58;
+export function textWidth(text: string, size: number): number {
+  let w = 0;
+  for (const ch of text) {
+    if (/[ilI.,:;'|!1]/.test(ch)) w += 0.3;
+    else if (/[mwMW@%]/.test(ch)) w += 0.85;
+    else if (/[A-Z0-9$]/.test(ch)) w += 0.64;
+    else if (ch === " ") w += 0.3;
+    else w += 0.54;
+  }
+  return w * size;
 }
 
 function truncateToWidth(text: string, size: number, max: number): string {
   if (textWidth(text, size) <= max) return text;
-  const room = Math.max(1, Math.floor(max / (size * 0.58)) - 1);
-  return `${text.slice(0, room).trimEnd()}…`;
+  let out = text;
+  while (out.length > 1 && textWidth(`${out}…`, size) > max) out = out.slice(0, -1);
+  return `${out.trimEnd()}…`;
+}
+
+export function wrapText(text: string, size: number, max: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  for (const w of words) {
+    const next = line ? `${line} ${w}` : w;
+    if (textWidth(next, size) > max && line) {
+      lines.push(line);
+      line = w;
+    } else {
+      line = next;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+const T = CHART_THEME;
+const NUM_STYLE = "font-variant-numeric:tabular-nums";
+
+function text(
+  x: number,
+  y: number,
+  body: string,
+  opts: {
+    size?: number;
+    fill?: string;
+    anchor?: "start" | "middle" | "end";
+    weight?: number;
+    numeric?: boolean;
+  } = {},
+): string {
+  const size = opts.size ?? 12;
+  return (
+    `<text x="${r(x)}" y="${r(y)}" font-size="${size}"` +
+    `${opts.weight ? ` font-weight="${opts.weight}"` : ""}` +
+    ` fill="${opts.fill ?? T.muted}"${opts.anchor && opts.anchor !== "start" ? ` text-anchor="${opts.anchor}"` : ""}` +
+    `${opts.numeric ? ` style="${NUM_STYLE}"` : ""}>${escapeXml(body)}</text>`
+  );
+}
+
+function r(n: number): string {
+  return String(Math.round(n * 10) / 10);
+}
+
+function hatchId(color: string): string {
+  return `mqhatch${color.replace("#", "")}`;
+}
+
+/** Diagonal hatch in the series colour: a partial value is still a value,
+ * drawn lighter so the eye does not read it as final. */
+function hatchDefs(colors: string[]): string {
+  return (
+    `<defs>` +
+    Array.from(new Set(colors))
+      .map(
+        (c) =>
+          `<pattern id="${hatchId(c)}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+          `<rect width="6" height="6" fill="${c}" fill-opacity="0.28"/>` +
+          `<line x1="0" y1="0" x2="0" y2="6" stroke="${c}" stroke-width="2.5"/></pattern>`,
+      )
+      .join("") +
+    `</defs>`
+  );
+}
+
+/** Square at the baseline, rounded (≤4px) at the data end. */
+function barRect(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fill: string,
+  dir: "right" | "left" | "up" | "down",
+  round = true,
+): string {
+  if (w <= 0 || h <= 0) return "";
+  const rad = round ? Math.min(4, dir === "up" || dir === "down" ? w / 2 : h / 2, dir === "up" || dir === "down" ? h : w) : 0;
+  if (rad <= 0.5) return `<rect x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}" fill="${fill}"/>`;
+  let d: string;
+  if (dir === "right") {
+    d = `M${r(x)} ${r(y)}H${r(x + w - rad)}A${rad} ${rad} 0 0 1 ${r(x + w)} ${r(y + rad)}V${r(y + h - rad)}A${rad} ${rad} 0 0 1 ${r(x + w - rad)} ${r(y + h)}H${r(x)}Z`;
+  } else if (dir === "left") {
+    d = `M${r(x + w)} ${r(y)}H${r(x + rad)}A${rad} ${rad} 0 0 0 ${r(x)} ${r(y + rad)}V${r(y + h - rad)}A${rad} ${rad} 0 0 0 ${r(x + rad)} ${r(y + h)}H${r(x + w)}Z`;
+  } else if (dir === "up") {
+    d = `M${r(x)} ${r(y + h)}V${r(y + rad)}A${rad} ${rad} 0 0 1 ${r(x + rad)} ${r(y)}H${r(x + w - rad)}A${rad} ${rad} 0 0 1 ${r(x + w)} ${r(y + rad)}V${r(y + h)}Z`;
+  } else {
+    d = `M${r(x)} ${r(y)}V${r(y + h - rad)}A${rad} ${rad} 0 0 0 ${r(x + rad)} ${r(y + h)}H${r(x + w - rad)}A${rad} ${rad} 0 0 0 ${r(x + w)} ${r(y + h - rad)}V${r(y)}Z`;
+  }
+  return `<path d="${d}" fill="${fill}"/>`;
 }
 
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
 
+export interface ChartFrame {
+  title?: string;
+  subtitle?: string;
+  /** "Source: Statistics Canada, …" */
+  source?: string;
+  notes?: string[];
+}
+
 export interface RenderOptions {
   width?: number;
-  /** Names the value axis. The block's question names the rest. */
-  valueLabel?: string;
-  /** "From 20 rows", when rows were combined into fewer bars. */
-  groupedFrom?: string;
+  /** Title above and source/notes below, inside the image. For the
+   * standalone PNG/SVG download; on screen and in the documents those
+   * are real text around the image instead. */
+  frame?: ChartFrame;
 }
 
-const LABEL_SIZE = 12;
-const VALUE_SIZE = 12;
+const PLOT_HEIGHT: Record<ChartSize, number> = { s: 170, m: 240, l: 340 };
+const ROW_HEIGHT: Record<ChartSize, number> = { s: 24, m: 30, l: 38 };
 
-/**
- * The caption every surface draws under a chart: what is shown, and how
- * many rows were combined to get there.
- */
-export function chartRenderOptions(data: ChartData, spec: ChartSpec): RenderOptions {
-  const groups = data.points.length + data.omitted;
-  const combined = data.rows > groups;
-  return {
-    valueLabel: chartTitle(spec, combined),
-    groupedFrom: combined
-      ? `${data.rows} ${data.amendmentsCollapsed ? "agreements (latest amendment each)" : "rows"} combined into ${groups} groups`
-      : undefined,
-  };
+interface Part {
+  body: string;
+  height: number;
 }
 
 /**
- * Render to a standalone SVG string: no external font, no stylesheet, no
- * script. Every bar and point carries a `<title>`, which is the hover
- * layer a string-rendered chart can honestly provide — the browser reads
- * it natively on screen and it costs nothing in the PDF.
+ * Render to a standalone SVG string. Every mark carries a `<title>`,
+ * which the browser shows natively on hover and which costs nothing in a
+ * document. Returns "" for a table, which is drawn as a table.
  */
-export function renderChartSvg(
-  data: ChartData,
-  spec: ChartSpec,
-  options: RenderOptions = {},
-): string {
-  if (data.points.length === 0) return "";
+export function renderChartSvg(model: ChartModel, options: RenderOptions = {}): string {
+  if (model.type === "table" || model.categories.length === 0 || model.series.length === 0) return "";
   const width = options.width ?? 720;
-  return spec.type === "line"
-    ? renderLine(data, spec, width, options)
-    : renderBars(data, spec, width, options);
-}
+  const pad = options.frame ? 24 : 0;
+  const inner = width - pad * 2;
 
-function renderBars(
-  data: ChartData,
-  spec: ChartSpec,
-  width: number,
-  options: RenderOptions,
-): string {
-  const { points } = data;
-  const rowHeight = 28;
-  const barThickness = 20; // ≤ 24px; the 8px remainder is the surface gap
-  const top = 8;
-  const captionHeight = captionLines(data, options).length * 16;
-  const height = top + points.length * rowHeight + 8 + captionHeight;
-
-  // Gutters: category names on the left, value labels at the tips. Both
-  // are measured before anything is placed, so a label never overruns
-  // the plot or gets clipped by it.
-  const valueTexts = points.map((p) => formatCompact(p.value));
-  const valueGutter =
-    Math.max(...valueTexts.map((t) => textWidth(t, VALUE_SIZE))) + 12;
-  // Wide, because this corpus names its categories "Department of
-  // Crown-Indigenous Relations and Northern Affairs". Anything longer
-  // still truncates, and the full name stays in the hover title.
-  const labelGutter = Math.min(300, Math.max(96, width * 0.36));
-  const plotLeft = labelGutter + 12;
-  const plotWidth = Math.max(24, width - plotLeft - valueGutter);
-
-  // Bars grow from a zero baseline. A negative value is rare in this
-  // corpus but must not render as a positive one, so the scale spans
-  // whatever range is actually present.
-  const values = points.map((p) => p.value);
-  const max = Math.max(0, ...values);
-  const min = Math.min(0, ...values);
-  const span = max - min || 1;
-  const zeroX = plotLeft + ((0 - min) / span) * plotWidth;
-
-  const parts: string[] = [];
-  points.forEach((point, i) => {
-    const y = top + i * rowHeight + (rowHeight - barThickness) / 2;
-    const valueX = plotLeft + ((point.value - min) / span) * plotWidth;
-    const x = Math.min(zeroX, valueX);
-    const barWidth = Math.max(1, Math.abs(valueX - zeroX));
-    const label = truncateToWidth(point.label, LABEL_SIZE, labelGutter);
-    parts.push(
-      `<g><title>${escapeXml(point.label)}: ${escapeXml(
-        point.value.toLocaleString("en-CA"),
-      )}</title>`,
-      `<text x="${labelGutter}" y="${y + barThickness / 2 + 4}" ` +
-        `text-anchor="end" font-family="${FONT}" font-size="${LABEL_SIZE}" ` +
-        `fill="${MUTED}">${escapeXml(label)}</text>`,
-      barPath(x, y, barWidth, barThickness, point.value < 0),
-      `<text x="${
-        point.value < 0 ? x - 6 : x + barWidth + 6
-      }" y="${y + barThickness / 2 + 4}" text-anchor="${
-        point.value < 0 ? "end" : "start"
-      }" font-family="${FONT}" font-size="${VALUE_SIZE}" fill="${INK}">` +
-        `${escapeXml(valueTexts[i])}</text>`,
-      `</g>`,
-    );
-  });
-
-  // A zero rule only where the data actually crosses it. With every bar
-  // positive the bar ends are the axis, and the direct labels carry the
-  // values, so no gridlines are drawn at all.
-  if (min < 0) {
-    parts.push(
-      `<line x1="${zeroX}" y1="${top}" x2="${zeroX}" y2="${
-        top + points.length * rowHeight
-      }" stroke="${HAIRLINE}" stroke-width="1" />`,
-    );
+  const blocks: Part[] = [];
+  if (options.frame) blocks.push(frameHeader(options.frame, inner));
+  if (model.showLegend && model.series.length > 1) blocks.push(legend(model, inner));
+  blocks.push(
+    model.type === "line"
+      ? lineChart(model, inner)
+      : model.orientation === "horizontal"
+        ? horizontalBars(model, inner)
+        : verticalBars(model, inner),
+  );
+  if (options.frame) {
+    const foot = frameFooter(options.frame, inner);
+    if (foot.height > 0) blocks.push(foot);
   }
 
-  parts.push(
-    ...caption(data, options, 0, top + points.length * rowHeight + 20),
-  );
-  return svgDocument(width, height, parts.join(""), chartAltText(data, spec));
-}
-
-/** Square at the baseline, 4px rounded at the data end. */
-function barPath(
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  negative: boolean,
-): string {
-  const r = Math.min(4, w);
-  const d = negative
-    ? `M ${x + w} ${y} H ${x + r} A ${r} ${r} 0 0 0 ${x} ${y + r} V ${
-        y + h - r
-      } A ${r} ${r} 0 0 0 ${x + r} ${y + h} H ${x + w} Z`
-    : `M ${x} ${y} H ${x + w - r} A ${r} ${r} 0 0 1 ${x + w} ${y + r} V ${
-        y + h - r
-      } A ${r} ${r} 0 0 1 ${x + w - r} ${y + h} H ${x} Z`;
-  return `<path d="${d}" fill="${SERIES}" />`;
-}
-
-function renderLine(
-  data: ChartData,
-  spec: ChartSpec,
-  width: number,
-  options: RenderOptions,
-): string {
-  const { points } = data;
-  const top = 16;
-  const plotHeight = 220;
-  const captionHeight = captionLines(data, options).length * 16;
-  const height = top + plotHeight + 42 + captionHeight;
-
-  const values = points.map((p) => p.value);
-  const rawMax = Math.max(...values);
-  const rawMin = Math.min(...values);
-  const max = niceCeil(Math.max(rawMax, 0));
-  const min = rawMin < 0 ? -niceCeil(Math.abs(rawMin)) : 0;
-  const span = max - min || 1;
-
-  const ticks = [max, min + span / 2, min];
-  const tickTexts = formatAxisTicks(ticks);
-  const left = Math.max(...tickTexts.map((t) => textWidth(t, VALUE_SIZE))) + 12;
-  const endText = formatCompact(points[points.length - 1].value);
-  const right = textWidth(endText, VALUE_SIZE) + 16;
-  const plotWidth = Math.max(24, width - left - right);
-
-  const xAt = (i: number): number =>
-    points.length === 1
-      ? left + plotWidth / 2
-      : left + (i / (points.length - 1)) * plotWidth;
-  const yAt = (v: number): number =>
-    top + plotHeight - ((v - min) / span) * plotHeight;
-
-  const parts: string[] = [];
-  // Three gridlines, hairline and solid. A line chart has no direct
-  // label on every point, so the ticks carry the values the end label
-  // does not.
-  ticks.forEach((tick, i) => {
-    const y = yAt(tick);
-    parts.push(
-      `<line x1="${left}" y1="${y}" x2="${
-        left + plotWidth
-      }" y2="${y}" stroke="${HAIRLINE}" stroke-width="1" />`,
-      `<text x="${left - 8}" y="${
-        y + 4
-      }" text-anchor="end" font-family="${FONT}" font-size="${VALUE_SIZE}" ` +
-        `fill="${MUTED}">${escapeXml(tickTexts[i])}</text>`,
-    );
+  let y = pad;
+  const body: string[] = [hatchDefs(model.series.map((s) => s.color))];
+  blocks.forEach((b, i) => {
+    body.push(`<g transform="translate(${pad} ${r(y)})">${b.body}</g>`);
+    y += b.height + (i < blocks.length - 1 ? 14 : 0);
   });
-
-  const d = points
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${xAt(i)} ${yAt(p.value)}`)
-    .join(" ");
-  parts.push(
-    `<path d="${d}" fill="none" stroke="${SERIES}" stroke-width="2" ` +
-      `stroke-linejoin="round" stroke-linecap="round" />`,
-  );
-
-  // Hover targets on every point; a visible marker only on the last one,
-  // where the value is also labelled.
-  points.forEach((p, i) => {
-    parts.push(
-      `<circle cx="${xAt(i)}" cy="${yAt(p.value)}" r="8" fill="transparent">` +
-        `<title>${escapeXml(p.label)}: ${escapeXml(
-          p.value.toLocaleString("en-CA"),
-        )}</title></circle>`,
-    );
-  });
-  const lastX = xAt(points.length - 1);
-  const lastY = yAt(points[points.length - 1].value);
-  parts.push(
-    // 2px surface ring so the marker stays legible over the line.
-    `<circle cx="${lastX}" cy="${lastY}" r="4" fill="${SERIES}" ` +
-      `stroke="${SURFACE}" stroke-width="2" />`,
-    `<text x="${lastX + 8}" y="${
-      lastY + 4
-    }" font-family="${FONT}" font-size="${VALUE_SIZE}" fill="${INK}">` +
-      `${escapeXml(endText)}</text>`,
-  );
-
-  // First and last category only. Every tick would collide, and the
-  // tooltip carries the rest.
-  const axisY = top + plotHeight + 18;
-  parts.push(
-    `<text x="${left}" y="${axisY}" font-family="${FONT}" ` +
-      `font-size="${LABEL_SIZE}" fill="${MUTED}">${escapeXml(
-        truncateToWidth(points[0].label, LABEL_SIZE, plotWidth / 2 - 8),
-      )}</text>`,
-  );
-  if (points.length > 1) {
-    parts.push(
-      `<text x="${left + plotWidth}" y="${axisY}" text-anchor="end" ` +
-        `font-family="${FONT}" font-size="${LABEL_SIZE}" fill="${MUTED}">` +
-        `${escapeXml(
-          truncateToWidth(
-            points[points.length - 1].label,
-            LABEL_SIZE,
-            plotWidth / 2 - 8,
-          ),
-        )}</text>`,
-    );
-  }
-
-  parts.push(...caption(data, options, 0, axisY + 20));
-  return svgDocument(width, height, parts.join(""), chartAltText(data, spec));
-}
-
-/**
- * Round a maximum up to a clean number so ticks read as numbers.
- *
- * The ladder is finer than the usual 1/2/5 because that one wastes half
- * the plot on the common case: a 5.3M series rounds to 10M and the line
- * sits in the bottom half of its own chart.
- */
-const TICK_LADDER = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
-
-function niceCeil(value: number): number {
-  if (value <= 0) return 0;
-  const magnitude = 10 ** Math.floor(Math.log10(value));
-  const normalized = value / magnitude;
-  const step = TICK_LADDER.find((s) => normalized <= s) ?? 10;
-  return step * magnitude;
-}
-
-/**
- * Format a tick set to one shared scale, so an axis never reads
- * `10M` above `5.0M`. Zero is always bare.
- */
-function formatAxisTicks(values: number[]): string[] {
-  const peak = Math.max(...values.map(Math.abs));
-  const [divisor, suffix]: [number, string] =
-    peak >= 1e12
-      ? [1e12, "T"]
-      : peak >= 1e9
-        ? [1e9, "B"]
-        : peak >= 1e6
-          ? [1e6, "M"]
-          : peak >= 1e3
-            ? [1e3, "K"]
-            : [1, ""];
-  const scaled = values.map((v) => v / divisor);
-  const digits = scaled.every((n) => Number.isInteger(n)) ? 0 : 1;
-  return values.map((v) =>
-    v === 0 ? "0" : `${(v / divisor).toFixed(digits)}${suffix}`,
-  );
-}
-
-function captionLines(data: ChartData, options: RenderOptions): string[] {
-  const lines: string[] = [];
-  if (options.valueLabel) lines.push(options.valueLabel);
-  const notes: string[] = [];
-  // Never a silent cap: what was left out is part of the chart.
-  if (data.omitted > 0) notes.push(`${data.omitted} more not shown`);
-  if (options.groupedFrom) notes.push(options.groupedFrom);
-  if (data.unusable > 0) notes.push(`${data.unusable} non-numeric skipped`);
-  if (notes.length > 0) lines.push(notes.join(" · "));
-  return lines;
-}
-
-function caption(
-  data: ChartData,
-  options: RenderOptions,
-  x: number,
-  y: number,
-): string[] {
-  return captionLines(data, options).map(
-    (line, i) =>
-      `<text x="${x}" y="${y + i * 16}" font-family="${FONT}" ` +
-      `font-size="11" fill="${MUTED}">${escapeXml(line)}</text>`,
-  );
-}
-
-function chartAltText(data: ChartData, spec: ChartSpec): string {
-  const form = spec.type === "line" ? "Line chart" : "Bar chart";
-  return `${form}: ${chartTitle(spec, data.rows > data.points.length + data.omitted)}, ${data.points.length} of ${data.points.length + data.omitted} groups.`;
-}
-
-function svgDocument(
-  width: number,
-  height: number,
-  body: string,
-  alt: string,
-): string {
+  const height = Math.ceil(y + pad);
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${Math.round(
-      height,
-    )}" viewBox="0 0 ${width} ${Math.round(height)}" role="img" ` +
-    `aria-label="${escapeXml(alt)}">` +
-    `<rect width="${width}" height="${Math.round(
-      height,
-    )}" fill="${SURFACE}" />${body}</svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(altText(model, options.frame?.title))}" style="font-family: ${T.font.replace(/"/g, "'")}">` +
+    // Framed (downloads) carries its own stock; on screen and in a
+    // document the chart sits on the page.
+    `${options.frame ? `<rect width="${width}" height="${height}" fill="${T.surface}"/>` : ""}${body.join("")}</svg>`
   );
 }
 
+function altText(model: ChartModel, title?: string): string {
+  const form =
+    model.type === "line" ? "Line chart" : model.type === "stacked" ? "Stacked bar chart" : "Bar chart";
+  const first = model.categories[0]?.label;
+  const last = model.categories[model.categories.length - 1]?.label;
+  return `${form}: ${title || defaultTitle(model)}. ${model.categories.length} ${model.temporal ? `periods, ${first} to ${last}` : "groups"}.`;
+}
+
+function frameHeader(frame: ChartFrame, width: number): Part {
+  const parts: string[] = [];
+  let y = 0;
+  if (frame.title) {
+    for (const line of wrapText(frame.title, 20, width)) {
+      y += 24;
+      parts.push(text(0, y - 4, line, { size: 20, fill: T.ink, weight: 600 }));
+    }
+  }
+  if (frame.subtitle) {
+    for (const line of wrapText(frame.subtitle, 13, width)) {
+      y += 18;
+      parts.push(text(0, y - 3, line, { size: 13, fill: T.muted }));
+    }
+  }
+  return { body: parts.join(""), height: y };
+}
+
+function frameFooter(frame: ChartFrame, width: number): Part {
+  const parts: string[] = [];
+  let y = 4;
+  parts.push(`<line x1="0" y1="0" x2="${width}" y2="0" stroke="${T.grid}" stroke-width="1"/>`);
+  const lines = [
+    ...(frame.notes ?? []).flatMap((n) => wrapText(n, 11, width)),
+    ...(frame.source ? wrapText(frame.source, 11, width) : []),
+  ];
+  if (lines.length === 0) return { body: "", height: 0 };
+  for (const line of lines) {
+    y += 15;
+    parts.push(text(0, y - 3, line, { size: 11, fill: T.muted }));
+  }
+  return { body: parts.join(""), height: y };
+}
+
+function legend(model: ChartModel, width: number): Part {
+  const parts: string[] = [];
+  let x = 0;
+  let y = 0;
+  for (const s of model.series) {
+    const label = truncateToWidth(s.label, 12, 220);
+    const w = 14 + textWidth(label, 12) + 18;
+    if (x > 0 && x + w > width) {
+      x = 0;
+      y += 20;
+    }
+    parts.push(
+      `<rect x="${r(x)}" y="${r(y + 3)}" width="10" height="10" rx="2" fill="${s.color}"/>`,
+      text(x + 14, y + 12, label, { size: 12, fill: T.body }),
+    );
+    x += w;
+  }
+  return { body: parts.join(""), height: y + 16 };
+}
+
+function tip(label: string, s: ChartSeries, v: number | null, unit: Unit, multi: boolean, flag?: string): string {
+  const value = v === null ? "no value" : formatExact(v, unit);
+  return `<title>${escapeXml(`${label}${multi ? ` · ${s.label}` : ""}: ${value}${flag ? ` (${flag})` : ""}`)}</title>`;
+}
+
+function horizontalBars(model: ChartModel, width: number): Part {
+  const { categories, series, unit } = model;
+  const stacked = model.type === "stacked";
+  const rowH = ROW_HEIGHT[model.size];
+  const groupH = Math.min(stacked || series.length === 1 ? 24 : 32, rowH * (series.length > 1 && !stacked ? 0.8 : 0.66));
+  const totals = categories.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
+  const endValues = stacked ? totals : categories.map((_, i) => series[0].values[i] ?? 0);
+
+  const valueText = (i: number, s?: ChartSeries): string => {
+    const v = s ? s.values[i] : endValues[i];
+    if (v === null || v === undefined) return "";
+    return `${formatValue(v, unit)}${categories[i].flag ? "*" : ""}`;
+  };
+  const valueGutter = model.showValues
+    ? Math.max(
+        ...categories.map((_, i) =>
+          stacked || series.length === 1
+            ? textWidth(valueText(i), 12)
+            : Math.max(...series.map((s) => textWidth(valueText(i, s), 11))),
+        ),
+      ) + 10
+    : 8;
+  const longest = Math.max(...categories.map((c) => textWidth(c.label, 12)));
+  const labelGutter = Math.min(Math.max(80, longest + 4), width * 0.4);
+  const plotLeft = labelGutter + 10;
+  const plotWidth = Math.max(40, width - plotLeft - valueGutter);
+
+  const all = stacked ? totals : series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  const max = Math.max(0, ...all);
+  const min = Math.min(0, ...all);
+  const span = max - min || 1;
+  const xAt = (v: number) => plotLeft + ((v - min) / span) * plotWidth;
+  const zeroX = xAt(0);
+
+  const parts: string[] = [];
+  categories.forEach((c, i) => {
+    const top = i * rowH;
+    const cy = top + rowH / 2;
+    parts.push(
+      `<g><title>${escapeXml(c.label)}</title>${text(labelGutter, cy + 4, truncateToWidth(c.label, 12, labelGutter), { size: 12, fill: T.body, anchor: "end" })}</g>`,
+    );
+    if (stacked) {
+      let acc = 0;
+      const y = cy - groupH / 2;
+      const last = series.reduce((k, s, j) => ((s.values[i] ?? 0) > 0 ? j : k), -1);
+      series.forEach((s, j) => {
+        const v = s.values[i] ?? 0;
+        if (v <= 0) return;
+        const x0 = xAt(acc);
+        const x1 = xAt(acc + v);
+        acc += v;
+        // 2px surface gap between segments.
+        const w = Math.max(0, x1 - x0 - (j === last ? 0 : 2));
+        const fill = c.flag ? `url(#${hatchId(s.color)})` : s.color;
+        parts.push(`<g>${tip(c.label, s, s.values[i], unit, true, c.flag)}${barRect(x0, y, w, groupH, fill, "right", j === last)}</g>`);
+      });
+      if (model.showValues) {
+        parts.push(text(xAt(acc) + 6, cy + 4, valueText(i), { size: 12, fill: T.ink, numeric: true }));
+      }
+      return;
+    }
+    const n = series.length;
+    const each = n === 1 ? groupH : (groupH - (n - 1) * 2) / n;
+    series.forEach((s, j) => {
+      const v = s.values[i];
+      if (v === null) return;
+      const y = cy - groupH / 2 + j * (each + 2);
+      const xv = xAt(v);
+      const x = Math.min(zeroX, xv);
+      const w = Math.max(1, Math.abs(xv - zeroX));
+      const fill = c.flag ? `url(#${hatchId(s.color)})` : s.color;
+      parts.push(`<g>${tip(c.label, s, v, unit, n > 1, c.flag)}${barRect(x, y, w, each, fill, v < 0 ? "left" : "right")}</g>`);
+      if (model.showValues) {
+        const t = valueText(i, n === 1 ? undefined : s);
+        parts.push(
+          text(v < 0 ? x - 6 : x + w + 6, y + each / 2 + 4, t, {
+            size: n === 1 ? 12 : 11,
+            fill: T.ink,
+            anchor: v < 0 ? "end" : "start",
+            numeric: true,
+          }),
+        );
+      }
+    });
+  });
+  const plotH = categories.length * rowH;
+  // The baseline: a hairline where the bars start.
+  parts.push(`<line x1="${r(zeroX)}" y1="0" x2="${r(zeroX)}" y2="${plotH}" stroke="${T.axis}" stroke-width="1"/>`);
+  if (!model.showValues) {
+    // Without labels at the tips, a value axis carries the numbers.
+    const ticks = niceTicks(min, max, 4).filter((t) => t >= min && t <= max);
+    const labels = formatTicks(ticks, unit);
+    ticks.forEach((t, i) => {
+      const x = xAt(t);
+      parts.push(
+        `<line x1="${r(x)}" y1="0" x2="${r(x)}" y2="${plotH}" stroke="${T.grid}" stroke-width="1"/>`,
+        text(x, plotH + 16, labels[i], { size: 11, anchor: "middle", numeric: true }),
+      );
+    });
+    return { body: parts.join(""), height: plotH + 20 };
+  }
+  return { body: parts.join(""), height: plotH };
+}
+
+/** Category labels along a horizontal axis, thinned so they never collide. */
+function xLabels(
+  labels: string[],
+  xAt: (i: number) => number,
+  y: number,
+  plotLeft: number,
+  plotRight: number,
+): string[] {
+  const widest = Math.max(...labels.map((l) => textWidth(l, 11))) + 10;
+  const band = labels.length > 1 ? (xAt(labels.length - 1) - xAt(0)) / (labels.length - 1) : widest;
+  const step = Math.max(1, Math.ceil(widest / Math.max(1, band)));
+  const out: string[] = [];
+  const last = labels.length - 1;
+  labels.forEach((l, i) => {
+    // Always the last period; otherwise every `step`th counting back from it.
+    if ((last - i) % step !== 0) return;
+    const x = xAt(i);
+    const anchor = x - textWidth(l, 11) / 2 < plotLeft - 4 ? "start" : x + textWidth(l, 11) / 2 > plotRight + 4 ? "end" : "middle";
+    out.push(text(x, y, l, { size: 11, anchor, numeric: true }));
+  });
+  return out;
+}
+
+function yAxis(
+  ticks: number[],
+  unit: Unit,
+  yAt: (v: number) => number,
+  left: number,
+  right: number,
+): string[] {
+  const labels = formatTicks(ticks, unit);
+  return ticks.flatMap((t, i) => [
+    `<line x1="${r(left)}" y1="${r(yAt(t))}" x2="${r(right)}" y2="${r(yAt(t))}" stroke="${t === 0 ? T.axis : T.grid}" stroke-width="1"/>`,
+    text(left - 8, yAt(t) + 4, labels[i], { size: 11, anchor: "end", numeric: true }),
+  ]);
+}
+
+function verticalBars(model: ChartModel, width: number): Part {
+  const { categories, series, unit } = model;
+  // Value labels only when every one fits its column; on a narrow
+  // screen they would run together, and the y axis already reads.
+  const tickLeft = 56;
+  const roughBand = (width - tickLeft) / Math.max(1, categories.length);
+  const labelW = (v: number | null, flag?: string) => (v === null ? 0 : textWidth(`${formatValue(v, unit)}${flag ? "*" : ""}`, 11));
+  const fits = series.length === 1 || model.type === "stacked"
+    ? categories.every((c, i) => labelW(model.type === "stacked" ? series.reduce((a, x) => a + (x.values[i] ?? 0), 0) : series[0].values[i], c.flag) <= roughBand - 6)
+    : false;
+  const showValues = model.showValues && fits;
+  const stacked = model.type === "stacked";
+  const plotH = PLOT_HEIGHT[model.size];
+  const caption = model.axisLabel ? 18 : 0;
+  const top = caption + (showValues ? 18 : 6);
+  const totals = categories.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
+  const all = stacked ? totals : series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all), 5);
+  const lo = ticks[0];
+  const hi = ticks[ticks.length - 1];
+  const tickLabels = formatTicks(ticks, unit);
+  const left = Math.max(...tickLabels.map((t) => textWidth(t, 11))) + 12;
+  const plotW = width - left - 4;
+  const band = plotW / categories.length;
+  const groupW = Math.min(56, band * 0.68);
+  const yAt = (v: number) => top + plotH - ((v - lo) / (hi - lo || 1)) * plotH;
+  const xMid = (i: number) => left + band * i + band / 2;
+
+  const parts: string[] = yAxis(ticks, unit, yAt, left, left + plotW);
+  if (caption) parts.push(text(0, 11, truncateToWidth(model.axisLabel, 11, width), { size: 11 }));
+  categories.forEach((c, i) => {
+    if (stacked) {
+      let acc = 0;
+      const last = series.reduce((k, s, j) => ((s.values[i] ?? 0) > 0 ? j : k), -1);
+      series.forEach((s, j) => {
+        const v = s.values[i] ?? 0;
+        if (v <= 0) return;
+        const y1 = yAt(acc);
+        const y0 = yAt(acc + v);
+        acc += v;
+        const h = Math.max(0, y1 - y0 - (j === last ? 0 : 2));
+        const fill = c.flag ? `url(#${hatchId(s.color)})` : s.color;
+        parts.push(`<g>${tip(c.label, s, s.values[i], unit, true, c.flag)}${barRect(xMid(i) - groupW / 2, y0 + (j === last ? 0 : 2), groupW, h, fill, "up", j === last)}</g>`);
+      });
+      if (showValues) {
+        parts.push(text(xMid(i), yAt(acc) - 6, `${formatValue(totals[i], unit)}${c.flag ? "*" : ""}`, { size: 11, fill: T.ink, anchor: "middle", numeric: true }));
+      }
+      return;
+    }
+    const n = series.length;
+    const each = n === 1 ? groupW : (groupW - (n - 1) * 2) / n;
+    series.forEach((s, j) => {
+      const v = s.values[i];
+      if (v === null) return;
+      const x = xMid(i) - groupW / 2 + j * (each + 2);
+      const y0 = yAt(Math.max(0, v));
+      const h = Math.max(1, Math.abs(yAt(v) - yAt(0)));
+      const fill = c.flag ? `url(#${hatchId(s.color)})` : s.color;
+      parts.push(`<g>${tip(c.label, s, v, unit, n > 1, c.flag)}${barRect(x, y0, each, h, fill, v < 0 ? "down" : "up")}</g>`);
+      if (showValues && n === 1) {
+        parts.push(
+          text(x + each / 2, v < 0 ? yAt(v) + 14 : y0 - 6, `${formatValue(v, unit)}${c.flag ? "*" : ""}`, {
+            size: 11,
+            fill: T.ink,
+            anchor: "middle",
+            numeric: true,
+          }),
+        );
+      }
+    });
+  });
+  parts.push(...xLabels(categories.map((c) => c.label), xMid, top + plotH + 16, left, left + plotW));
+  return { body: parts.join(""), height: top + plotH + 22 };
+}
+
+function lineChart(model: ChartModel, width: number): Part {
+  const { categories, series, unit } = model;
+  const plotH = PLOT_HEIGHT[model.size];
+  const caption = model.axisLabel ? 18 : 0;
+  const top = caption + 10;
+  const values = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  const dataMin = Math.min(...values);
+  const dataMax = Math.max(...values);
+  // Zero is kept in view unless the series lives far from it (a rate
+  // between 5% and 10%): then the axis zooms, and its labels say so.
+  const zoom = dataMin > 0 && dataMin / (dataMax || 1) > 0.45;
+  const ticks = niceTicks(zoom ? dataMin : Math.min(0, dataMin), Math.max(0, dataMax), 5);
+  const lo = ticks[0];
+  const hi = ticks[ticks.length - 1];
+  const tickLabels = formatTicks(ticks, unit);
+  const left = Math.max(...tickLabels.map((t) => textWidth(t, 11))) + 12;
+
+  // End labels: the value for one series, the series name for several.
+  const lastIdx = (s: ChartSeries) => {
+    for (let i = s.values.length - 1; i >= 0; i--) if (s.values[i] !== null) return i;
+    return -1;
+  };
+  const endLabel = (s: ChartSeries) => {
+    const i = lastIdx(s);
+    const v = i >= 0 ? (s.values[i] as number) : 0;
+    const flag = i >= 0 && categories[i].flag ? "*" : "";
+    return series.length === 1
+      ? `${formatValue(v, unit)}${flag}`
+      : `${truncateToWidth(s.label, 12, 150)} ${formatValue(v, unit)}${flag}`;
+  };
+  const right = Math.max(...series.map((s) => textWidth(endLabel(s), 12))) + 14;
+  const plotW = Math.max(60, width - left - right);
+  const n = categories.length;
+  const xAt = (i: number) => (n === 1 ? left + plotW / 2 : left + (i / (n - 1)) * plotW);
+  const yAt = (v: number) => top + plotH - ((v - lo) / (hi - lo || 1)) * plotH;
+
+  const parts: string[] = yAxis(ticks, unit, yAt, left, left + plotW);
+  if (caption) parts.push(text(0, 11, truncateToWidth(model.axisLabel, 11, width), { size: 11 }));
+  series.forEach((s) => {
+    let d = "";
+    let pen = false;
+    s.values.forEach((v, i) => {
+      if (v === null) {
+        pen = false;
+        return;
+      }
+      d += `${pen ? "L" : "M"}${r(xAt(i))} ${r(yAt(v))}`;
+      pen = true;
+    });
+    parts.push(`<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+  });
+  // Provisional points: a hollow ring, footnoted.
+  series.forEach((s) => {
+    s.values.forEach((v, i) => {
+      if (v === null || !categories[i].flag) return;
+      parts.push(`<circle cx="${r(xAt(i))}" cy="${r(yAt(v))}" r="4" fill="${T.surface}" stroke="${s.color}" stroke-width="2"/>`);
+    });
+  });
+  if (model.showValues && n <= 16) {
+    series.forEach((s) => {
+      s.values.forEach((v, i) => {
+        if (v === null || i === lastIdx(s)) return;
+        parts.push(text(xAt(i), yAt(v) - 8, formatValue(v, unit), { size: 10, fill: T.body, anchor: "middle", numeric: true }));
+      });
+    });
+  }
+  // Hover targets larger than the marks.
+  series.forEach((s) => {
+    s.values.forEach((v, i) => {
+      if (v === null) return;
+      parts.push(`<circle cx="${r(xAt(i))}" cy="${r(yAt(v))}" r="9" fill="transparent">${tip(categories[i].label, s, v, unit, series.length > 1, categories[i].flag)}</circle>`);
+    });
+  });
+  // End markers and labels, nudged apart so they never overlap.
+  const ends = series
+    .map((s) => ({ s, i: lastIdx(s) }))
+    .filter((e) => e.i >= 0)
+    .map((e) => ({ ...e, y: yAt(e.s.values[e.i] as number) }))
+    .sort((a, b) => a.y - b.y);
+  for (let k = 1; k < ends.length; k++) {
+    if (ends[k].y - ends[k - 1].y < 15) ends[k].y = ends[k - 1].y + 15;
+  }
+  for (const e of ends) {
+    const x = xAt(e.i);
+    const y = yAt(e.s.values[e.i] as number);
+    if (!categories[e.i].flag) {
+      parts.push(`<circle cx="${r(x)}" cy="${r(y)}" r="4" fill="${e.s.color}" stroke="${T.surface}" stroke-width="2"/>`);
+    }
+    parts.push(text(x + 9, e.y + 4, endLabel(e.s), { size: 12, fill: T.ink, numeric: true }));
+  }
+  parts.push(...xLabels(categories.map((c) => c.label), xAt, top + plotH + 18, left, left + plotW));
+  return { body: parts.join(""), height: top + plotH + 24 };
+}
+
 /**
- * Base64 data URI, so the chart can be embedded with ordinary Markdown
- * image syntax. That is what carries it through the export: the print
- * pipeline renders Markdown with no raw-HTML plugin, and an `![](…)`
- * image needs none.
+ * Base64 data URI, so a chart can be embedded with ordinary Markdown
+ * image syntax.
  */
 export function svgToDataUri(svg: string): string {
   const bytes = new TextEncoder().encode(svg);

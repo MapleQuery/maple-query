@@ -1766,6 +1766,7 @@ def run_get_statcan_data(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str,
         start_period=start,
         end_period=end,
         keep_last=keep_last,
+        uom_codes=statcan_tools.coordinate_uom_codes(meta, coords),
     )
     _attach_alternatives(client, pid, meta, series_out)
     tid = statcan_tools.table_id(pid)

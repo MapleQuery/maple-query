@@ -291,3 +291,27 @@ def test_catalogue_is_served_from_the_bundle_without_waiting(monkeypatch: pytest
     cubes = client.list_cubes()
     assert len(cubes) > 5000
     assert any(c["productId"] == 18100004 for c in cubes)
+
+
+def test_rows_carry_unit_from_member_metadata_and_status_flag() -> None:
+    """WDS data objects often omit memberUomCode; the unit comes from the
+    table's member metadata. Status symbols travel on the evidence rows
+    so a chart can mark a preliminary point."""
+
+    class NoUnitStatCan(FakeStatCan):
+        def series_latest_n(
+            self, product_id: int, coordinates: list[str], latest_n: int
+        ) -> list[dict[str, Any]]:
+            points = _points(("2025-01-01", 161.3), ("2026-08-01", 169.8))
+            points[-1]["symbolCode"] = 1
+            return [{"vectorId": 1, "vectorDataPoint": points} for _ in coordinates]
+
+    ctx, events = _ctx(NoUnitStatCan())
+    out = agent_tools.run_get_statcan_data(
+        ctx=ctx, args={"product_id": "18-10-0004-01", "series": [[2, 2]], "start_period": "2025"}
+    )
+    assert out["series"][0]["unit"] == "2002=100"
+    rows = next(e for e in events if isinstance(e, agent_events.SourceData)).rows
+    assert rows[0]["unit"] == "2002=100"
+    assert "flag" not in rows[0]
+    assert rows[-1]["flag"] == "preliminary"

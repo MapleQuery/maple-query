@@ -17,6 +17,7 @@
  */
 
 import type { Paragraph as ParagraphT, Table as TableT } from "docx";
+import { EXPORT_FONT, loadFace } from "@/lib/export-fonts";
 import {
   REPORT_COLOR,
   REPORT_TYPE,
@@ -31,9 +32,9 @@ const hp = (points: number): number => Math.round(points * 2);
 
 export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
   const {
-    AlignmentType,
     BorderStyle,
     Document,
+    ExternalHyperlink,
     HeadingLevel,
     ImageRun,
     Packer,
@@ -58,7 +59,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
       if (raster) {
         // Scaled to the text column so a wide chart does not run into
         // the margin.
-        const width = Math.min(node.width, 460);
+        const width = Math.min(node.width, 600);
         charts.set(i, {
           bytes: raster.bytes,
           width,
@@ -68,18 +69,21 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
     }),
   );
 
-  const runs = (source: ReportRun[]): InstanceType<typeof TextRun>[] =>
-    source.map(
-      (r) =>
-        new TextRun({
-          text: r.text,
-          ...(r.bold ? { bold: true } : {}),
-          ...(r.italic ? { italics: true } : {}),
-          ...(r.color ? { color: bareHex(r.color) } : {}),
-          ...(r.mono ? { font: "Consolas" } : {}),
-          ...(r.scale ? { size: hp(REPORT_TYPE.body * r.scale) } : {}),
-        }),
-    );
+  const runs = (
+    source: ReportRun[],
+  ): (InstanceType<typeof TextRun> | InstanceType<typeof ExternalHyperlink>)[] =>
+    source.map((r) => {
+      const run = new TextRun({
+        text: r.text,
+        ...(r.bold ? { bold: true } : {}),
+        ...(r.italic ? { italics: true } : {}),
+        ...(r.color ? { color: bareHex(r.color) } : {}),
+        ...(r.mono ? { font: EXPORT_FONT } : {}),
+        ...(r.scale ? { size: hp(REPORT_TYPE.body * r.scale) } : {}),
+        ...(r.link ? { color: bareHex(REPORT_COLOR.link), underline: {} } : {}),
+      });
+      return r.link ? new ExternalHyperlink({ link: r.link, children: [run] }) : run;
+    });
 
   const children: (ParagraphT | TableT)[] = [];
   const push = (n: ParagraphT | TableT) => children.push(n);
@@ -216,37 +220,68 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
       }
       case "chart": {
         const chart = charts.get(i);
-        if (chart) {
+        if (!chart) break;
+        // Title, image and caption kept on one page with keepNext.
+        push(
+          new Paragraph({
+            keepNext: true,
+            spacing: { before: 200, after: node.subtitle ? 20 : 80 },
+            children: [new TextRun({ text: node.title, bold: true, size: hp(REPORT_TYPE.h3 + 1), color: bareHex(REPORT_COLOR.ink) })],
+          }),
+        );
+        if (node.subtitle) {
           push(
             new Paragraph({
-              alignment: AlignmentType.CENTER,
-              spacing: { before: 120, after: 200 },
-              children: [
-                new ImageRun({
-                  type: "png",
-                  data: chart.bytes,
-                  transformation: {
-                    width: chart.width,
-                    height: chart.height,
-                  },
-                }),
-              ],
+              keepNext: true,
+              spacing: { after: 80 },
+              children: [new TextRun({ text: node.subtitle, size: hp(REPORT_TYPE.note + 0.5), color: bareHex(REPORT_COLOR.muted) })],
             }),
           );
         }
+        push(
+          new Paragraph({
+            keepNext: true,
+            spacing: { before: 40, after: 60 },
+            children: [
+              new ImageRun({
+                type: "png",
+                data: chart.bytes,
+                transformation: { width: chart.width, height: chart.height },
+                altText: { name: node.title, title: node.title, description: node.caption.join(" ") },
+              }),
+            ],
+          }),
+        );
+        node.caption.forEach((line, idx) =>
+          push(
+            new Paragraph({
+              style: "Note",
+              keepNext: idx < node.caption.length - 1,
+              spacing: { after: idx === node.caption.length - 1 ? 200 : 0 },
+              children: [new TextRun(line)],
+            }),
+          ),
+        );
         break;
       }
     }
   });
 
-  const doc = new Document({
+  // Plex Sans is named on every style and embedded, so the document
+  // reads the same on a machine without it. Word honours embedded
+  // TrueType; if embedding throws, the file is built without it and
+  // Word substitutes for the named font.
+  const regular = await loadFace("Regular");
+  const embedded = regular ? [{ name: EXPORT_FONT, data: regular as unknown as Buffer }] : [];
+  const build = (fonts: typeof embedded) => new Document({
+    ...(fonts.length > 0 ? { fonts } : {}),
     creator: "MapleQuery",
     title: report.title,
     styles: {
       default: {
         document: {
           run: {
-            font: "Calibri",
+            font: EXPORT_FONT,
             size: hp(REPORT_TYPE.body),
             color: bareHex(REPORT_COLOR.body),
           },
@@ -257,7 +292,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
         // looks like this product rather than like Word's defaults.
         title: {
           run: {
-            font: "Calibri",
+            font: EXPORT_FONT,
             size: hp(REPORT_TYPE.title),
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
@@ -266,7 +301,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
         },
         heading1: {
           run: {
-            font: "Calibri",
+            font: EXPORT_FONT,
             size: hp(REPORT_TYPE.h1),
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
@@ -275,7 +310,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
         },
         heading2: {
           run: {
-            font: "Calibri",
+            font: EXPORT_FONT,
             size: hp(REPORT_TYPE.h2),
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
@@ -284,7 +319,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
         },
         heading3: {
           run: {
-            font: "Calibri",
+            font: EXPORT_FONT,
             size: hp(REPORT_TYPE.h3),
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
@@ -309,7 +344,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
           name: "Code",
           basedOn: "Normal",
           run: {
-            font: "Consolas",
+            font: EXPORT_FONT,
             size: hp(REPORT_TYPE.code),
             color: bareHex(REPORT_COLOR.body),
           },
@@ -333,5 +368,9 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
       },
     ],
   });
-  return Packer.toBlob(doc);
+  try {
+    return await Packer.toBlob(build(embedded));
+  } catch {
+    return Packer.toBlob(build([]));
+  }
 }

@@ -305,6 +305,25 @@ function reducer(state: StreamState, action: Action): StreamState {
             ],
           };
 
+        case "tool_result": {
+          // Coverage describes the source_data frame the same call just
+          // emitted. Attached to the latest one still without it, so a
+          // chart built from the card can cite period and freshness.
+          const coverage = payload.coverage;
+          if (!coverage) return state;
+          const idx = [...state.cards]
+            .map((c, i) => ({ c, i }))
+            .reverse()
+            .find(({ c }) => c.kind === "source_data" && !c.coverage)?.i;
+          if (idx === undefined) return state;
+          return {
+            ...state,
+            cards: state.cards.map((c, i) =>
+              i === idx && c.kind === "source_data" ? { ...c, coverage } : c,
+            ),
+          };
+        }
+
         case "calculation":
           return {
             ...state,
