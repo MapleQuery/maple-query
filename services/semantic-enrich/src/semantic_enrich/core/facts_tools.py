@@ -18,6 +18,7 @@ eight published spellings and says which ones.
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import threading
 import time
@@ -30,6 +31,23 @@ from google.cloud import bigquery
 
 from semantic_enrich.core.coverage import Coverage, attach
 from semantic_enrich.core.facts_names import org_key, person_key
+from semantic_enrich.core.object_codes import (
+    NORMALISED_CODE_SQL,
+    Category,
+    CategoryError,
+    code_name,
+    normalise_code,
+)
+from semantic_enrich.core.object_codes import (
+    SOURCE_TITLE as OBJECT_CODES_TITLE,
+)
+from semantic_enrich.core.object_codes import (
+    SOURCE_URL as OBJECT_CODES_URL,
+)
+from semantic_enrich.core.object_codes import (
+    resolve as resolve_category,
+)
+from semantic_enrich.core.object_codes_data import CODES as OBJECT_CODES
 from semantic_enrich.core.tool_registry import ToolSpec
 
 DATASET = "facts"
@@ -158,7 +176,7 @@ TABLES: dict[str, FactsTable] = {
                 "country_of_vendor",
                 "instrument_type",
                 "description_en",
-                "economic_object_code",
+                "economic_object",
             ),
             row_columns=(
                 "vendor_name",
@@ -173,6 +191,7 @@ TABLES: dict[str, FactsTable] = {
                 "procurement_id",
                 "reference_number",
                 "reporting_period",
+                "economic_object_code",
             ),
             id_column="reference_number",
             measure_note=(
@@ -281,6 +300,8 @@ class Query:
     department: str | None = None
     text: list[str] = field(default_factory=list)
     filters: dict[str, list[str]] = field(default_factory=dict)
+    categories: list[Category] = field(default_factory=list)
+    program: list[str] = field(default_factory=list)
     fiscal_year_from: str | None = None
     fiscal_year_to: str | None = None
     date_from: str | None = None
@@ -331,7 +352,29 @@ def parse_args(args: dict[str, Any]) -> Query:
                 f"{list(table.filter_columns)}, or `text`, `name`, `department`"
             )
         vals = val if isinstance(val, list) else [val]
-        q.filters[col] = [str(v).strip() for v in vals if str(v).strip()][:50]
+        clean = [str(v).strip() for v in vals if str(v).strip()][:50]
+        if col == "economic_object_code":
+            # The source writes one code as '473' or '0473'.
+            clean = [normalise_code(v) or v for v in clean]
+        q.filters[col] = clean
+    category = args.get("category")
+    if category:
+        if table.name != "contracts":
+            raise FactsArgsError(
+                "category works on the contracts table only (economic object codes); for grants use "
+                "`program` (words of the program name)"
+            )
+        values = category if isinstance(category, list) else [category]
+        try:
+            q.categories = [resolve_category(str(v)) for v in values if str(v).strip()][:6]
+        except CategoryError as exc:
+            raise FactsArgsError(str(exc)) from exc
+    program = args.get("program")
+    if program:
+        if table.name != "grants":
+            raise FactsArgsError("program works on the grants table only; for contracts use `category`")
+        words = program if isinstance(program, list) else re.findall(r"\S+", str(program))
+        q.program = [str(w).strip().lower() for w in words if str(w).strip()][:8]
     if args.get("fiscal_year"):
         q.fiscal_year_from = q.fiscal_year_to = _fy(args["fiscal_year"], "fiscal_year")
     if args.get("fiscal_year_from"):
@@ -368,6 +411,8 @@ def parse_args(args: dict[str, Any]) -> Query:
         group_by = [group_by]
     allowed = GROUPS_COMMON + table.group_columns
     for g in group_by[:2]:
+        if g == "economic_object_code" and table.name == "contracts":
+            g = "economic_object"
         if g not in allowed:
             raise FactsArgsError(f"group_by {g!r} not available on {table.name}; use {list(allowed)}")
         q.group_by.append(g)
@@ -422,8 +467,16 @@ def _where(q: Query) -> tuple[str, list[Any]]:
         conds.append(f"({ors})")
         params.append(bigquery.ScalarQueryParameter(f"text_{i}", "STRING", word))
     for j, (col, vals) in enumerate(q.filters.items()):
-        conds.append(f"UPPER(TRIM({col})) IN UNNEST(@f_{j})")
+        expr = NORMALISED_CODE_SQL if col == "economic_object_code" else f"UPPER(TRIM({col}))"
+        conds.append(f"{expr} IN UNNEST(@f_{j})")
         params.append(bigquery.ArrayQueryParameter(f"f_{j}", "STRING", [v.upper() for v in vals]))
+    if q.categories:
+        codes = sorted({c for cat in q.categories for c in cat.codes})
+        conds.append(f"{NORMALISED_CODE_SQL} IN UNNEST(@cat_codes)")
+        params.append(bigquery.ArrayQueryParameter("cat_codes", "STRING", codes))
+    for i, word in enumerate(q.program):
+        conds.append(f"STRPOS(LOWER(prog_name_en), @prog_{i}) > 0")
+        params.append(bigquery.ScalarQueryParameter(f"prog_{i}", "STRING", word))
     if q.fiscal_year_from:
         conds.append("fiscal_year >= @fy_from")
         params.append(bigquery.ScalarQueryParameter("fy_from", "STRING", q.fiscal_year_from))
@@ -476,6 +529,8 @@ def _group_expr(q: Query, g: str) -> str:
         return "owner_org"
     if g == "name":
         return t.key_column
+    if g == "economic_object":
+        return NORMALISED_CODE_SQL
     return g
 
 
@@ -531,15 +586,19 @@ def build_sql(q: Query, project: str, *, with_sample: bool = False) -> dict[str,
             params,
         )
     if q.mode == "rows" or with_sample:
-        cols = ", ".join(
-            [
+        if q.mode == "rows":
+            row_cols = [
                 *t.row_columns,
                 "fiscal_year",
                 "SPLIT(owner_org_title, ' | ')[SAFE_OFFSET(0)] AS department_name",
                 "owner_org",
                 *(["match_basis"] if q.country_code else []),
             ]
-        )
+        else:
+            # The sample only feeds spot_checks (record id, value, owner):
+            # reading the long text columns for it cost most of a call's bytes.
+            row_cols = [t.id_column, t.value_column, t.date_column, "owner_org"]
+        cols = ", ".join(row_cols)
         order = {
             "value": f"{t.value_column} DESC NULLS LAST",
             "count": f"{t.value_column} DESC NULLS LAST",
@@ -553,6 +612,28 @@ def build_sql(q: Query, project: str, *, with_sample: bool = False) -> dict[str,
             f"{cte} SELECT {t.key_column} AS key, ARRAY_AGG(DISTINCT {t.name_column} IGNORE NULLS LIMIT 5) "
             f"AS spellings, COUNT(*) AS count, SUM({t.value_column}) AS value FROM {main} "
             f"GROUP BY key ORDER BY value DESC NULLS LAST LIMIT 15",
+            params,
+        )
+    if q.categories:
+        out["category_codes"] = (
+            f"{cte} SELECT {NORMALISED_CODE_SQL} AS code, COUNT(*) AS count, SUM({t.value_column}) AS value "
+            f"FROM {main} GROUP BY code ORDER BY value DESC NULLS LAST LIMIT 12",
+            params,
+        )
+        # The same scope without the category: records whose code is
+        # blank, malformed or not in the chart cannot be classified, so
+        # the result says how many were left out.
+        open_q = dataclasses.replace(q, categories=[])
+        open_cte, open_params = _base_cte(open_q, project)
+        out["uncoded"] = (
+            f"{open_cte} SELECT COUNT(*) AS count, SUM({t.value_column}) AS value FROM base "
+            f"WHERE {NORMALISED_CODE_SQL} IS NULL OR {NORMALISED_CODE_SQL} NOT IN UNNEST(@known_codes)",
+            [*open_params, bigquery.ArrayQueryParameter("known_codes", "STRING", sorted(OBJECT_CODES))],
+        )
+    if q.program:
+        out["programs"] = (
+            f"{cte} SELECT prog_name_en AS program, COUNT(*) AS count, SUM({t.value_column}) AS value "
+            f"FROM {main} GROUP BY program ORDER BY value DESC NULLS LAST LIMIT 12",
             params,
         )
     if q.country_code:
@@ -736,6 +817,16 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
         groups = groups[: q.limit]
         if _time_series(q):
             groups.reverse()
+        elif q.sort in ("value", "count"):
+            # Ranked list: rank 1 is the largest by `sort`; ties share
+            # nothing special, they keep SQL order.
+            for i, g in enumerate(groups, start=1):
+                g["rank"] = i
+        if "economic_object" in q.group_by:
+            for g in groups:
+                g["economic_object_name"] = code_name(str(g.get("economic_object") or "")) or (
+                    "no usable code" if g.get("economic_object") is None else "not in the chart of accounts"
+                )
         for g in groups:
             for dim in ("fiscal_year", "year", "month"):
                 if dim in q.group_by and g.get(dim) is None:
@@ -759,6 +850,44 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
             notes.append(
                 f"'{q.name}' matched {len(out['name_matches'])} distinct names (see name_matches); "
                 "pass name_keys to keep only some"
+            )
+    method = ""
+    if q.categories:
+        cats = "; ".join(c.describe() for c in q.categories)
+        codes = [_clean(r) for r in _run(bq, *stmts["category_codes"], limit=12)]
+        for r in codes:
+            r["name"] = code_name(str(r.get("code") or ""))
+        uncoded = _clean(_run(bq, *stmts["uncoded"], limit=1)[0])
+        out["category_match"] = {
+            "method": "economic_object_code (Government-wide Chart of Accounts)",
+            "categories": [
+                {"id": c.id, "label": c.label, "level": c.level, "code_count": len(c.codes)}
+                for c in q.categories
+            ],
+            "largest_codes": codes,
+            "unclassifiable_in_scope": uncoded,
+            "code_list_source": f"[{OBJECT_CODES_TITLE} (open.canada.ca)]({OBJECT_CODES_URL})",
+        }
+        method = f"selected by economic object code: {cats}"
+        if uncoded.get("count"):
+            method += (
+                f"; {int(uncoded['count']):,} record(s) in the same scope have no usable code "
+                "and are not counted"
+            )
+    if q.text:
+        words = ", ".join(f"'{w}'" for w in q.text)
+        where = "/".join(t.text_columns)
+        text_method = f"matched the words {words} in {where}; a free-text match, not a code-based category"
+        method = f"{method}; {text_method}" if method else text_method
+    if q.program:
+        out["program_matches"] = [_clean(r) for r in _run(bq, *stmts["programs"], limit=12)]
+        prog = " ".join(q.program)
+        prog_method = f"matched '{prog}' in program names (prog_name_en); a name match, not a program code"
+        method = f"{method}; {prog_method}" if method else prog_method
+        if len(out["program_matches"]) > 1:
+            notes.append(
+                f"'{prog}' matched {len(out['program_matches'])} program names (see program_matches); "
+                "use filters.prog_name_en to keep exact ones"
             )
     if "country" in stmts:
         out["country_breakdown"] = {
@@ -814,6 +943,7 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
             rows_total=int(tot.get("count") or 0),
             cap_hit=False,
             note="; ".join(n for n in notes if n)[:600],
+            method=method[:400],
         ),
     )
     out["notes"] = notes
@@ -860,7 +990,22 @@ QUERY_FEDERAL_SPENDING: dict[str, Any] = {
         "words of the department name. Fiscal years run April-March, written '2023-24'. For 'last year' "
         "ask group_by fiscal_year and read the last complete years; the current fiscal year is in "
         "progress. mode 'rows' lists individual records (largest or newest first). Report the coverage "
-        "note's caveats in the answer (e.g. contract value is not payments)."
+        "note's caveats in the answer (e.g. contract value is not payments).\n"
+        "KIND of contract (professional services, IT consulting, management consulting, construction, "
+        "engineering, temporary help, translation, equipment...): pass `category`, which selects by the "
+        "contract's economic object code from the Government-wide Chart of Accounts; do not use `text` for "
+        "a kind of contract. 'Professional services' = professional_services (all of standard object 04). "
+        "For a narrower kind pass its report object (management_consulting, informatics_services, "
+        "engineering_and_architectural_services, construction_services, temporary_help_services, ...) or a "
+        "4-digit code (0473 = IT and telecommunications consultants); several values are OR'd. Construction "
+        "spans construction_services (0881) and acquisition_of_engineering_works / "
+        "acquisition_of_non_residential_buildings: say which you used. To find codes, group_by "
+        "economic_object (each group is named). KIND of grant: `program` (words of the program name).\n"
+        "RANKING (top N departments or recipients by a kind): one call with the kind's filter, group_by "
+        "['department'] (or ['name']), sort 'value', limit N; groups come back ranked (rank 1 = largest) "
+        "with department_name. Use `text` only when no category fits (a topic, not a kind), and say in the "
+        "answer that it is a word match in descriptions. State the selection method from coverage.method "
+        "in one short clause."
     ),
     "parameters": {
         "type": "object",
@@ -880,7 +1025,31 @@ QUERY_FEDERAL_SPENDING: dict[str, Any] = {
             },
             "text": {
                 "type": "string",
-                "description": "Words that must all appear in titles/descriptions/purpose.",
+                "description": (
+                    "Words that must all appear in titles/descriptions/purpose (free-text match). Not for "
+                    "kinds of contract: use category."
+                ),
+            },
+            "category": {
+                "type": "array",
+                "items": {"type": "string"},
+                "maxItems": 6,
+                "description": (
+                    "contracts only: kinds of contract by economic object code. Standard objects: "
+                    "professional_services (04), transportation_communications (02), information (03), "
+                    "rentals (05), repair_maintenance (06), utilities_materials_supplies (07), "
+                    "land_buildings_works (08), machinery_equipment (09). Report objects, e.g. "
+                    "management_consulting, informatics_services, engineering_and_architectural_services, "
+                    "construction_services, temporary_help_services, legal_services, business_services, "
+                    "scientific_and_research_services, training_and_educational_services, "
+                    "interpretation_and_translation_services, protection_services, "
+                    "acquisition_of_informatics_equipment_and_parts, acquisition_of_engineering_works, "
+                    "acquisition_of_non_residential_buildings. Or a 4-digit code (0473)."
+                ),
+            },
+            "program": {
+                "type": "string",
+                "description": "grants only: words that must all appear in the program name (prog_name_en).",
             },
             "filters": {
                 "type": "object",
@@ -888,7 +1057,8 @@ QUERY_FEDERAL_SPENDING: dict[str, Any] = {
                     "Exact-match column filters (value or list). grants: recipient_country (ISO2), "
                     "recipient_province (ON, QC...), recipient_type, agreement_type (G grant, C "
                     "contribution, O other), federal_riding_number, prog_name_en. contracts: "
-                    "solicitation_procedure, commodity_type, country_of_vendor, reporting_period. "
+                    "solicitation_procedure, commodity_type (S/G/C, too broad for a kind of contract), "
+                    "country_of_vendor, reporting_period, economic_object_code. "
                     "travel/hospitality: title_en (e.g. 'Prime Minister'), disclosure_group."
                 ),
             },
@@ -912,7 +1082,8 @@ QUERY_FEDERAL_SPENDING: dict[str, Any] = {
                     "Up to 2 of: fiscal_year, year, month, department, name, plus grants: "
                     "recipient_country, recipient_province, recipient_type, agreement_type, prog_name_en, "
                     "federal_riding_name_en, recipient_city; contracts: solicitation_procedure, "
-                    "commodity_type, country_of_vendor, instrument_type, description_en; travel: title_en, "
+                    "commodity_type, country_of_vendor, instrument_type, description_en, economic_object; "
+                    "travel: title_en, "
                     "destination_en; hospitality: title_en, location_en, vendor_en."
                 ),
             },

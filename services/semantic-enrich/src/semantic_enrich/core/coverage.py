@@ -30,7 +30,7 @@ the source holds for the filters asked. A tool that cannot tell says
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from typing import Any
 
 COVERAGE_KEY = "coverage"
@@ -57,6 +57,11 @@ class Coverage:
     # One short human sentence on what is excluded, e.g. "contract
     # values awarded, not payments", "2025-26 still being reported".
     note: str = ""
+    # How rows were selected when that changes what a figure means, e.g.
+    # "selected by economic object code ..." vs "matched words in contract
+    # descriptions; not a code-based category". Shown in the coverage line
+    # and kept from every read of the same dataset.
+    method: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -137,6 +142,8 @@ def _describe(c: Coverage) -> str:
         parts.append("partial read")
     elif not c.complete and c.source not in ("web",):
         parts.append("may be incomplete")
+    if c.method:
+        parts.append(c.method)
     if c.note:
         parts.append(c.note)
     return ", ".join(parts)
@@ -150,11 +157,18 @@ def render_coverage_line(coverages: Iterable[Coverage], *, max_items: int = 4) -
     report, so two reads of one table never claim more than the weaker
     of the two."""
     merged: dict[tuple[str, str], Coverage] = {}
+    methods: dict[tuple[str, str], list[str]] = {}
     for c in coverages:
         key = (c.dataset or c.source, c.url)
+        if c.method and c.method not in methods.setdefault(key, []):
+            methods[key].append(c.method)
         prior = merged.get(key)
         if prior is None or (prior.is_complete() and not c.is_complete()):
             merged[key] = c
+    # Every selection method used on a dataset is stated, whichever read's
+    # other fields are kept: a code-based and a word-match figure from one
+    # table must both say how they were drawn.
+    merged = {k: replace(c, method="; ".join(methods.get(k, []))) for k, c in merged.items()}
     if not merged:
         return ""
     items = list(merged.values())
