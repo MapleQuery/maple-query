@@ -29,6 +29,14 @@ Last updated: 2026-12-17
   credentials (`DATABASE_URL*`, `PG*`) are injected there by the Neon
   integration. `web/next.config.js` fails the build if a `NEXT_PUBLIC_`
   name looks like a secret or a database setting.
+- Web secrets in Vercel **Production** only, all Sensitive:
+  `NEON_AUTH_COOKIE_SECRET` (session cookies), `CRON_SECRET` (the
+  trash-purge cron), `NEON_API_KEY` (a **project-scoped** Neon API key,
+  `maplequery-account-delete`, used only to delete a Neon Auth user when
+  an account is deleted; [INFRA](INFRA.md#neon-postgres-web-accounts)).
+  The API key can manage the whole Neon project, branches and data
+  included, so nothing but `web/lib/server/neon-admin.ts` reads it, it
+  is never logged, and it isn't given to previews.
 
 ## Storage
 
@@ -50,8 +58,12 @@ Design: [accounts-postgres](design/accounts-postgres.md#6-security-and-privacy).
 - **What is stored.** Neon Auth keeps email, name, email-verified flag
   and sessions (token, expiry, IP address, user agent) in the
   `neon_auth` schema. Our `app_users` maps that user to an opaque id.
-  Notebooks, chats and share snapshots have tables but nothing writes
-  them yet. Data sits in `aws-us-east-1`.
+  Signed-in users' notebooks, chats and share snapshots are stored in
+  Postgres. Data sits in `aws-us-east-1`.
+- **Deleting an account** removes its notebooks, chats and shares at
+  once and the Neon Auth user through the Neon API; an interrupted
+  deletion finishes on that session's next request
+  ([web](services/web.md#account-page)).
 - **Sign-in.** Email one-time codes only. Email + password is disabled
   in Neon Auth (a password sign-up could otherwise claim someone else's
   address before they sign in). Trusted domains:

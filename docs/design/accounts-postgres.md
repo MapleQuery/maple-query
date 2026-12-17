@@ -7,7 +7,8 @@ PR 4 adds notebook sync, PR 5 chat sync (§4, `docs/services/web.md`
 "Notebook and chat sync") and PR 6 share links (§5, "Share links";
 the page renders the export's document, `buildReport`, rather than the
 notebook's components in a read-only mode, and `proxy.ts` makes a dead
-link an HTTP 404);
+link an HTTP 404),
+and PR 7 the account page (§6, "Account page");
 see [INFRA](../INFRA.md#neon-postgres-web-accounts) for what exists.
 The provisioning steps in [Rollout](#9-rollout) record how it was set up. Every question
 for the user has been answered; see [section 10](#10-questions-for-the-user-all-resolved).
@@ -716,6 +717,7 @@ Decided: deleting moves an item to Trash for 30 days.
 | `NEON_AUTH_BASE_URL` | Injected if Auth is on; otherwise added by the lead |
 | `NEON_AUTH_COOKIE_SECRET` | Added by the lead |
 | `CRON_SECRET` | Added by the lead; Vercel sends it to the trash-purge cron job |
+| `NEON_API_KEY` | Added by the lead (PR 7), **Production only**: a project-scoped Neon API key, used only to delete a Neon Auth user on account deletion |
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Added by the lead, **Production only**. They are a record of the values; Neon Auth holds the working copy and the app doesn't read them. |
 
 - All of them are server-only and marked **Sensitive** in Vercel.
@@ -748,10 +750,14 @@ the email). It is idempotent, and safe to retry if it stops halfway:
 2. `DELETE FROM app_users WHERE id = $1`. This cascades to `notebooks`,
    `conversations` and `shares`, trashed items included. Account
    deletion skips the Trash.
-3. Delete the auth user through Neon Auth (Better Auth `deleteUser`,
-   which removes `user`, `session` and `account`). If this fails, the
-   step is retried. A user with no `app_users` row whose deletion is
-   pending is finished on their next request.
+3. Delete the auth user through Neon Auth (which removes `user`,
+   `session` and `account`). *As built (PR 7):* Better Auth's
+   `deleteUser` is disabled on Neon Auth, so this goes through the Neon
+   management API with `NEON_API_KEY`. If this fails, the step is
+   retried on that session's next request. *As built:* step 2 deletes
+   the rows but keeps the marked `app_users` row as a tombstone (a
+   session cached for up to 5 minutes would otherwise recreate the
+   account); the daily purge removes it after a day.
 4. Clear this browser's synced notebooks and chats.
 
 Neon keeps 6 hours of restore history on Free, so deleted rows are gone

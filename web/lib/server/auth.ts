@@ -86,3 +86,8 @@ export async function currentAppUserId(): Promise<string | null> {
   appUserIds.set(user.authUserId, row.id);
   return row.id;
 }
+
+/** After account deletion: this instance stops sending the old id to the agent. */
+export function forgetAppUser(authUserId: string): void {
+  appUserIds.delete(authUserId);
+}

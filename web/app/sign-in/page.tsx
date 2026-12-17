@@ -35,8 +35,8 @@ export default async function SignInPage({
         <>
           <p className="mt-4 text-[16px] leading-relaxed text-body">
             You don&apos;t need an account: asking questions and keeping notebooks work without one.
-            For now your notebooks and chats stay on this device either way; syncing them to your
-            account comes next.
+            Signed in, your notebooks and chats sync to your account, so they&apos;re on every device
+            you sign in on. See <Link href="/account#privacy" className="underline underline-offset-2">what&apos;s stored</Link>.
           </p>
           <div className="mt-8">
             <SignInForm next={next} google={settings.google} />

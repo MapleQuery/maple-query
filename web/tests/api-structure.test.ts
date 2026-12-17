@@ -30,7 +30,7 @@ test("every mutating account route goes through assertSameOrigin", () => {
     const src = readFileSync(file, "utf8");
     if (!/export (async )?function (PUT|POST|DELETE|PATCH)\b/.test(src)) continue;
     // Either checks itself, or delegates to the document handlers (checked below).
-    if (!/assertSameOrigin\(/.test(src) && !/docRoutes\(/.test(src) && !/accountRoutes\(|shareRoutes\(/.test(src)) {
+    if (!/assertSameOrigin\(/.test(src) && !/docRoutes\(/.test(src) && !/accountHandlers\(|shareRoutes\(/.test(src)) {
       offenders.push(rel);
     }
   }
@@ -74,6 +74,10 @@ test("the share page reads only the snapshot, through the allowlisted lookup", (
   assert.doesNotMatch(src, /\.get\(|listShares|\bdoc\b\s*\)/);
 });
 
+test("account-api: delete checks the Origin first", () => {
+  assert.equal(handlerMethods(path.join(root, "lib/server/account-api.ts")).get("remove"), true);
+});
+
 test("route handlers never read an owner id from the request", () => {
   const offenders: string[] = [];
   const files = [
@@ -81,6 +85,7 @@ test("route handlers never read an owner id from the request", () => {
     path.join(root, "lib/server/doc-api.ts"),
     path.join(root, "lib/server/doc-routes.ts"),
     path.join(root, "lib/server/share-api.ts"),
+    path.join(root, "lib/server/account-api.ts"),
   ];
   for (const file of files) {
     const src = readFileSync(file, "utf8");

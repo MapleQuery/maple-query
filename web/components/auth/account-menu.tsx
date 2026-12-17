@@ -139,6 +139,14 @@ export function AccountMenu() {
           <p className="mt-3 text-[13px] leading-relaxed text-muted">
             Notebooks and chats sync to your account. Signing out removes the synced copies from this browser.
           </p>
+          <Link
+            href="/account"
+            role="menuitem"
+            onClick={() => setOpen(false)}
+            className="mt-2 inline-block text-[13px] text-ink underline underline-offset-2"
+          >
+            Export, privacy, delete account
+          </Link>
           {pending && (
             <button
               type="button"
