@@ -146,20 +146,42 @@ restores the earlier add-and-stay behaviour.
 ### /notebook · workspace
 - A white sheet: the document as it will export. Ordered **prose**
   (Markdown), **question** (single-turn `/chat`) and **chart** blocks.
-  All move (drag handle, the arrows, or Alt+↑/↓), delete, and hide the
-  same way.
+  All move (drag handle, the arrows, or Alt+↑/↓), duplicate, delete, and
+  hide the same way.
 - An **ask bar** under the sheet (and as the empty state): the question
   lands as a block, runs, and charts its data when it finishes
   (`onRunFinished` → `chartBlocksFor`), unless a chart of it exists.
 - **Undo / redo** (⌘Z / ⇧⌘Z, and header buttons) over whole-notebook
   snapshots. Typing in a text block or a chart title coalesces into one
-  step; a question's streaming progress and result are not steps (undoing
-  to "running" would strand the block). Inside a text field the browser's
-  own undo applies.
+  step; an answer edit is one step per paragraph or cell; a re-run is one
+  step (undo puts the earlier answer back). A run's streaming progress and
+  result are not steps (undoing to "running" would strand the block), and
+  a run undone mid-stream discards its late result. Inside a text field
+  the browser's own undo applies; Esc leaves the field.
 - A question block shows the question as a heading, the answer with
   links and tables rendered, chips for the sources the answer cites
   (`citedSources`; a tool it called but did not draw on stays in the
   data panel), and its data and SQL behind **Data**.
+- **Everything a reader sees is editable in place** (`lib/answer-edit.ts`,
+  `components/notebook/editable-answer.tsx`): click a sentence, heading,
+  list or table cell of an answer and type; Enter, Esc, Tab or clicking
+  away commits. Each piece is a plain-text `contentEditable`; only the
+  piece that changed is written back into the Markdown, by source range.
+  Clicking the question heading edits it ("Save wording only" keeps the
+  answer; "Re-run as new answer" asks again).
+- **Provenance stays honest.** The edit is stored beside the answer
+  (`editedText`); `result.assistantText` is never overwritten. Sources,
+  datasets, coverage and the auto-charts are worked out from the answer as
+  returned, so an edit cannot add or drop a citation or feed a chart. An
+  edited answer shows an **Edited** label with **Restore original**, and
+  the Markdown, PDF and Word exports add a note saying it was edited. A
+  chart of an answer table that was edited by hand keeps the returned
+  figures and says so in its notes.
+- Not editable, by design: the sources and dataset chips, the coverage
+  facts behind them, the data tables and SQL behind **Data** (the
+  record of what was read), the notebook's created date and its link
+  back to the conversation. Chart figures are edited through the chart
+  editor (filter, labels, notes), never by typing numbers.
 - On a touch screen a block's controls (move, hide, chart toolbar,
   "Show … by …") appear when the block is tapped, not all at once.
 - Any block can be marked **hidden**: still in the editor, left out of
@@ -174,8 +196,14 @@ restores the earlier add-and-stay behaviour.
   chips and the "Ask about" offer were removed rather than left as
   controls that do nothing. Old notebooks keep the stored field; it is
   not sent.
-- Re-running a question clears its result and re-streams; charts reading
-  it redraw, because a chart holds a reference, not a copy.
+- **Re-running never overwrites.** "Re-run as new answer" keeps the
+  answer on screen, with its edits, as a version (`versions`) and streams
+  the new one as the next (`answerNo`). The block shows "‹ Answer 2 of
+  2 ›"; one click shows the earlier answer again (and the export follows
+  what is shown). Charts reading the block redraw from the answer shown,
+  because a chart holds a reference, not a copy. A run cut off by a
+  reload is shown as an error, with the earlier answers still a click
+  away.
 
 ### / · landing
 - Laid out in the [visual language](../design/visual-language.md)

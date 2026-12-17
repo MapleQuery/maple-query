@@ -10,6 +10,7 @@ import { humanSeriesTitle } from "./datasets";
 import { answerTableDataset, parseMarkdownTables } from "./answer-tables";
 import { columnMagnitude } from "./fields";
 import { citedSources } from "./turn-to-block";
+import { answerTableEdited, CHART_FROM_ORIGINAL_NOTE } from "./answer-edit";
 import type { Unit } from "./number-format";
 import { uuid } from "./utils";
 import type {
@@ -301,6 +302,11 @@ export function resolveChart(
       ...(dataset.notes ?? []).map((n) =>
         sentenceCase(n.replace(/^showing (\d+) of the groups; totals cover all of them\.?$/i, "the source query returned the top $1 groups")),
       ),
+      // A table in the answer edited by hand: the chart keeps the
+      // figures as returned, and says so.
+      ...(source && dataset.id.startsWith("answer:") && answerTableEdited(source, Number(dataset.id.slice(7)))
+        ? [CHART_FROM_ORIGINAL_NOTE]
+        : []),
     ],
   };
 }

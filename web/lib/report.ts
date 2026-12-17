@@ -20,6 +20,7 @@ import { citedSources, sourceCitation } from "./turn-to-block";
 import { renderChartSvg } from "./chart";
 import { withEmbeddedFonts } from "./export-fonts";
 import { exportableBlocks, resolveChart } from "./notebook";
+import { answerText, EDITED_NOTE, isAnswerEdited, originalAnswerText } from "./answer-edit";
 import { cellText as fieldCellText, formatNumber, isNoiseField, profileFields } from "./fields";
 import { formatValue } from "./number-format";
 import type { DatasetTitleMap } from "./dataset-titles";
@@ -218,7 +219,7 @@ export function buildReport(
     const name = (id: string): string => b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
 
     push({ kind: "heading", level: 2, runs: parseInline(b.question || "(empty question)") });
-    const answer = b.result?.assistantText?.trim() ?? "";
+    const answer = answerText(b).trim();
     const answerHasTable = /^\s*\|.*\|\s*$/m.test(answer);
     if (answer) markdownNodes(answer, push, { headingFloor: 3 });
     // The rows behind the answer, when nothing else on the page shows
@@ -227,10 +228,12 @@ export function buildReport(
     if (rows.length > 0 && !charted.has(b.id) && !answerHasTable) push(rowsTable(rows));
     if (b.result?.sql) push({ kind: "code", lines: b.result.sql.trim().split("\n") });
     const cited = [
-      ...citedSources(b.result?.assistantText ?? "", b.result?.sources ?? []).map((src) => `${sourceCitation(src)}, ${src.url}`),
+      // Cited from the answer as returned: an edit cannot add or drop a source.
+      ...citedSources(originalAnswerText(b), b.result?.sources ?? []).map((src) => `${sourceCitation(src)}, ${src.url}`),
       ...(b.result?.packageIds ?? []).map(name),
     ];
     if (cited.length > 0) push({ kind: "note", text: `Sources: ${cited.join("; ")}` });
+    if (isAnswerEdited(b)) push({ kind: "note", text: EDITED_NOTE });
   }
 
   return { title: nb.title || "Untitled notebook", nodes };

@@ -236,6 +236,24 @@ export interface StoredNotebookBlockQuery extends StoredNotebookBlockBase {
   /** Run as soon as it mounts, then chart what came back. Set by the
    * notebook's ask bar; cleared when the run starts. */
   autoRun?: boolean;
+  /** The answer as edited by hand in the notebook. `result.assistantText`
+   * stays as the agent returned it: sources, charts and the "Edited"
+   * mark are worked out against it. Absent: not edited. See
+   * `lib/answer-edit.ts`. */
+  editedText?: string;
+  /** Which answer this is, counting re-runs (absent: 1). */
+  answerNo?: number;
+  /** Earlier (or later) answers to this block, kept when it is re-run or
+   * another version is shown. Absent: never re-run. */
+  versions?: StoredAnswerVersion[];
+}
+
+/** One answer to a question block, kept aside by a re-run. */
+export interface StoredAnswerVersion {
+  n: number;
+  question: string;
+  result: NonNullable<StoredNotebookBlockQuery["result"]>;
+  editedText?: string;
 }
 /**
  * A chart of some query block's result.
