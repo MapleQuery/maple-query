@@ -859,7 +859,30 @@ Anonymous use never touches the database.
   copy is a no-op; creates and imports are insert-if-absent; trash,
   restore, revoke and delete-forever are no-ops the second time.
 
-No HTTP routes use the repository yet (rollout PR 3).
+### Account API
+
+All `runtime = "nodejs"`, all `Cache-Control: private, no-store`, all
+need a session (`requireUser` in `lib/server/session.ts`: 404
+`accounts_off`, 401 `signed_out`, 403 `account_deleting`). One
+implementation for both kinds in `lib/server/doc-api.ts`; the route
+files under `app/api/notebooks` and `app/api/conversations` only wire
+it to the session and database.
+
+| Route | Does |
+|---|---|
+| `GET /api/<kind>` (`?trash=1`) | List `id, title, revision, updatedAt, deletedAt` |
+| `GET /api/<kind>/:id` | The document, `ETag: "<revision>"` |
+| `PUT /api/<kind>/:id` | Body: the document JSON. `If-Match: "<rev>"` or `If-None-Match: *`; else 428. 200 `{revision, noop}`, 409 `{current}`, 422 `{reason}` |
+| `DELETE /api/<kind>/:id` | To Trash; needs `If-Match`. `?forever=1` deletes from Trash |
+| `POST /api/<kind>/:id/restore` | Out of Trash |
+| `POST /api/<kind>/import` | `{items: [{id, doc: "<json text>"}]}`, ≤ 20; per item `imported`, `already_imported`, `conflict` or `rejected` |
+| `GET /api/cron/purge-trash` | Vercel Cron, daily (`web/vercel.json`); `Authorization: Bearer $CRON_SECRET` or 401 |
+
+Mutations call `assertSameOrigin` first (`Origin` must be this site;
+bodies must be `application/json`): a structural test checks every
+mutating route. Database outages answer `503 {reason: db_unavailable |
+db_suspended}` with `Retry-After`; refusals log `notebook_rejected` /
+`conversation_rejected` with the owner id, document id, bytes and reason.
 
 ## Testing posture
 

@@ -97,6 +97,16 @@ Changed with the Neon CLI (`neon neon-auth … --project-id red-sun-68353564 --b
 isn't injected by Neon. For local dev, put your own
 (`openssl rand -base64 32`) in `web/.env.local`.
 
+### Cron
+
+`web/vercel.json` runs `GET /api/cron/purge-trash` daily at 08:17 UTC
+(Hobby allows one run a day, ±59 min). Vercel sends
+`Authorization: Bearer $CRON_SECRET`; `CRON_SECRET` is in Vercel
+**Production** only (Sensitive). Crons run only on production
+deployments. The route deletes notebooks and chats trashed more than 30
+days ago and logs `trash_purged` with counts; a second run deletes
+nothing.
+
 ### Migrations runbook
 
 Numbered plain-SQL files, `web/db/migrations/NNNN_name.sql`, applied by
@@ -124,7 +134,7 @@ Testing a migration or the repository against a throwaway branch first
 neon branches create --project-id red-sun-68353564 --name test-<topic> --parent main
 URL=$(neon connection-string test-<topic> --project-id red-sun-68353564)
 DATABASE_URL_UNPOOLED="$URL" pnpm db:migrate
-TEST_DATABASE_URL="$URL" pnpm test:db
+TEST_DATABASE_URL="$URL" pnpm test:db     # files run one at a time (they share the branch)
 neon branches delete test-<topic> --project-id red-sun-68353564
 ```
 
