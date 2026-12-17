@@ -9,7 +9,9 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  ChevronLeft,
   ChevronRight,
+  Copy,
   Eye,
   EyeOff,
   FileText,
@@ -78,6 +80,17 @@ import { answerTableDataset, parseMarkdownTables } from "@/lib/answer-tables";
 import { NOTEBOOK_FIRST } from "@/lib/workspace";
 import { downloadBlob } from "./download";
 import { citedSources, sourceCitation } from "@/lib/turn-to-block";
+import {
+  answerText,
+  beginRerun,
+  isAnswerEdited,
+  originalAnswerText,
+  restoreOriginalAnswer,
+  showAnswerVersion,
+  versionInfo,
+  withAnswerText,
+} from "@/lib/answer-edit";
+import { EditableAnswer } from "./editable-answer";
 
 export interface NotebookContainerProps {
   notebookId: string;
@@ -155,7 +168,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
       // touching "last edited".
       const migrated = migrateInlineCharts(stored);
       if (migrated !== stored) notebooks.save(migrated);
-      next = migrated;
+      next = settleInterruptedRuns(migrated);
     } else {
       const now = new Date().toISOString();
       next = { id: notebookId, title: "Untitled notebook", createdAt: now, updatedAt: now, blocks: [] };
@@ -338,6 +351,31 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     if (!cur) return;
     setBlocks(cur.blocks.filter((b) => b.id !== blockId));
     toast.show("Block removed. Undo with ⌘Z.", "info");
+  };
+
+  /** A copy of the block just below it. A question keeps its answer,
+   * edits and versions; a chart keeps its source and settings. */
+  const duplicateBlock = (blockId: string) => {
+    const cur = nbRef.current;
+    if (!cur) return;
+    const idx = cur.blocks.findIndex((b) => b.id === blockId);
+    if (idx === -1) return;
+    const original = cur.blocks[idx];
+    const copy: StoredNotebookBlock =
+      original.type === "query"
+        ? {
+            ...original,
+            id: uuid(),
+            conversationId: uuid(),
+            autoRun: undefined,
+            // A copy of a question mid-run has no stream feeding it.
+            ...(original.state === "running" ? { state: "idle" as const } : {}),
+          }
+        : { ...original, id: uuid() };
+    const blocks = [...cur.blocks];
+    blocks.splice(idx + 1, 0, copy);
+    setBlocks(blocks);
+    requestAnimationFrame(() => document.getElementById(`block-${copy.id}`)?.focus());
   };
 
   const moveBlockTo = (blockId: string, target: number) => {
@@ -535,6 +573,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                       dragging={dragId === b.id}
                       onMove={(target) => moveBlockTo(b.id, target)}
                       onRemove={() => removeBlock(b.id)}
+                      onDuplicate={() => duplicateBlock(b.id)}
                       onToggleHidden={() => updateBlock(b.id, (x) => ({ ...x, hidden: !x.hidden }))}
                       onUpdate={updateBlock}
                       onAddChart={(id, ds) => addChart(id, ds)}
@@ -569,6 +608,23 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
       </div>
     </div>
   );
+}
+
+/**
+ * A run cut off by a reload has no stream left to finish it. Shown as
+ * an error (with its earlier answers one click away) rather than a
+ * spinner that never stops. Not written back: the next edit saves it.
+ */
+function settleInterruptedRuns(nb: StoredNotebook): StoredNotebook {
+  if (!nb.blocks.some((b) => b.type === "query" && b.state === "running")) return nb;
+  return {
+    ...nb,
+    blocks: nb.blocks.map((b) =>
+      b.type === "query" && b.state === "running"
+        ? { ...b, state: "error", errorMessage: "This run was interrupted before it finished." }
+        : b,
+    ),
+  };
 }
 
 /** A question as a notebook title: whole words, at most ~60 characters. */
@@ -867,6 +923,7 @@ function NotebookBlock({
   dragging,
   onMove,
   onRemove,
+  onDuplicate,
   onToggleHidden,
   onUpdate,
   onAddChart,
@@ -883,6 +940,7 @@ function NotebookBlock({
   dragging: boolean;
   onMove: (target: number) => void;
   onRemove: () => void;
+  onDuplicate: () => void;
   onToggleHidden: () => void;
   onUpdate: UpdateBlock;
   onAddChart: (sourceBlockId: string, datasetId?: string) => void;
@@ -964,6 +1022,9 @@ function NotebookBlock({
             onClick={onToggleHidden}
           >
             {block.hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          </ActionButton>
+          <ActionButton label="Duplicate block" onClick={onDuplicate}>
+            <Copy className="h-3.5 w-3.5" />
           </ActionButton>
           <ActionButton label="Remove block" onClick={onRemove} danger>
             <Trash2 className="h-3.5 w-3.5" />
@@ -1079,6 +1140,12 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
         }}
         onSelect={trackSelection}
         onKeyUp={trackSelection}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
         onClick={trackSelection}
         // Leave edit mode only when focus lands outside the block —
         // clicking a toolbar button must not close the editor.
@@ -1145,19 +1212,29 @@ function QueryBlock({
     const frames: SourceFrame[] = [];
     const sqlFrames: SqlFrame[] = [];
 
-    // A run is not an undo step: undoing to "running" would strand the
-    // block. The question edit that preceded it is.
-    if (question !== block.question) {
-      onUpdate(block.id, (b) => (b.type === "query" ? { ...b, question } : b));
-    }
-    onUpdate(
-      block.id,
-      (b) =>
-        b.type === "query"
-          ? { ...b, question, state: "running", autoRun: undefined, result: undefined, suggestions: undefined, errorMessage: undefined }
-          : b,
-      { history: false },
-    );
+    // Re-running keeps the answer on screen, with its edits, as an
+    // earlier version (`beginRerun`), and is one undo step: undo puts the
+    // answer back exactly as it was. A first run (nothing to keep) is not
+    // a step, unless the question changed. The run's progress and result
+    // are never steps: undoing to "running" would strand the block.
+    const keepsAnswer = Boolean(block.result) || question !== block.question;
+    onUpdate(block.id, (b) => (b.type === "query" ? beginRerun(b, question) : b), keepsAnswer ? undefined : { history: false });
+    // Only the run that is still current may write its result: after an
+    // undo mid-run the block is no longer running, and the late answer
+    // must not land on top of the restored one.
+    const settle = (patch: (b: StoredNotebookBlockQuery) => StoredNotebookBlockQuery): boolean => {
+      let applied = false;
+      onUpdate(
+        block.id,
+        (b) => {
+          if (b.type !== "query" || b.state !== "running") return b;
+          applied = true;
+          return patch(b);
+        },
+        { history: false },
+      );
+      return applied;
+    };
 
     try {
       await streamChat(
@@ -1232,40 +1309,29 @@ function QueryBlock({
             }
             const datasets = datasetsFromFrames(frames, sqlFrames);
             const last = datasets[datasets.length - 1];
-            onUpdate(
-              block.id,
-              (b) =>
-                b.type === "query"
-                  ? {
-                      ...b,
-                      state: "done",
-                      result: {
-                        assistantText: localAssistantText,
-                        sql,
-                        rows: last?.rows ?? result.rows,
-                        packageIds,
-                        packageTitles,
-                        sources,
-                        datasets,
-                      },
-                    }
-                  : b,
-              { history: false },
-            );
-            onRunFinished(block.id);
+            const applied = settle((b) => ({
+              ...b,
+              state: "done",
+              result: {
+                assistantText: localAssistantText,
+                sql,
+                rows: last?.rows ?? result.rows,
+                packageIds,
+                packageTitles,
+                sources,
+                datasets,
+              },
+            }));
+            if (applied) onRunFinished(block.id);
           },
           onError: (err) => {
-            onUpdate(block.id, (b) => (b.type === "query" ? { ...b, state: "error", errorMessage: err.message } : b), {
-              history: false,
-            });
+            settle((b) => ({ ...b, state: "error", errorMessage: err.message }));
           },
         },
         new AbortController().signal,
       );
     } catch (err) {
-      onUpdate(block.id, (b) => (b.type === "query" ? { ...b, state: "error", errorMessage: (err as Error).message } : b), {
-        history: false,
-      });
+      settle((b) => ({ ...b, state: "error", errorMessage: (err as Error).message }));
     }
   };
 
@@ -1282,8 +1348,28 @@ function QueryBlock({
   const running = block.state === "running";
   const datasets = block.result?.datasets ?? [];
   const cited = [
-    ...citedSources(block.result?.assistantText ?? "", block.result?.sources ?? []).map((s) => ({ key: s.tableId, label: sourceCitation(s), url: s.url })),
+    // From the answer as returned: an edit cannot add or drop a source.
+    ...citedSources(originalAnswerText(block), block.result?.sources ?? []).map((s) => ({ key: s.tableId, label: sourceCitation(s), url: s.url })),
   ];
+
+  const edited = isAnswerEdited(block);
+  const versions = versionInfo(block);
+  const update = (patch: (b: StoredNotebookBlockQuery) => StoredNotebookBlockQuery) =>
+    onUpdate(block.id, (b) => (b.type === "query" ? patch(b) : b));
+  const versionSwitch =
+    versions.total > 1 && !running ? (
+      <span className="inline-flex items-center gap-0.5" aria-label="Answers to this question">
+        <ActionButton label={`Show answer ${versions.prev ?? ""}`} disabled={versions.prev === undefined} onClick={() => versions.prev !== undefined && update((b) => showAnswerVersion(b, versions.prev!))}>
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </ActionButton>
+        <span className="label-caps text-[10px] text-muted">
+          Answer {versions.n} of {versions.total}
+        </span>
+        <ActionButton label={`Show answer ${versions.next ?? ""}`} disabled={versions.next === undefined} onClick={() => versions.next !== undefined && update((b) => showAnswerVersion(b, versions.next!))}>
+          <ChevronRight className="h-3.5 w-3.5" />
+        </ActionButton>
+      </span>
+    ) : null;
 
   return (
     <div className="space-y-4">
@@ -1305,15 +1391,29 @@ function QueryBlock({
             placeholder="What do you want to ask?"
             className="min-h-[64px] resize-y font-sans text-lg"
           />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void run()}
               disabled={running || draft.trim().length === 0}
+              title={block.result ? "Asks again and adds the reply as a new answer. This one, with your edits, stays one click away." : undefined}
               className="inline-flex items-center gap-1.5 bg-coral px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-white hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:opacity-30"
             >
-              {block.result ? "Ask again" : "Ask"}
+              {block.result ? "Re-run as new answer" : "Ask"}
             </button>
+            {block.result && draft.trim() && draft.trim() !== block.question && (
+              <button
+                type="button"
+                onClick={() => {
+                  update((b) => ({ ...b, question: draft.trim() }));
+                  setEditing(false);
+                }}
+                title="Change the heading only; the answer stays as it is."
+                className="border border-ink bg-white px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ink hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+              >
+                Save wording only
+              </button>
+            )}
             {block.result && (
               <button type="button" onClick={() => setEditing(false)} className="text-xs text-muted hover:text-ink">
                 Cancel
@@ -1325,26 +1425,27 @@ function QueryBlock({
       ) : (
         <div className="flex items-start gap-3">
           <h2 className="flex-1 font-sans text-xl font-semibold leading-snug tracking-tight text-ink md:text-2xl">
-            {block.question || "Untitled question"}
+            <button
+              type="button"
+              disabled={running}
+              onClick={() => setEditing(true)}
+              title={running ? undefined : "Edit the question"}
+              className="-mx-1.5 w-[calc(100%+0.75rem)] cursor-text px-1.5 text-left transition-colors hover:bg-surface-soft/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:cursor-default disabled:hover:bg-transparent"
+            >
+              {block.question || "Untitled question"}
+            </button>
           </h2>
-          {!running && (
-            <div className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-[.is-active]:opacity-100">
-              <ActionButton label="Edit question" onClick={() => setEditing(true)}>
-                <Pencil className="h-3.5 w-3.5" />
-              </ActionButton>
-              <ActionButton label="Ask again (re-run)" onClick={() => void run(block.question)}>
-                <RefreshCw className="h-3.5 w-3.5" />
-              </ActionButton>
-            </div>
-          )}
         </div>
       )}
 
       {running && (
         <div className="space-y-3">
-          <p className="inline-flex items-center gap-2 text-sm text-muted" role="status">
+          <p className="inline-flex flex-wrap items-center gap-2 text-sm text-muted" role="status">
             <Loader2 className="h-4 w-4 animate-spin" />
             {progress || "Finding the data…"}
+            {(block.versions?.length ?? 0) > 0 && (
+              <span className="text-xs">· The earlier answer is kept; switch back with the arrows once this finishes.</span>
+            )}
           </p>
           {assistantText && <Answer text={assistantText} />}
         </div>
@@ -1352,11 +1453,30 @@ function QueryBlock({
 
       {block.state === "done" && block.result && (
         <div className="space-y-3">
-          {block.result.assistantText && <Answer text={block.result.assistantText} onChartTable={(id) => onAddChart(block.id, id)} />}
+          {(block.result.assistantText || edited) && (
+            <EditableAnswer
+              text={answerText(block)}
+              original={originalAnswerText(block)}
+              onChange={(next) => update((b) => withAnswerText(b, next))}
+              onChartTable={(id) => onAddChart(block.id, id)}
+            />
+          )}
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
+            {edited && (
+              <span className="inline-flex items-center gap-1.5" title="This answer was changed by hand. Sources are for the answer as returned.">
+                <span className="label-caps border border-ink/60 px-1.5 py-0.5 text-[10px] text-ink">Edited</span>
+                <button
+                  type="button"
+                  onClick={() => update(restoreOriginalAnswer)}
+                  className="font-mono text-[10px] uppercase tracking-[0.08em] underline decoration-hairline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                >
+                  Restore original
+                </button>
+              </span>
+            )}
             {cited.length > 0 && (
-              <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
                 Sources:
                 {cited.map((c) => (
                   <a
@@ -1378,7 +1498,16 @@ function QueryBlock({
                 {block.result.packageIds?.map((p) => <DatasetChip key={p} packageId={p} title={titles[p]} />)}
               </span>
             )}
-            <span className="ml-auto inline-flex items-center gap-2">
+            <span className="ml-auto inline-flex flex-wrap items-center justify-end gap-2">
+              {versionSwitch}
+              <button
+                type="button"
+                onClick={() => void run(block.question)}
+                title="Asks again and adds the reply as a new answer. This one, with your edits, stays one click away."
+                className="inline-flex items-center gap-1 px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Re-run as new answer
+              </button>
               {(rows.length > 0 || block.result.sql) && (
                 <button
                   type="button"
@@ -1434,9 +1563,12 @@ function QueryBlock({
       {block.state === "error" && (
         <div className="flex items-start justify-between gap-3 border border-error/30 bg-error/5 px-4 py-3 text-sm text-error" role="alert">
           <span>{block.errorMessage ?? "The question could not be answered."}</span>
-          <button type="button" onClick={() => void run(block.question)} className="shrink-0 text-xs underline">
-            Try again
-          </button>
+          <span className="inline-flex shrink-0 items-center gap-2 text-muted">
+            {versionSwitch}
+            <button type="button" onClick={() => void run(block.question)} className="text-xs text-error underline">
+              Try again
+            </button>
+          </span>
         </div>
       )}
     </div>

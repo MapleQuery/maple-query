@@ -1,6 +1,7 @@
 import { citedSources, sourceCitation } from "@/lib/turn-to-block";
 import { renderChartSvg, svgToDataUri } from "@/lib/chart";
 import { exportableBlocks, resolveChart } from "@/lib/notebook";
+import { answerText, EDITED_NOTE, isAnswerEdited, originalAnswerText } from "@/lib/answer-edit";
 import type { StoredNotebook, StoredNotebookBlockChart } from "@/lib/storage";
 import type { DatasetTitleMap } from "@/lib/dataset-titles";
 
@@ -58,8 +59,9 @@ export function exportNotebookAsMarkdown(
       const name = (id: string): string =>
         b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
       parts.push(`### ${b.question || "(empty query)"}`);
-      if (b.result?.assistantText) {
-        parts.push(b.result.assistantText.trim());
+      const answer = answerText(b).trim();
+      if (answer) {
+        parts.push(answer);
         parts.push("");
       }
       if (b.result?.sql) {
@@ -74,10 +76,15 @@ export function exportNotebookAsMarkdown(
       }
       const cited = [
         ...(b.result?.packageIds ?? []).map(name),
-        ...citedSources(b.result?.assistantText ?? "", b.result?.sources ?? []).map((s) => `[${sourceCitation(s)}](${s.url})`),
+        // Cited from the answer as returned: an edit cannot add or drop a source.
+        ...citedSources(originalAnswerText(b), b.result?.sources ?? []).map((s) => `[${sourceCitation(s)}](${s.url})`),
       ];
       if (cited.length > 0) {
         parts.push(`_Sources: ${cited.join("; ")}_`);
+        parts.push("");
+      }
+      if (isAnswerEdited(b)) {
+        parts.push(`_${EDITED_NOTE}_`);
         parts.push("");
       }
     }
