@@ -29,11 +29,11 @@ web/
 │   ├── layout/          # Site header (masthead) + footer
 │   ├── evidence/        # Shared by chat and notebook:
 │   │                    # Message, EvidenceRail, DatasetCard, DatasetChip,
-│   │                    # ColumnList, SqlBlock, RowsTable, ResultChart,
+│   │                    # ColumnList, SqlBlock, RowsTable,
 │   │                    # CostBadge
 │   ├── chat/            # ChatContainer + composer + conversation switcher
-│   ├── notebook/        # NotebookContainer + ChartBlock + ScopePicker
-│   │                    # + ProseToolbar + MD/PDF/DOCX writers
+│   ├── notebook/        # NotebookContainer + ChartBlock + ProseToolbar
+│   │                    # + chart downloads + MD/PDF/DOCX writers
 │   └── marketing/       # Landing sections and static demos
 ├── lib/
 │   ├── api.ts           # REST wrappers (politicians; datasets list/detail
@@ -41,11 +41,15 @@ web/
 │   ├── sse.ts           # POST-capable SSE via @microsoft/fetch-event-source,
 │   │                    # dispatches typed AgentEvent unions after zod-validating
 │   ├── types.ts         # zod schemas mirroring the agent event dataclasses
-│   ├── chart.ts         # rows → SVG string (grouping, inference, render), no deps
+│   ├── chart.ts         # rows → spec → model → SVG string, no deps
+│   ├── chart-theme.ts   # the one place chart colours and fonts live
+│   ├── number-format.ts # $703M, 6.3%, 2024–25, nice ticks
+│   ├── datasets.ts      # tool results → ResultDataset (units, labels, coverage)
+│   ├── workspace.ts     # NOTEBOOK_FIRST: the chat/notebook switch
 │   ├── fields.ts        # column kinds, plain labels, amendment dedupe, money format
 │   ├── columns.ts       # recognises loader-generated `__col_N` names
 │   ├── notebook.ts      # block-shape helpers: export filter, chart source,
-│   │                    # quick-scope candidates, inline-chart migration
+│   │                    # resolveChart (title, source line, notes), migration
 │   ├── prose.ts         # what a text block may contain + how it renders
 │   ├── report.ts        # notebook → neutral document model (PDF + Word)
 │   ├── result-rows.ts   # folds sql_executed's preview + the rows frames
@@ -116,64 +120,63 @@ that height (3px red rule + 61px bar + 1px rule).
 
 ### Chat → notebook (`lib/turn-to-block.ts`, `components/chat/turn-actions.tsx`)
 
-A finished chat answer moves into a notebook as a *completed* query
-block (text, SQL, rows, live sources) plus a chart block when its rows
-have a shape. Nothing re-runs, so the notebook shows the numbers the
-user just read, at no second cost.
+The notebook is the workspace; chat is where a line of questioning
+starts (it keeps multi-turn context, a notebook question does not). One
+switch, `NOTEBOOK_FIRST` in `lib/workspace.ts`, sets the split; `false`
+restores the earlier add-and-stay behaviour.
 
-- **Add to notebook** under every answer. A conversation links to one
-  notebook (`StoredConversation.notebookId`); later answers append
-  there. The dropdown starts a new notebook or picks a recent one.
+- **Open in notebook** under every answer adds it to the conversation's
+  notebook (`StoredConversation.notebookId`; a new one the first time)
+  and goes there. Opening the same answer twice does not add it twice.
+  The menu: add and stay, a new notebook, or a recent one.
+- An answer moves as *finished* blocks: the question, the answer with
+  its citations, its data, and a chart for each dataset worth one
+  (`chartBlocksFor`: the last dataset first, at most three, none for a
+  single group). Nothing re-runs, so the notebook shows the numbers just
+  read, at no second cost.
+- Every `source_data` the turn produced becomes a `ResultDataset`
+  (`lib/datasets.ts`), carrying the publisher's units, plain labels,
+  coverage (period, as-of, completeness from `tool_result.coverage`),
+  notes, and flags for partial years. Charts read those; they never
+  re-derive a number.
 - **Open as notebook** in the chat header turns the whole conversation
   into one; an empty notebook offers recent conversations to import.
-- Notebooks keep `source` (the conversation they came from) and link
-  back to it.
-- Blocks cite what the answer cites (dataset links in its text), not every ranked candidate. StatCan rows are pivoted to one
-  column per series (`pivotSourceRows`) so they chart as lines.
+  Notebooks keep `source` and link back to the conversation.
 - **Show evidence** reopens any earlier answer's trace in the rail.
 
-### /notebook · secondary
-- Ordered list of **prose** (Markdown), **query** (single-turn `/chat`) and
-  **chart** blocks. All three move, delete, and hide the same way.
-- Any block can be marked **hidden**: still in the editor, still editable
-  and runnable, left out of the export. A notebook is both the workspace a
-  question was worked out in and the document that comes out, and this is
-  the seam — research that led somewhere should not have to be deleted to
-  keep it out of the finished piece. Hidden blocks are dimmed and tagged
-  rather than collapsed, and the header counts them (`5 blocks · 2 not
-  exported`) so nothing goes missing quietly. Export is disabled when every
-  block is hidden.
-- A single **Export** control with a format menu. **PDF** and **Word**
-  are generated documents — no print dialog, no browser furniture — built
-  from a shared model; see "Exported documents". **Markdown** (`.md`)
-  stays a plain-text rendering of the same blocks.
-- No export carries an "exported at" line. A timestamp is metadata about
-  the act of exporting, not part of the piece, and it dates a document
-  that is about to be edited anyway.
-- Prose blocks have a formatting toolbar: headings, bold and italics as
-  ordinary Markdown, plus font size and colour. See "Prose formatting".
-- An insert point below a query block that has run offers that block's
-  datasets under **Ask about**, inserting a query block already scoped to
-  the one picked. The relevant datasets at any point in a notebook are
-  the ones the reader just saw, so the offer comes from the nearest
-  finished query *above* rather than from everything the document has
-  ever touched (`quickScopeCandidates`).
-- Dataset references (the `Scoped to:` and `Datasets:` rows, and the
-  `Sources:` line in an export) are named by title, not package UUID. See
-  "Dataset titles" below.
-- Every query block carries a **scope** — the datasets it is pinned to,
-  re-sent as `scope_package_ids` on each run. It comes from the block's own dataset picker
-  (`scope-picker.tsx`, backed by `GET /datasets`); "drop scope" clears it.
-  The client can also take a scope from an accepted suggestion, but the
-  server no longer emits suggestions, and the best-effort pipeline accepts
-  `scope_package_ids` without using it (scoped turns were deleted with
-  the warehouse-first design). Scope lives on the
-  block rather than chaining from a previous block, because blocks are
-  reorderable and deletable and a parent→child link breaks silently the
-  moment one is moved.
-- Re-running a query block clears its result and re-streams. Any chart
-  reading it redraws, because a chart block holds a reference rather than a
-  copy (see "Charts").
+### /notebook · workspace
+- A white sheet: the document as it will export. Ordered **prose**
+  (Markdown), **question** (single-turn `/chat`) and **chart** blocks.
+  All move (drag handle, the arrows, or Alt+↑/↓), delete, and hide the
+  same way.
+- An **ask bar** under the sheet (and as the empty state): the question
+  lands as a block, runs, and charts its data when it finishes
+  (`onRunFinished` → `chartBlocksFor`), unless a chart of it exists.
+- **Undo / redo** (⌘Z / ⇧⌘Z, and header buttons) over whole-notebook
+  snapshots. Typing in a text block or a chart title coalesces into one
+  step; a question's streaming progress and result are not steps (undoing
+  to "running" would strand the block). Inside a text field the browser's
+  own undo applies.
+- A question block shows the question as a heading, the answer with
+  links and tables rendered, chips for the sources the answer cites
+  (`citedSources`; a tool it called but did not draw on stays in the
+  data panel), and its data and SQL behind **Data**.
+- On a touch screen a block's controls (move, hide, chart toolbar,
+  "Show … by …") appear when the block is tapped, not all at once.
+- Any block can be marked **hidden**: still in the editor, left out of
+  the export. Hidden blocks are dimmed and tagged, and the header counts
+  them. A chart of a hidden question still exports: the chart is the
+  finding, the question the method.
+- A single **Export** control: **PDF**, **Word** (see "Exported
+  documents") and **Markdown**. No "exported at" line.
+- Prose blocks have a formatting toolbar; see "Prose formatting".
+- No dataset scope. Questions used to carry `scope_package_ids` from a
+  picker; the agent pipeline ignores the field, so the picker, the scope
+  chips and the "Ask about" offer were removed rather than left as
+  controls that do nothing. Old notebooks keep the stored field; it is
+  not sent.
+- Re-running a question clears its result and re-streams; charts reading
+  it redraw, because a chart holds a reference, not a copy.
 
 ### / · landing
 - Laid out in the [visual language](../design/visual-language.md)
@@ -284,6 +287,14 @@ Word's stock Title and Heading styles are serif and blue; left alone they
 make every export look like Word's defaults, so the ones this document
 uses are declared outright.
 
+A chart goes in as its title and subtitle as text, the image, then its
+notes and "Source: …" line as a caption, kept together (`unbreakable` in
+pdfmake, `keepNext` in Word) so a chart never loses its source to the
+next page. Word images carry alt text. Answer text keeps its links and
+its Markdown tables. A question's rows are printed as a table (plain
+headers, dollars formatted, six columns, 20 rows) only when no chart of
+it and no table in the answer already shows them.
+
 Charts are embedded as PNG in both. `docx` accepts SVG only alongside a
 raster fallback and Word's own support is uneven; pdfmake takes data
 URIs. `rasterizeSvg` awaits `image.decode()` rather than `onload` —
@@ -298,74 +309,71 @@ someone picks pays for its writer.
 
 ## Charts
 
-`lib/chart.ts` turns result rows into an SVG **string**, not a component
-tree, and owns the whole feature: no charting dependency is installed.
+No charting dependency: `lib/chart.ts` goes rows → **spec** → **model** →
+standalone SVG **string**, and the same string is what the screen shows,
+what PNG/SVG downloads contain, what Markdown embeds and what the PDF and
+Word writers rasterise. They cannot disagree.
 
-The string is the point: it is drawable three ways. On screen it is
-mounted directly; the Markdown export embeds it as
-`![](data:image/svg+xml;base64,…)`; and the PDF and Word writers
-rasterise it (see "Exported documents"). A chart built as a mounted React
-component would exist on screen and nowhere else, so the report could not
-help but disagree with the app.
+**Form** (`inferChartSpec`, tested in `web/tests/chart.test.ts`):
 
-What to plot is inferred (`inferChartSpec`) from column *kinds*, which
-`lib/fields.ts` decides once for the chart and the table alike: `id`
-(reference numbers, amendment counters, codes), `time`, `measure`,
-`category` and `text`, from each column's name and values, plus a plain
-label ("Agreement value", "Department", "Fiscal year (start date)").
-A chart **groups and combines**: by default the total of the best money
-measure, by the best-filled date bucketed into fiscal years (or else a
-department, recipient or other short category). Rows the agent already
-summarised have one row per group, so the total is the value as given
-and the caption says "Value", not "Total". Raw grant and contract
-records are collapsed to the latest amendment per `ref_number` first
-(`latestAmendments`): every amendment repeats the agreement's value,
-sometimes as a negative adjustment, and summing them all charted a
-fiscal year at -$7.1M. Identifiers are never picked. A series (one row
-per period) draws as a line; records added up by year draw as bars,
-since their years have gaps. The picker reads "Show [Total agreement
-value] by [Fiscal year (start date)]", with sum, average and count.
+- Several StatCan series, or one row per period with a percent, a
+  StatCan source or more than 12 periods → **line**.
+- Two or more `sum_*` parts of a whole, each at least 5% → **stacked bar**.
+- Otherwise **bar**: horizontal and sorted largest first for names
+  (departments, recipients), vertical columns in time order for fiscal
+  years. More than 12 bars defaults to the top 10, said in the notes.
+- No pie. A **table** is always available, and is the only form when a
+  chart would mislead (one group).
 
-A block stores *overrides* only (`ChartOverrides`, now with
-`aggregate`), never a resolved spec, so an untouched block gets the
-inference and a re-run against different columns re-infers rather than
-pointing at a column that no longer exists.
+**Numbers** (`lib/number-format.ts`): `$703M`, `$42.7M`, `$4,938` in
+full under $10K, `6.3%`, fiscal years as `2024–25`, one tick scale per
+axis on 1/2/2.5/5 steps. Values are never recomputed beyond summing rows
+the publisher already reports per group; amendments collapse to the
+latest per contract and cumulative rows are excluded, both noted.
 
-`RowsTable` uses the same profiles: plain-word headers (the raw name on
-hover), dollars formatted, numbers right-aligned, click-to-sort, long
-text clipped with the full cell on hover, bilingual names shown in
-English, and noise columns (row ids, amendment counters, French twins,
-a department code beside its name, empty columns) behind a "Show N more
-columns" toggle. In the notebook it adds a totals row under money
-columns, counting each agreement once.
+**Titles read like a person wrote them**: measure, qualifiers, place,
+period ("Unemployment rate, age 15+, Canada, 2015–2024", "Ontario health
+spending, 2016–2025"; `humanSeriesTitle`). The StatCan table's full name
+is in the source line only.
 
-**A chart is a block, and it holds a reference.** `sourceBlockId` names
-the query block it draws, and the rows are read live on every render. A
-snapshot would be reorder- and delete-proof, but it would go stale the
-moment its query re-ran — a chart showing the last run's numbers directly
-above a table showing this run's is wrong in the way that is hardest to
-catch, because nothing on screen looks broken. The cost is that a
-reference can dangle, so every one of those states is rendered plainly:
-source deleted, source not yet run, and source sitting *below* the chart
-(which is a move-one-of-them problem, not a re-run problem). Charts began
-as a field on a query block; `migrateInlineCharts` converts that shape on
-load, writes the result back without touching `updatedAt`, and is a no-op
-by object identity on a notebook that never had one.
+**Every chart says where it came from.** `resolveChart` in
+`lib/notebook.ts` gives the title, a subtitle (filters, period), notes
+(top N of M, partial years marked `*`, the publisher's caveats) and a
+`Source: <publisher>, <table> · <period> · updated <date>` line. Partial
+values are hatched and footnoted.
 
-A chart of a *hidden* query still exports. Hiding the working-out is the
-whole point — the chart is the finding, the query behind it is the
-method.
+**Look**: colours live only in `lib/chart-theme.ts`. Six categorical
+hues in fixed order: Team D's St. Lawrence blue, maple red and prairie
+gold, plus a teal, violet and green chosen because Team D's slots 4-6
+fail the dataviz validator's chroma and colour-blind separation checks
+as a run. The order passes every check on card stock, page stock and
+white. A series keeps its colour when others are hidden. One typeface,
+IBM Plex Sans: on screen the SVG inherits `--font-sans`; exports embed
+the TTFs served from `public/fonts/` (OFL), fetched only on export
+(`lib/export-fonts.ts`): `@font-face` inside the SVG before it is drawn
+to a canvas, a pdfmake vfs font for the PDF (Roboto if a face fails to
+load), and an embedded font in the DOCX. A downloaded SVG names Plex
+and falls back to the system sans, to stay small. Thin marks, 2px gaps, recessive grid, direct labels
+at line ends and bar tips, tabular numerals. The chart is drawn at the
+width it is shown, so labels stay legible on a phone.
 
-Rows the parse drops, groups past the cap (12 bars of names, 24 of
-years), and how many rows were combined into how many groups are all
-reported in the chart's own caption rather than silently omitted.
+**Editing** writes `ChartOverrides` only, so an untouched chart keeps
+the inference and a re-run re-infers: type (only forms that fit), sort,
+top 5/10/all, measure and grouping ("Show … by … from …", which also
+switches dataset), series chips that hide/show, title and subtitle
+edited in place, axis label, value labels, legend (downloads), size
+S/M/L, reset. Controls appear on hover or keyboard focus; everything is
+reachable by keyboard and every change is one undo step. Per chart:
+**PNG** (2×), **SVG**, **CSV** (the drawn numbers, unformatted, UTF-8
+with BOM).
 
-Single series, so no legend — one validated hue (`#005B9F`, which clears
-the lightness band, chroma floor and 3:1 contrast on both the white card
-and white paper), bars capped at 24px with 4px rounded data-ends, hairline
-gridlines only where a line chart needs them, and hover titles on every
-mark. The app has no dark mode and the PDF lands on white paper, so there
-is one light palette by choice, not by omission.
+**A chart is a block holding a reference** (`sourceBlockId`, plus
+`datasetId` when its question read several tables). Dangling states
+(source deleted, not run, below the chart) render plainly with a picker.
+`migrateInlineCharts` converts the older inline-chart shape on load.
+
+`RowsTable` uses the same field profiles (`lib/fields.ts`): plain
+headers, formatted dollars, noise columns behind a toggle, a totals row.
 
 ---
 
@@ -378,7 +386,7 @@ already carry titles: `datasets_ranked` stream frames, the
 localStorage under `mq:dataset-titles:v1` and read through
 `useDatasetTitles(ids, known?)`.
 
-An id still unknown after all that — a scope pinned from a suggestion, a
+An id still unknown after all that — a scope pinned by an older notebook, a
 notebook saved before titles were recorded — is backfilled with one
 `GET /datasets/{id}`, deduped across components and never retried once
 answered. `known` lets a caller pass titles it already holds (a notebook
@@ -494,6 +502,10 @@ Tests are not exhaustive; the FE is a supporting surface and the loop is
 verified independently. What ships:
 
 - Type safety via `pnpm typecheck` (strict).
+- `pnpm test`: chart-form selection, number and fiscal-year formatting,
+  CSV and SVG output, run against captured `/chat` SSE responses in
+  `web/tests/fixtures/`. Plain `node --test`; `tests/register.mjs` lets
+  Node run the TypeScript directly, so no test framework is installed.
 - Build validation via `pnpm build`.
 - Manual smoke of chat, notebook, landing and `/politicians` against a
   live agent-service.
@@ -505,7 +517,7 @@ regression protection.
 
 ## What this is not
 
-- Not a general BI tool. Rows tables only; no charts.
+- Not a general BI tool. Charts are of what an answer read, not a free-form chart builder.
 - Not shared or collaborative. One user, one browser, one localStorage scope.
 - Not authenticated beyond the public bearer token baked into the bundle.
 - Not mobile-optimized for notebook. Landing and `/politicians` (list

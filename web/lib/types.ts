@@ -196,6 +196,17 @@ const SourceData = z.object({
   rows: RowsShape.default([]),
 });
 
+/** One tool call's outcome; `coverage` is what the tool read (period,
+ * last update, complete or partial). Only coverage is used here: it is
+ * attached to the `source_data` frame it describes. */
+const ToolResult = z.object({
+  tool: z.string(),
+  source: z.string().default(""),
+  status: z.string().default(""),
+  coverage: z.record(z.unknown()).nullable().optional(),
+  urls: z.array(z.string()).default([]),
+});
+
 const Calculation = z.object({
   items: z
     .array(
@@ -242,6 +253,7 @@ export const AgentEventSchemas = {
   suggestions: Suggestions,
   source_search: SourceSearch,
   source_data: SourceData,
+  tool_result: ToolResult,
   calculation: Calculation,
   done: Done,
   error: ErrorEvt,

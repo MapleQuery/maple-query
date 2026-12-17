@@ -459,6 +459,22 @@ def build_coordinates(meta: dict[str, Any], series: list[list[int]]) -> tuple[li
     return coords, labels
 
 
+def coordinate_uom_codes(meta: dict[str, Any], coordinates: list[str]) -> list[int | None]:
+    """The unit-of-measure code of each coordinate, read from the member
+    that carries one (usually the measure dimension's)."""
+    dims = meta.get("dimension") or []
+    out: list[int | None] = []
+    for coord in coordinates:
+        ids = [int(x) for x in coord.split(".") if x.isdigit()]
+        code: int | None = None
+        for dim, member_id in zip(dims, ids, strict=False):
+            member = next((m for m in dim.get("member") or [] if m.get("memberId") == member_id), None)
+            if member is not None and isinstance(member.get("memberUomCode"), int):
+                code = member["memberUomCode"]
+        out.append(code)
+    return out
+
+
 MAX_PROBES = 40
 
 
@@ -510,6 +526,7 @@ def shape_series(
     start_period: str | None,
     end_period: str | None,
     keep_last: int | None = None,
+    uom_codes: list[int | None] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return (series for the model, flat rows for the evidence UI).
 
@@ -523,7 +540,7 @@ def shape_series(
     end = _parse_period(end_period, upper=True) if end_period else None
     series_out: list[dict[str, Any]] = []
     rows: list[dict[str, Any]] = []
-    for obj, label in zip(objects, labels, strict=True):
+    for idx, (obj, label) in enumerate(zip(objects, labels, strict=True)):
         if obj.get("missing"):
             series_out.append(
                 {
@@ -566,6 +583,10 @@ def shape_series(
                 point["flag"] = sym
             points.append(point)
         uom_code = obj.get("memberUomCode")
+        if not isinstance(uom_code, int) and uom_codes is not None and idx < len(uom_codes):
+            # WDS data responses usually omit the unit; the table's own
+            # member metadata carries it (see coordinate_uom_codes).
+            uom_code = uom_codes[idx]
         if isinstance(uom_code, int):
             unit = uoms.get(uom_code)
         if keep_last is not None:
@@ -602,14 +623,16 @@ def shape_series(
             )
         series_out.append(entry)
         for pt in points:
-            rows.append(
-                {
-                    "series": label,
-                    "period": pt["period"],
-                    "value": pt["value"],
-                    "unit": unit,
-                }
-            )
+            row = {
+                "series": label,
+                "period": pt["period"],
+                "value": pt["value"],
+                "unit": unit,
+            }
+            if "flag" in pt:
+                # "preliminary" / "revised": lets a chart mark the point.
+                row["flag"] = pt["flag"]
+            rows.append(row)
     return series_out, rows
 
 

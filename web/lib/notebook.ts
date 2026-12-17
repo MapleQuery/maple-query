@@ -6,12 +6,28 @@
  * nothing about what a block means.
  */
 
+import { humanSeriesTitle } from "./datasets";
 import { uuid } from "./utils";
 import type {
   StoredNotebook,
   StoredNotebookBlock,
+  StoredNotebookBlockChart,
   StoredNotebookBlockQuery,
 } from "./storage";
+import {
+  buildChartModel,
+  defaultTitle,
+  modelNotes,
+  resolveChartSpec,
+  type ChartContext,
+  type ChartModel,
+  type ChartSpec,
+} from "./chart";
+import {
+  coverageNote,
+  datasetCitation,
+  type ResultDataset,
+} from "./datasets";
 
 /** Blocks that make it into the exported document. */
 export function exportableBlocks(
@@ -49,33 +65,6 @@ export function chartSource(
 ): StoredNotebookBlockQuery | null {
   const source = blocks.find((b) => b.id === sourceBlockId);
   return source && source.type === "query" ? source : null;
-}
-
-/**
- * Datasets a new block inserted at `atIndex` could reasonably be scoped
- * to: the ones the nearest finished query block *above* it reached.
- *
- * Nearest-above rather than anywhere in the notebook, because an insert
- * point sits in a line of argument — the relevant datasets are the ones
- * the reader just saw, not every dataset the document has ever touched.
- * Returns nothing when the block above has not run, which is also what
- * keeps the menu quiet on a fresh notebook.
- */
-export function quickScopeCandidates(
-  blocks: StoredNotebookBlock[],
-  atIndex: number,
-): { packageId: string; title?: string }[] {
-  for (let i = Math.min(atIndex, blocks.length) - 1; i >= 0; i--) {
-    const b = blocks[i];
-    if (b.type !== "query") continue;
-    const ids = b.result?.packageIds ?? [];
-    if (ids.length === 0) return [];
-    return ids.map((packageId) => ({
-      packageId,
-      title: b.result?.packageTitles?.[packageId],
-    }));
-  }
-  return [];
 }
 
 /**
@@ -124,4 +113,141 @@ export function migrateInlineCharts(nb: StoredNotebook): StoredNotebook {
     });
   }
   return { ...nb, blocks };
+}
+
+// ---------------------------------------------------------------------------
+// Charts: one resolution for the screen and every export
+// ---------------------------------------------------------------------------
+
+/** The dataset a chart block draws, or a stand-in built from the
+ * source's primary rows for blocks that predate datasets. */
+export function chartDataset(
+  source: StoredNotebookBlockQuery | null,
+  datasetId?: string,
+): ResultDataset | null {
+  const result = source?.result;
+  if (!result) return null;
+  const sets = result.datasets ?? [];
+  const picked = datasetId ? sets.find((d) => d.id === datasetId) : undefined;
+  if (picked) return picked;
+  if (!datasetId && sets.length > 0 && result.rows === sets[sets.length - 1]?.rows) {
+    return sets[sets.length - 1];
+  }
+  if ((result.rows?.length ?? 0) === 0) return null;
+  const s = result.sources?.[0];
+  return {
+    id: "rows",
+    source: s?.source ?? (result.sql ? "sql" : "statcan"),
+    tableId: s?.tableId,
+    title: s?.title ?? "Query result",
+    label: "",
+    url: s?.url,
+    rows: result.rows,
+  };
+}
+
+export function chartContext(d: ResultDataset | null): ChartContext | undefined {
+  if (!d) return undefined;
+  // StatCan names are recomputed rather than read back, so notebooks
+  // saved before human titles existed get them too.
+  const labels =
+    d.source === "statcan" && d.labels?.value && !/^\d+ series$/.test(d.label)
+      ? { ...d.labels, value: humanSeriesTitle(d.label, d.title) }
+      : d.labels;
+  return { source: d.source, units: d.units, labels, flags: d.flags, categoryNames: d.categoryNames };
+}
+
+export interface ResolvedChart {
+  dataset: ResultDataset;
+  ctx?: ChartContext;
+  spec: ChartSpec;
+  model: ChartModel;
+  title: string;
+  subtitle: string;
+  /** "Source: …" — always present: a chart without a citation is not
+   * shown anywhere. */
+  source: string;
+  /** The tool's caveats and the chart's own small print. */
+  notes: string[];
+}
+
+/**
+ * Everything a chart block draws, resolved once: the dataset, the spec
+ * with overrides, the grouped values, the title and the citation. The
+ * block on screen, the PNG/SVG/CSV downloads and the PDF/Word/Markdown
+ * exports all call this, so none of them can show a different chart.
+ */
+export function resolveChart(
+  block: StoredNotebookBlockChart,
+  blocks: StoredNotebookBlock[],
+): ResolvedChart | null {
+  const source = chartSource(blocks, block.sourceBlockId);
+  const dataset = chartDataset(source, block.datasetId);
+  if (!dataset) return null;
+  const ctx = chartContext(dataset);
+  const spec = resolveChartSpec(dataset.rows, block.overrides, ctx);
+  if (!spec) return null;
+  const model = buildChartModel(dataset.rows, spec, block.overrides, ctx);
+  if (model.categories.length === 0) return null;
+  const coverage = coverageNote(dataset);
+  // The subtitle says what slice of the table this is, without
+  // repeating the title: a StatCan series names its table, a facts
+  // query its filters and period.
+  // A StatCan chart's title already names the measure, place and
+  // period; the table's full name is in the source line.
+  const slice =
+    dataset.source === "statcan"
+      ? ""
+      : dataset.label
+          .split(", ")
+          // "by X" describes the query; the chart may group by less
+          // (summing a breakdown), so it states what is drawn.
+          .map((p) => (p.startsWith("by ") ? (model.temporal ? `by ${model.categoryLabel.toLowerCase()}` : "") : p))
+          .filter(Boolean)
+          .join(", ");
+  // Units ride on the value axis (columns, lines) or on every label
+  // (bars, where "$703M" says it), not in the subtitle.
+  const autoSubtitle = capitalize(slice);
+  const sourceLine = `Source: ${datasetCitation(dataset)}${coverage ? ` · ${coverage}` : ""}`;
+  return {
+    dataset,
+    ctx,
+    spec,
+    model,
+    title: block.overrides?.title?.trim() || autoTitle(model),
+    subtitle: block.overrides?.subtitle ?? autoSubtitle,
+    source: sourceLine,
+    notes: [
+      ...modelNotes(model),
+      // The tool's "showing 10 of the groups" is about its query, and
+      // reads as a contradiction beside the chart's own "Showing 5 of 10".
+      ...(dataset.notes ?? []).map((n) =>
+        sentenceCase(n.replace(/^showing (\d+) of the groups; totals cover all of them\.?$/i, "the source query returned the top $1 groups")),
+      ),
+    ],
+  };
+}
+
+/** The default title, with the period a time chart covers:
+ * "Food prices (CPI), Canada, 2015–2025". */
+function autoTitle(model: ResolvedChart["model"]): string {
+  const base = defaultTitle(model);
+  if (!model.temporal || model.categories.length < 2) return base;
+  const first = model.categories[0].label;
+  const last = model.categories[model.categories.length - 1].label;
+  if (base.includes(first) || /\d{4}/.test(base)) return base;
+  // Fiscal years already read as ranges ("2024–25"), so they join with "to".
+  const span = /–/.test(first) ? `${first} to ${last}` : `${first}–${last}`;
+  return `${base}, ${span}`;
+}
+
+function capitalize(s: string): string {
+  const t = s.trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : t;
+}
+
+/** A tool's caveat as a sentence: capitalised, full stop. */
+function sentenceCase(s: string): string {
+  const t = capitalize(s);
+  return !t || /[.!?]$/.test(t) ? t : `${t}.`;
 }

@@ -506,7 +506,7 @@ time; nothing is ingested and the warehouse is never touched:
 | -- | -- | -- |
 | `search_statcan_tables(query, k)` | `getAllCubesListLite` (cached 6 h) | ranked tables: id, title, frequency, date range, current/archived |
 | `describe_statcan_table(product_id, member_filter)` | `getCubeMetadata` (LRU) | dimensions with member ids; large dimensions truncated toward `member_filter` |
-| `get_statcan_data(product_id, series, start_period, end_period, latest_n)` | `getDataFromCubePidCoordAndLatestNPeriods` | per-series points with unit and scalar, plus a `cite_as` markdown link |
+| `get_statcan_data(product_id, series, start_period, end_period, latest_n)` | `getDataFromCubePidCoordAndLatestNPeriods` | per-series points with unit (from the cube's member metadata when the point omits it), scalar and status flag (e.g. preliminary), plus a `cite_as` markdown link |
 
 - Search is hybrid: IDF-weighted title overlap (plus a small, frozen
   synonym/phrase map) fused by reciprocal rank with embedding distance

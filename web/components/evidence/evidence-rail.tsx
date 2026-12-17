@@ -118,6 +118,9 @@ export type RailCard =
       request: Record<string, unknown>;
       rowCount: number;
       rows: Record<string, unknown>[];
+      /** The matching `tool_result` coverage (period, last update,
+       * partial), attached when it arrives. Read by notebook charts. */
+      coverage?: Record<string, unknown> | null;
     };
 
 export interface EvidenceRailProps {

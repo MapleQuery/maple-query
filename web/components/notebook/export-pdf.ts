@@ -15,6 +15,7 @@
  * consumes, so the two outputs cannot drift.
  */
 
+import { loadFace, toBase64 } from "@/lib/export-fonts";
 import {
   REPORT_COLOR,
   REPORT_TYPE,
@@ -35,7 +36,7 @@ function runsToText(runs: ReportRun[]): PdfContent[] {
     ...(r.bold ? { bold: true } : {}),
     ...(r.italic ? { italics: true } : {}),
     ...(r.color ? { color: r.color } : {}),
-    ...(r.mono ? { font: "Courier" } : {}),
+    ...(r.link ? { link: r.link, color: REPORT_COLOR.link, decoration: "underline", decorationColor: REPORT_COLOR.hairline } : {}),
     ...(r.scale
       ? { fontSize: Math.round(REPORT_TYPE.body * r.scale * 10) / 10 }
       : {}),
@@ -43,19 +44,18 @@ function runsToText(runs: ReportRun[]): PdfContent[] {
 }
 
 export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
-  // Both families come from `build/*` bundles that export the same
-  // `{ vfs, fonts }` pair — the metrics to register and the descriptor
-  // naming the four faces. `build/vfs_fonts` is the other way in, but it
-  // is a bare filename→data map whose shape has changed across releases
-  // and which carries no descriptor, so this is the one to depend on.
+  // IBM Plex Sans, the app's one typeface, embedded from public/fonts
+  // (lib/export-fonts.ts). If any face fails to load, the document falls
+  // back to pdfmake's bundled Roboto rather than failing.
   //
-  // Courier is one of PDF's 14 standard faces — metrics only, no
-  // embedded outlines — so monospaced SQL costs a few kilobytes of
-  // `.afm` rather than a second TTF family.
-  const [pdfMakeModule, robotoModule, courierModule] = await Promise.all([
+  // Fonts are registered on the module, not passed in the definition: a
+  // `fonts` key on the document definition is silently ignored, which
+  // surfaces only as "font not defined" at layout time. Roboto comes from
+  // the `build/fonts` bundle that exports a `{ vfs, fonts }` pair;
+  // `build/vfs_fonts` is a bare map whose shape changed across releases.
+  const [pdfMakeModule, faces] = await Promise.all([
     import("pdfmake/build/pdfmake"),
-    import("pdfmake/build/fonts/Roboto.js"),
-    import("pdfmake/build/standard-fonts/Courier.js"),
+    Promise.all((["Regular", "Bold", "Italic", "BoldItalic"] as const).map(loadFace)),
   ]);
   const pdfMake = (pdfMakeModule.default ?? pdfMakeModule) as {
     addVirtualFileSystem: (vfs: Record<string, string>) => void;
@@ -66,20 +66,33 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
     createPdf: (def: unknown) => { getBlob: () => Promise<Blob> };
   };
 
-  type FontBundle = {
-    vfs: Record<string, string>;
-    fonts: Record<string, Record<string, string>>;
-  };
-  const unwrap = (m: unknown): FontBundle =>
-    ((m as { default?: unknown }).default ?? m) as FontBundle;
-  const roboto = unwrap(robotoModule);
-  const courier = unwrap(courierModule);
-
-  // Registered on the module, not passed in the definition: a `fonts`
-  // key on the document definition is silently ignored, which surfaces
-  // only as "font not defined" at layout time.
-  pdfMake.addVirtualFileSystem({ ...roboto.vfs, ...courier.vfs });
-  pdfMake.addFonts({ ...roboto.fonts, ...courier.fonts });
+  let font = "IBMPlexSans";
+  if (faces.every((f) => f !== null)) {
+    const [regular, bold, italic, boldItalic] = faces as Uint8Array[];
+    pdfMake.addVirtualFileSystem({
+      "IBMPlexSans-Regular.ttf": toBase64(regular),
+      "IBMPlexSans-Bold.ttf": toBase64(bold),
+      "IBMPlexSans-Italic.ttf": toBase64(italic),
+      "IBMPlexSans-BoldItalic.ttf": toBase64(boldItalic),
+    });
+    pdfMake.addFonts({
+      IBMPlexSans: {
+        normal: "IBMPlexSans-Regular.ttf",
+        bold: "IBMPlexSans-Bold.ttf",
+        italics: "IBMPlexSans-Italic.ttf",
+        bolditalics: "IBMPlexSans-BoldItalic.ttf",
+      },
+    });
+  } else {
+    const robotoModule = await import("pdfmake/build/fonts/Roboto.js");
+    const roboto = ((robotoModule as { default?: unknown }).default ?? robotoModule) as {
+      vfs: Record<string, string>;
+      fonts: Record<string, Record<string, string>>;
+    };
+    pdfMake.addVirtualFileSystem(roboto.vfs);
+    pdfMake.addFonts(roboto.fonts);
+    font = "Roboto";
+  }
 
   // Charts rasterise before the definition is built: pdfmake resolves
   // images synchronously, so every one has to be bytes by then.
@@ -152,17 +165,24 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
         content.push({
           table: {
             headerRows: 1,
+            keepWithHeaderRows: 1,
             // Even columns: a data table reads as a grid, and pdfmake's
             // auto sizing collapses a long text column against a short
             // numeric one.
             widths: node.columns.map(() => "*"),
             body: [
-              node.columns.map((c) => ({
+              node.columns.map((c, ci) => ({
                 text: c,
                 style: "th",
+                ...(numericColumn(node.rows, ci) ? { alignment: "right" } : {}),
               })),
               ...node.rows.map((row) =>
-                row.map((cell) => ({ text: cell, style: "td" })),
+                row.map((cell, ci) => ({
+                  text: cell,
+                  style: "td",
+                  // Figures line up on their last digit.
+                  ...(numericColumn(node.rows, ci) ? { alignment: "right" } : {}),
+                })),
               ),
             ],
           },
@@ -184,13 +204,19 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
       }
       case "chart": {
         const image = images.get(node);
-        if (image) {
-          content.push({
-            image: image.dataUri,
-            width: image.width,
-            margin: [0, 4, 0, 12],
-          });
-        }
+        if (!image) break;
+        // One unbreakable stack: a chart never lands on a page without
+        // its title, or its source on the next page.
+        content.push({
+          unbreakable: true,
+          margin: [0, 8, 0, 14],
+          stack: [
+            { text: node.title, style: "chartTitle" },
+            ...(node.subtitle ? [{ text: node.subtitle, style: "chartSubtitle" }] : []),
+            { image: image.dataUri, width: image.width, margin: [0, 6, 0, 6] },
+            ...node.caption.map((line) => ({ text: line, style: "caption" })),
+          ],
+        });
         break;
       }
     }
@@ -201,7 +227,7 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
     pageSize: "A4",
     pageMargins: [64, 56, 64, 56],
     defaultStyle: {
-      font: "Roboto",
+      font,
       fontSize: REPORT_TYPE.body,
       color: REPORT_COLOR.body,
       lineHeight: 1.35,
@@ -232,6 +258,20 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
         margin: [0, 10, 0, 4],
       },
       body: { margin: [0, 0, 0, 8] },
+      chartTitle: {
+        fontSize: REPORT_TYPE.h3 + 1,
+        bold: true,
+        color: REPORT_COLOR.ink,
+      },
+      chartSubtitle: {
+        fontSize: REPORT_TYPE.note + 0.5,
+        color: REPORT_COLOR.muted,
+      },
+      caption: {
+        fontSize: REPORT_TYPE.note - 0.5,
+        color: REPORT_COLOR.muted,
+        lineHeight: 1.25,
+      },
       note: {
         fontSize: REPORT_TYPE.note,
         color: REPORT_COLOR.muted,
@@ -239,7 +279,6 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
         margin: [0, 0, 0, 10],
       },
       code: {
-        font: "Courier",
         fontSize: REPORT_TYPE.code,
         color: REPORT_COLOR.body,
         lineHeight: 1.25,
@@ -272,4 +311,10 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
   };
 
   return pdfMake.createPdf(definition).getBlob();
+}
+
+/** A column of figures ($, %, digits), so it is set flush right. */
+function numericColumn(rows: string[][], ci: number): boolean {
+  const cells = rows.map((r) => (r[ci] ?? "").trim()).filter((c) => c && c !== "—");
+  return cells.length > 0 && cells.every((c) => /^[-−+]?\$?[\d,.]+(%|[KMB])?\*?$/.test(c));
 }
