@@ -23,8 +23,11 @@ import {
   Redo2,
   RefreshCw,
   Sparkles,
+  Code2,
+  Link2,
   Trash2,
   Undo2,
+  Unlink,
   X,
 } from "lucide-react";
 import {
@@ -73,7 +76,6 @@ import {
   chartOfAnswerTable,
   chartableSources,
   hiddenBlockCount,
-  migrateInlineCharts,
   notebookTables,
   type NotebookTable,
 } from "@/lib/notebook";
@@ -115,6 +117,26 @@ import {
   type History,
 } from "@/lib/notebook-history";
 import { EditableAnswer, useCoarsePointer } from "./editable-answer";
+import { RichEditable } from "./rich-editable";
+import { FormatBar } from "./format-bar";
+import {
+  hiddenChunkCount,
+  remapHidden,
+  removeAnswerChunk,
+  toggleChunkHidden,
+} from "@/lib/answer-edit";
+import { notebookTitleFor, titleFromQuestion, titleRepeatsQuestion } from "@/lib/titles";
+import { NOTEBOOK_SCHEMA_VERSION } from "@/lib/notebook-schema";
+import {
+  attachChart,
+  detachChart,
+  duplicateUnit,
+  moveUnit,
+  moveUnitTo,
+  removeUnit,
+  toggleUnitHidden,
+  units,
+} from "@/lib/sections";
 
 export interface NotebookContainerProps {
   notebookId: string;
@@ -264,7 +286,12 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
   }, [flushHistory, notebookId]);
 
   const load = React.useCallback(() => {
-    const stored = notebooks.load(notebookId);
+    const loaded = notebooks.loadStored(notebookId);
+    const stored = loaded?.notebook ?? null;
+    // An older stored shape is brought up to date on read
+    // (`migrateNotebook`, `lib/notebook-schema.ts`) and written back
+    // once, without touching "last edited" or the recent list's order.
+    if (loaded?.migrated) notebooks.saveMigrated(loaded.notebook);
     setIndex(notebooks.list());
     staleRef.current = false;
     setStale(false);
@@ -272,12 +299,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     const params = new URLSearchParams(window.location.search);
     let next: StoredNotebook;
     if (stored) {
-      // Charts used to be a field on a query block. Converting on load
-      // keeps every saved notebook readable without a stored version;
-      // written back only when it changed something, and without
-      // touching "last edited".
-      const migrated = migrateInlineCharts(stored);
-      if (migrated !== stored) notebooks.save(migrated);
+      const migrated = stored;
       baseRef.current = migrated.updatedAt;
       hist.current = loadHistory(session(), notebookId, migrated);
       next = settleInterruptedRuns(migrated);
@@ -286,7 +308,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
       const now = new Date().toISOString();
       baseRef.current = null;
       hist.current = EMPTY_HISTORY;
-      next = { id: notebookId, title: "Untitled notebook", createdAt: now, updatedAt: now, blocks: [] };
+      next = { schemaVersion: NOTEBOOK_SCHEMA_VERSION, id: notebookId, title: "Untitled notebook", createdAt: now, updatedAt: now, blocks: [] };
       setMissing(false);
     } else {
       // Notebooks live in this browser's storage: a link to one made
@@ -312,6 +334,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
 
   React.useEffect(() => {
     // Notebooks live in localStorage, which only exists after mount.
+    notebooks.migrateAll();
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
     try {
@@ -454,7 +477,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     if (!selectedId) return;
     const onDown = (e: PointerEvent) => {
       const t = e.target as HTMLElement | null;
-      if (!t?.closest?.("[data-notebook-block]") && !t?.closest?.("[role=status]")) setSelectedId(null);
+      if (!t?.closest?.("[data-notebook-block]") && !t?.closest?.("[role=status]") && !t?.closest?.("[data-format-bar]")) setSelectedId(null);
     };
     document.addEventListener("pointerdown", onDown);
     return () => document.removeEventListener("pointerdown", onDown);
@@ -509,7 +532,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
       autoRun: true,
     };
     const title =
-      cur.blocks.length === 0 && cur.title === "Untitled notebook" ? shortTitle(question.trim()) : cur.title;
+      cur.blocks.length === 0 && cur.title === "Untitled notebook" ? titleFromQuestion(question.trim()) : cur.title;
     commit({ ...cur, title, blocks: [...cur.blocks, block] });
     requestAnimationFrame(() =>
       document.getElementById(`block-${block.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
@@ -581,7 +604,10 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     const convo = conversations.load(conversationId);
     if (!convo) return;
     const turns = turnsFromConversation(convo).filter((t) => t.assistantText);
-    const title = cur.blocks.length === 0 && cur.title === "Untitled notebook" ? convo.title : cur.title;
+    const title =
+      cur.blocks.length === 0 && cur.title === "Untitled notebook"
+        ? notebookTitleFor(convo.title, turns.map((t) => t.question))
+        : cur.title;
     commit({
       ...cur,
       title,
@@ -592,52 +618,67 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     toast.show(`Imported ${turns.length} answer${turns.length === 1 ? "" : "s"}`, "success");
   };
 
+  // A question and the charts straight after it are one section
+  // (`lib/sections.ts`): it moves, hides, duplicates and goes as one.
   const removeBlock = (blockId: string) => {
     const cur = nbRef.current;
     if (!cur) return;
-    setBlocks(cur.blocks.filter((b) => b.id !== blockId));
-    if (selectedId === blockId) setSelectedId(null);
-    undoToast("Block removed");
+    const r = removeUnit(cur.blocks, cur.blocks.findIndex((b) => b.id === blockId));
+    if (!r) return;
+    setBlocks(r.blocks);
+    if (selectedId && r.removed.some((b) => b.id === selectedId)) setSelectedId(null);
+    const charts = r.removed.length - 1;
+    undoToast(
+      r.removed[0].type === "query" && charts > 0
+        ? `Question and its ${charts === 1 ? "chart" : `${charts} charts`} removed`
+        : `${r.removed[0].type === "chart" ? "Chart" : r.removed[0].type === "prose" ? "Text" : "Question"} removed`,
+    );
   };
 
-  /** A copy of the block just below it. A question keeps its answer,
-   * edits and versions; a chart keeps its source and settings. */
+  /** A copy just below. A question keeps its answer, edits and versions
+   * and brings copies of its section's charts; a chart keeps its source
+   * and settings. */
   const duplicateBlock = (blockId: string) => {
     const cur = nbRef.current;
     if (!cur) return;
-    const idx = cur.blocks.findIndex((b) => b.id === blockId);
-    if (idx === -1) return;
-    const original = cur.blocks[idx];
-    const copy: StoredNotebookBlock =
-      original.type === "query"
-        ? {
-            ...original,
-            id: uuid(),
-            conversationId: uuid(),
-            autoRun: undefined,
-            // A copy of a question mid-run has no stream feeding it.
-            ...(original.state === "running" ? { state: "idle" as const } : {}),
-            rerun: undefined,
-            rerunNotice: undefined,
-          }
-        : { ...original, id: uuid() };
-    const blocks = [...cur.blocks];
-    blocks.splice(idx + 1, 0, copy);
-    setBlocks(blocks);
-    requestAnimationFrame(() => document.getElementById(`block-${copy.id}`)?.focus());
+    const r = duplicateUnit(cur.blocks, cur.blocks.findIndex((b) => b.id === blockId), uuid);
+    if (!r) return;
+    setBlocks(r.blocks);
+    requestAnimationFrame(() => document.getElementById(`block-${r.firstId}`)?.focus());
   };
 
-  const moveBlockTo = (blockId: string, target: number) => {
+  /** One unit (a section, or a block on its own) up or down. */
+  const moveBlock = (blockId: string, dir: -1 | 1) => {
     const cur = nbRef.current;
     if (!cur) return;
-    const idx = cur.blocks.findIndex((b) => b.id === blockId);
-    if (idx === -1 || target < 0 || target >= cur.blocks.length || target === idx) return;
-    const blocks = [...cur.blocks];
-    const [moved] = blocks.splice(idx, 1);
-    blocks.splice(target, 0, moved);
-    setBlocks(blocks);
+    const next = moveUnit(cur.blocks, cur.blocks.findIndex((b) => b.id === blockId), dir);
+    if (!next) return;
+    setBlocks(next);
     // Keep keyboard focus on the block that moved.
     requestAnimationFrame(() => document.getElementById(`block-${blockId}`)?.focus());
+  };
+
+  const dropBlock = (blockId: string, at: number) => {
+    const cur = nbRef.current;
+    if (!cur) return;
+    const next = moveUnitTo(cur.blocks, cur.blocks.findIndex((b) => b.id === blockId), at);
+    if (next) setBlocks(next);
+  };
+
+  const toggleHidden = (blockId: string) => {
+    const cur = nbRef.current;
+    if (!cur) return;
+    const next = toggleUnitHidden(cur.blocks, cur.blocks.findIndex((b) => b.id === blockId));
+    if (next) setBlocks(next);
+  };
+
+  const setAttached = (chartId: string, attach: boolean) => {
+    const cur = nbRef.current;
+    if (!cur) return;
+    const next = attach ? attachChart(cur.blocks, chartId) : detachChart(cur.blocks, chartId);
+    if (!next) return;
+    setBlocks(next);
+    requestAnimationFrame(() => document.getElementById(`block-${chartId}`)?.focus());
   };
 
   const handleDeleteNotebook = (id: string) => {
@@ -681,6 +722,13 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
 
   const hiddenCount = hiddenBlockCount(nb);
   const exportableCount = nb.blocks.length - hiddenCount;
+  // Parts of answers kept out of the export count with hidden blocks.
+  const hiddenParts = nb.blocks.reduce((n, b) => n + (b.type === "query" && !b.hidden ? hiddenChunkCount(b) : 0), 0);
+  const blockUnits = units(nb.blocks);
+  // The first question under a title that says the same thing reads as
+  // its subtitle, not as a second heading with the same words.
+  const first = nb.blocks[0];
+  const subtitleId = first?.type === "query" && titleRepeatsQuestion(nb.title, first.question) ? first.id : null;
   const tables = notebookTables(nb.blocks);
   const canChart = tables.length > 0;
   const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
@@ -733,7 +781,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         {/* Sticky document bar: undo, export. */}
-        <div className="sticky top-0 z-40 border-b border-hairline bg-canvas/90 backdrop-blur">
+        <div data-doc-bar className="sticky top-0 z-40 border-b border-hairline bg-canvas/90 backdrop-blur">
           {stale && (
             <div role="alert" className="border-b border-hairline bg-amber/10 px-4 py-2 md:px-6">
               <p className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink">
@@ -751,7 +799,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
           <div className="mx-auto flex w-full max-w-4xl items-center gap-2 px-4 py-2 md:px-6">
             <p className="label-caps min-w-0 flex-1 truncate text-[10px] text-muted">
               {nb.blocks.length} block{nb.blocks.length === 1 ? "" : "s"}
-              {hiddenCount > 0 && ` · ${hiddenCount} not exported`}
+              {hiddenCount + hiddenParts > 0 && ` · ${hiddenCount + hiddenParts} not exported`}
               <span className="hidden sm:inline"> · edited {new Date(nb.updatedAt).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })}</span>
             </p>
             <IconButton label={coarse ? "Undo" : `Undo (${mod}Z)`} disabled={!history.canUndo} onClick={undo} keys="Meta+Z">
@@ -832,49 +880,67 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
               <NotebookEmpty onAsk={ask} onAdd={(k) => addBlock(k)} onImport={importConversation} />
             ) : (
               <div onDragOver={(e) => dragId && e.preventDefault()}>
-                {nb.blocks.map((b, i) => (
-                  <React.Fragment key={b.id}>
-                    <BlockInsert
-                      onAdd={(kind) => addBlock(kind, i)}
-                      tables={tables}
-                      onAddChart={(t) => addChart(t.sourceBlockId, t.datasetId, i)}
-                      canChart={canChart}
-                      active={dragId !== null && dropAt === i}
-                    />
-                    <NotebookBlock
-                      block={b}
-                      blocks={nb.blocks}
-                      index={i}
-                      count={nb.blocks.length}
-                      selected={selectedId === b.id}
-                      flash={flashId === b.id}
-                      onSelect={() => setSelectedId(b.id)}
-                      editHint={!hintSeen && b.id === firstAnswerId ? (coarse ? "Tap" : "Click") : null}
-                      onAnswerEdited={markEdited}
-                      onRerunSettled={onRerunSettled}
-                      undoToast={undoToast}
-                      dragging={dragId === b.id}
-                      onMove={(target) => moveBlockTo(b.id, target)}
-                      onRemove={() => removeBlock(b.id)}
-                      onDuplicate={() => duplicateBlock(b.id)}
-                      onToggleHidden={() => updateBlock(b.id, (x) => ({ ...x, hidden: !x.hidden }))}
-                      onUpdate={updateBlock}
-                      onAddChart={(id, ds) => addChart(id, ds)}
-                      startEditing={b.id === justAddedChart}
-                      onRunFinished={onRunFinished}
-                      onDragStart={() => setDragId(b.id)}
-                      onDragEnd={() => {
-                        if (dragId && dropAt !== null) {
-                          const from = nb.blocks.findIndex((x) => x.id === dragId);
-                          moveBlockTo(dragId, dropAt > from ? dropAt - 1 : dropAt);
-                        }
-                        setDragId(null);
-                        setDropAt(null);
-                      }}
-                      onDragOverHalf={(after) => dragId && setDropAt(after ? i + 1 : i)}
-                    />
-                  </React.Fragment>
-                ))}
+                {blockUnits.map((u, k) => {
+                  const members = nb.blocks.slice(u.start, u.end);
+                  const section = members.length > 1;
+                  return (
+                    <React.Fragment key={members[0].id}>
+                      <BlockInsert
+                        onAdd={(kind) => addBlock(kind, u.start)}
+                        tables={tables}
+                        onAddChart={(t) => addChart(t.sourceBlockId, t.datasetId, u.start)}
+                        canChart={canChart}
+                        active={dragId !== null && dropAt === u.start}
+                      />
+                      <div
+                        data-section={section ? "" : undefined}
+                        // A section is marked by a quiet rule down its left edge.
+                        className={cn(section && "relative before:absolute before:-left-2 before:bottom-3 before:top-3 before:w-0.5 before:bg-surface-card sm:before:-left-4")}
+                      >
+                        {members.map((b, m) => {
+                          const i = u.start + m;
+                          return (
+                            <NotebookBlock
+                              key={b.id}
+                              block={b}
+                              blocks={nb.blocks}
+                              index={i}
+                              count={nb.blocks.length}
+                              section={section ? { charts: members.length - 1, member: m > 0 } : null}
+                              canMoveUp={k > 0}
+                              canMoveDown={k < blockUnits.length - 1}
+                              asSubtitle={b.id === subtitleId}
+                              selected={selectedId === b.id}
+                              flash={flashId === b.id}
+                              onSelect={() => setSelectedId(b.id)}
+                              editHint={!hintSeen && b.id === firstAnswerId ? (coarse ? "Tap" : "Click") : null}
+                              onAnswerEdited={markEdited}
+                              onRerunSettled={onRerunSettled}
+                              undoToast={undoToast}
+                              dragging={dragId !== null && members.some((x) => x.id === dragId)}
+                              onMove={(dir) => moveBlock(b.id, dir)}
+                              onRemove={() => removeBlock(b.id)}
+                              onDuplicate={() => duplicateBlock(b.id)}
+                              onToggleHidden={() => toggleHidden(b.id)}
+                              onDetach={b.type === "chart" ? (attach) => setAttached(b.id, attach) : undefined}
+                              onUpdate={updateBlock}
+                              onAddChart={(id, ds) => addChart(id, ds)}
+                              startEditing={b.id === justAddedChart}
+                              onRunFinished={onRunFinished}
+                              onDragStart={() => setDragId(b.id)}
+                              onDragEnd={() => {
+                                if (dragId && dropAt !== null) dropBlock(dragId, dropAt);
+                                setDragId(null);
+                                setDropAt(null);
+                              }}
+                              onDragOverHalf={(after) => dragId && setDropAt(after ? u.end : u.start)}
+                            />
+                          );
+                        })}
+                      </div>
+                    </React.Fragment>
+                  );
+                })}
                 <BlockInsert
                   onAdd={(kind) => addBlock(kind, nb.blocks.length)}
                   tables={tables}
@@ -890,15 +956,9 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
           {NOTEBOOK_FIRST && nb.blocks.length > 0 && <AskBar onAsk={ask} />}
         </div>
       </div>
+      <FormatBar />
     </div>
   );
-}
-
-/** A question as a notebook title: whole words, at most ~60 characters. */
-function shortTitle(q: string): string {
-  if (q.length <= 64) return q;
-  const cut = q.slice(0, 60);
-  return `${cut.slice(0, cut.lastIndexOf(" ") > 30 ? cut.lastIndexOf(" ") : 60).replace(/[,;:]$/, "")}…`;
 }
 
 function IconButton({
@@ -1194,6 +1254,10 @@ function NotebookBlock({
   blocks,
   index,
   count,
+  section,
+  canMoveUp,
+  canMoveDown,
+  asSubtitle,
   selected,
   flash,
   onSelect,
@@ -1206,6 +1270,7 @@ function NotebookBlock({
   onRemove,
   onDuplicate,
   onToggleHidden,
+  onDetach,
   onUpdate,
   onAddChart,
   startEditing,
@@ -1218,6 +1283,13 @@ function NotebookBlock({
   blocks: StoredNotebookBlock[];
   index: number;
   count: number;
+  /** In a section: how many charts it has, and whether this block is
+   * one of them (not the question heading it). */
+  section: { charts: number; member: boolean } | null;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  /** The question repeats the notebook title: shown as its subtitle. */
+  asSubtitle: boolean;
   /** The block whose toolbar is showing. */
   selected: boolean;
   /** Just added from chat: highlighted once. */
@@ -1229,10 +1301,12 @@ function NotebookBlock({
   onRerunSettled: (outcome: RerunOutcome) => void;
   undoToast: (text: string) => void;
   dragging: boolean;
-  onMove: (target: number) => void;
+  onMove: (dir: -1 | 1) => void;
   onRemove: () => void;
   onDuplicate: () => void;
   onToggleHidden: () => void;
+  /** Charts: detach from the question's section (false) or attach back (true). */
+  onDetach?: (attach: boolean) => void;
   onUpdate: UpdateBlock;
   onAddChart: (sourceBlockId: string, datasetId?: string) => void;
   startEditing: boolean;
@@ -1242,6 +1316,10 @@ function NotebookBlock({
   onDragOverHalf: (after: boolean) => void;
 }) {
   const label = block.type === "chart" ? "Chart" : block.type === "prose" ? "Text" : "Question";
+  // What a toolbar button acts on: a question heads its section.
+  const heads = block.type === "query" && section && !section.member;
+  const whole = heads ? `question and ${section.charts === 1 ? "its chart" : `its ${section.charts} charts`}` : label.toLowerCase();
+  const moveWhat = section ? "Move section" : "Move";
   // Selection, not hover, shows a block's toolbar: click or tap a block
   // (or move focus into it) and its controls appear; hidden controls
   // take no clicks. On touch the first tap selects and the second
@@ -1293,17 +1371,17 @@ function NotebookBlock({
       }}
       id={`block-${block.id}`}
       tabIndex={-1}
-      aria-label={`${label} block ${index + 1} of ${count}`}
+      aria-label={`${label} block ${index + 1} of ${count}${section ? (section.member ? ", in the question's section" : `, with ${section.charts === 1 ? "its chart" : `its ${section.charts} charts`}`) : ""}`}
       onKeyDown={(e) => {
         // Alt+↑/↓ moves the block; works from any control inside it
         // except text fields, where Alt+arrows move the caret.
         if (!e.altKey || isEditable(e.target)) return;
         if (e.key === "ArrowUp") {
           e.preventDefault();
-          onMove(index - 1);
+          onMove(-1);
         } else if (e.key === "ArrowDown") {
           e.preventDefault();
-          onMove(index + 1);
+          onMove(1);
         }
       }}
       onDragOver={(e) => {
@@ -1347,23 +1425,33 @@ function NotebookBlock({
           >
             <GripVertical className="h-3.5 w-3.5" />
           </span>
-          <ActionButton label="Move up (Alt+↑)" disabled={index === 0} onClick={() => onMove(index - 1)}>
+          <ActionButton label={`${moveWhat} up (Alt+↑)`} disabled={!canMoveUp} onClick={() => onMove(-1)}>
             <ArrowUp className="h-3.5 w-3.5" />
           </ActionButton>
-          <ActionButton label="Move down (Alt+↓)" disabled={index === count - 1} onClick={() => onMove(index + 1)}>
+          <ActionButton label={`${moveWhat} down (Alt+↓)`} disabled={!canMoveDown} onClick={() => onMove(1)}>
             <ArrowDown className="h-3.5 w-3.5" />
           </ActionButton>
           <ActionButton
-            label={block.hidden ? "Include in the export" : "Keep out of the export"}
+            label={block.hidden ? `Include ${whole} in the export` : `Keep ${whole} out of the export`}
             pressed={Boolean(block.hidden)}
             onClick={onToggleHidden}
           >
             {block.hidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
           </ActionButton>
-          <ActionButton label="Duplicate block" onClick={onDuplicate}>
+          <ActionButton label={`Duplicate ${whole}`} onClick={onDuplicate}>
             <Copy className="h-3.5 w-3.5" />
           </ActionButton>
-          <ActionButton label="Remove block" onClick={onRemove} danger>
+          {block.type === "chart" && onDetach && section?.member && (
+            <ActionButton label="Detach from question (move this chart on its own)" onClick={() => onDetach(false)}>
+              <Unlink className="h-3.5 w-3.5" />
+            </ActionButton>
+          )}
+          {block.type === "chart" && onDetach && block.detached && blocks.some((b) => b.id === block.sourceBlockId) && (
+            <ActionButton label="Attach to its question" onClick={() => onDetach(true)}>
+              <Link2 className="h-3.5 w-3.5" />
+            </ActionButton>
+          )}
+          <ActionButton label={`Remove ${whole}`} onClick={onRemove} danger>
             <Trash2 className="h-3.5 w-3.5" />
           </ActionButton>
         </div>
@@ -1398,6 +1486,7 @@ function NotebookBlock({
             onAnswerEdited={onAnswerEdited}
             onRerunSettled={onRerunSettled}
             undoToast={undoToast}
+            asSubtitle={asSubtitle}
           />
         )}
       </div>
@@ -1477,13 +1566,23 @@ function NotebookMissing() {
   );
 }
 
+/**
+ * A text block: written in place, like an answer (`RichEditable`), with
+ * the shared format bar. "Edit source" opens the Markdown, with the
+ * older toolbar (headings, bold, italics, size, colour) over it.
+ */
 function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUpdate: UpdateBlock }) {
   const restoring = React.useContext(RestoringContext);
-  const [editing, setEditing] = React.useState(() => block.markdown === "" && !restoring.current);
-  // The text when editing began: Esc puts it back.
+  // A new, empty block takes the caret at once (not one brought back by undo).
+  const [autoFocus] = React.useState(() => block.markdown === "" && !restoring.current);
+  const [source, setSource] = React.useState(false);
+  // The text when source editing began: Esc puts it back.
   const atFocus = React.useRef<string | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const [selection, setSelection] = React.useState<Selection>({ start: 0, end: 0 });
+
+  const setMarkdown = (markdown: string, opts?: CommitOptions) =>
+    onUpdate(block.id, (b) => (b.type === "prose" ? { ...b, markdown } : b), opts);
 
   const trackSelection = () => {
     const el = textareaRef.current;
@@ -1494,7 +1593,7 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
   // A toolbar edit rewrites the whole string, so the caret is put back
   // deliberately after React commits the new value.
   const applyEdit = (result: EditResult) => {
-    onUpdate(block.id, (b) => (b.type === "prose" ? { ...b, markdown: result.markdown } : b));
+    setMarkdown(result.markdown);
     setSelection(result.selection);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -1504,68 +1603,78 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
     });
   };
 
-  return editing ? (
-    <div>
-      <ProseToolbar markdown={block.markdown} selection={selection} onApply={applyEdit} />
-      <Textarea
-        ref={textareaRef}
-        autoFocus
-        value={block.markdown}
-        onFocus={() => {
-          if (atFocus.current === null) atFocus.current = block.markdown;
-        }}
-        onChange={(e) => {
-          onUpdate(block.id, (b) => (b.type === "prose" ? { ...b, markdown: e.target.value } : b), {
-            coalesce: `prose:${block.id}`,
-          });
-          trackSelection();
-        }}
-        onSelect={trackSelection}
-        onKeyUp={trackSelection}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            // Esc cancels: the text goes back to what it was when
-            // editing began. Leaving any other way keeps the edit.
-            e.preventDefault();
-            const was = atFocus.current;
-            if (was !== null && was !== block.markdown) {
-              onUpdate(block.id, (b) => (b.type === "prose" ? { ...b, markdown: was } : b), {
-                coalesce: `prose:${block.id}`,
-              });
+  if (source) {
+    return (
+      <div>
+        <ProseToolbar markdown={block.markdown} selection={selection} onApply={applyEdit} />
+        <Textarea
+          ref={textareaRef}
+          autoFocus
+          value={block.markdown}
+          aria-label="Text block source (Markdown)"
+          onFocus={() => {
+            if (atFocus.current === null) atFocus.current = block.markdown;
+          }}
+          onChange={(e) => {
+            setMarkdown(e.target.value, { coalesce: `prose:${block.id}` });
+            trackSelection();
+          }}
+          onSelect={trackSelection}
+          onKeyUp={trackSelection}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              // Esc cancels: the text goes back to what it was when
+              // editing began. Leaving any other way keeps the edit.
+              e.preventDefault();
+              const was = atFocus.current;
+              if (was !== null && was !== block.markdown) setMarkdown(was, { coalesce: `prose:${block.id}` });
+              atFocus.current = null;
+              setSource(false);
             }
-            atFocus.current = null;
-            setEditing(false);
-          }
-        }}
-        onClick={trackSelection}
-        // Leave edit mode only when focus lands outside the block —
-        // clicking a toolbar button must not close the editor.
-        onBlur={(e) => {
-          const next = e.relatedTarget as Node | null;
-          if (next && e.currentTarget.closest("section")?.contains(next)) return;
-          atFocus.current = null;
-          setEditing(false);
-        }}
-        rows={5}
-        placeholder="Write in Markdown…"
-        className="min-h-[110px] resize-y text-[15px] leading-relaxed"
-      />
-    </div>
-  ) : (
-    <button
-      type="button"
-      data-edit-trigger
-      onClick={() => setEditing(true)}
-      className="prose-body -mx-1.5 block w-[calc(100%+0.75rem)] cursor-text px-1.5 text-left text-[15px] leading-relaxed text-body transition-colors [@media(hover:hover)]:hover:bg-surface-soft/60"
+          }}
+          onClick={trackSelection}
+          rows={6}
+          placeholder="Write in Markdown…"
+          className="min-h-[110px] resize-y font-mono text-[13px] leading-relaxed"
+        />
+        <div className="mt-1.5 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              atFocus.current = null;
+              setSource(false);
+            }}
+            className={cn(MONO_BTN, "border-ink bg-white text-ink hover:bg-ink hover:text-white")}
+          >
+            Done
+          </button>
+          <span className="text-[11px] text-muted">Markdown source · Esc puts back the text from before</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <RichEditable
+      // Undo, redo or a source edit redraws it from the stored text.
+      key={block.markdown}
+      label="Text"
+      headingLevel={2}
+      placeholder="Write here…"
+      // Only while it is still empty: a remount after saving must not take the caret back.
+      autoFocus={autoFocus && block.markdown === ""}
+      onCommit={(markdown) => {
+        if (markdown !== block.markdown) setMarkdown(markdown);
+      }}
+      onSource={() => setSource(true)}
+      className="min-h-[1.7em] text-[15px] leading-relaxed text-body"
     >
       {block.markdown.trim() ? (
         <ReactMarkdown remarkPlugins={proseRemarkPlugins} rehypePlugins={proseRehypePlugins} components={proseComponents}>
           {block.markdown}
         </ReactMarkdown>
-      ) : (
-        <span className="text-muted">Empty text block. Click to write.</span>
-      )}
-    </button>
+      ) : null}
+    </RichEditable>
   );
 }
 
@@ -1698,8 +1807,10 @@ function QueryBlock({
   onAnswerEdited,
   onRerunSettled,
   undoToast,
+  asSubtitle = false,
 }: {
   block: StoredNotebookBlockQuery;
+  asSubtitle?: boolean;
   onUpdate: UpdateBlock;
   onAddChart: (sourceBlockId: string, datasetId?: string) => void;
   onRunFinished: (blockId: string) => void;
@@ -1717,6 +1828,8 @@ function QueryBlock({
   const [progress, setProgress] = React.useState("");
   const [showData, setShowData] = React.useState(false);
   const [comparing, setComparing] = React.useState(false);
+  /** The whole answer as Markdown ("Edit source"), or null. */
+  const [sourceDraft, setSourceDraft] = React.useState<string | null>(null);
 
   // The draft follows the question when it changes from outside (undo,
   // another answer shown).
@@ -1920,7 +2033,15 @@ function QueryBlock({
         </div>
       ) : (
         <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-          <h2 className="min-w-0 flex-1 basis-[16rem] font-sans text-xl font-semibold leading-snug tracking-tight text-ink md:text-2xl">
+          <h2
+            className={cn(
+              "min-w-0 flex-1 basis-[16rem] font-sans",
+              // Under a title that already says it: a subtitle, not a second headline.
+              asSubtitle
+                ? "text-base font-normal leading-snug text-muted md:text-lg"
+                : "text-xl font-semibold leading-snug tracking-tight text-ink md:text-2xl",
+            )}
+          >
             <button
               type="button"
               data-edit-trigger
@@ -1997,16 +2118,76 @@ function QueryBlock({
               <Pencil className="h-3.5 w-3.5" aria-hidden /> {editHint} any sentence or number to edit
             </p>
           )}
-          {(block.result.assistantText || edited) && (
-            <EditableAnswer
-              text={answerText(block)}
-              original={originalAnswerText(block)}
-              onChange={(next) => {
-                update((b) => clearRerunNotice(withAnswerText(b, next)));
-                onAnswerEdited();
-              }}
-              onChartTable={(id) => onAddChart(block.id, id)}
-            />
+          {sourceDraft !== null ? (
+            <div className="space-y-1.5">
+              <Textarea
+                autoFocus
+                value={sourceDraft}
+                aria-label="Answer source (Markdown)"
+                onChange={(e) => setSourceDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setSourceDraft(null);
+                  }
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    if (sourceDraft !== answerText(block)) {
+                      update((b) => clearRerunNotice(withAnswerText(b, sourceDraft)));
+                      onAnswerEdited();
+                    }
+                    setSourceDraft(null);
+                  }
+                }}
+                rows={Math.min(24, Math.max(6, sourceDraft.split("\n").length + 1))}
+                className="resize-y font-mono text-[13px] leading-relaxed"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (sourceDraft !== answerText(block)) {
+                      update((b) => clearRerunNotice(withAnswerText(b, sourceDraft)));
+                      onAnswerEdited();
+                    }
+                    setSourceDraft(null);
+                  }}
+                  className={cn(MONO_BTN, "border-ink bg-ink text-white hover:bg-white hover:text-ink")}
+                >
+                  Save
+                </button>
+                <button type="button" onClick={() => setSourceDraft(null)} className={cn(SMALL_BTN, "text-xs text-muted")}>
+                  Cancel
+                </button>
+                <span className="text-[11px] text-muted">Markdown source · the answer as returned is kept</span>
+              </div>
+            </div>
+          ) : (
+            (block.result.assistantText || edited) && (
+              <EditableAnswer
+                text={answerText(block)}
+                original={originalAnswerText(block)}
+                hidden={block.hiddenChunks}
+                onChange={(next, remap) => {
+                  update((b) => {
+                    const edited = withAnswerText(b, next);
+                    return clearRerunNotice(remap ? remapHidden(edited, remap.from, remap.to) : edited);
+                  });
+                  onAnswerEdited();
+                }}
+                onToggleHidden={(i, src) => {
+                  const hiding = !(block.hiddenChunks ?? []).includes(src.trim());
+                  update((b) => toggleChunkHidden(b, src));
+                  if (hiding) undoToast("Kept out of the export");
+                }}
+                onRemoveChunk={(i, src, kind) => {
+                  update((b) => removeAnswerChunk(b, i, src));
+                  undoToast(kind === "table" ? "Table deleted from the answer" : "Paragraph deleted from the answer");
+                }}
+                onSource={() => setSourceDraft(answerText(block))}
+                onChartTable={(id) => onAddChart(block.id, id)}
+              />
+            )
           )}
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
@@ -2049,6 +2230,11 @@ function QueryBlock({
               </span>
             )}
             <span className="ml-auto inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+              {sourceDraft === null && (
+                <button type="button" onClick={() => setSourceDraft(answerText(block))} className={SMALL_BTN} title="Edit the answer as Markdown">
+                  <Code2 className="h-3.5 w-3.5" /> Edit source
+                </button>
+              )}
               <span className="inline-flex flex-wrap items-center gap-x-1.5">
                 <button
                   type="button"

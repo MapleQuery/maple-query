@@ -64,16 +64,30 @@ export const EDITED_NOTE =
 export const CHART_FROM_ORIGINAL_NOTE =
   "Drawn from the answer's table as returned; the table was later edited by hand in this notebook.";
 
-/** True when table `index` of the answer reads differently from the
- * answer as returned. */
+/**
+ * What became of table `index` of the answer as returned: still there
+ * word for word (wherever it now sits), edited, or removed. Tables are
+ * matched by content, so deleting the first table does not make the
+ * second look edited.
+ */
+export function answerTableState(b: StoredNotebookBlockQuery, index: number): "same" | "edited" | "removed" {
+  if (!isAnswerEdited(b)) return "same";
+  const all = parseMarkdownTables(originalAnswerText(b));
+  const before = all[index];
+  if (!before) return "same";
+  const after = parseMarkdownTables(answerText(b));
+  const key = (t: { headers: string[]; rows: unknown }) => JSON.stringify([t.headers, t.rows]);
+  if (after.some((t) => key(t) === key(before))) return "same";
+  if (after.some((t) => JSON.stringify(t.headers) === JSON.stringify(before.headers))) return "edited";
+  return after.length < all.length ? "removed" : "edited";
+}
+
+/** True when table `index` is still in the answer but reads differently
+ * from the answer as returned. A table deleted from the answer (to keep
+ * only its chart) is not "edited": the chart shows its figures as
+ * returned and nothing on the page disagrees with it. */
 export function answerTableEdited(b: StoredNotebookBlockQuery, index: number): boolean {
-  if (!isAnswerEdited(b)) return false;
-  const before = parseMarkdownTables(originalAnswerText(b))[index];
-  const after = parseMarkdownTables(answerText(b))[index];
-  return (
-    JSON.stringify(before ? [before.headers, before.rows] : null) !==
-    JSON.stringify(after ? [after.headers, after.rows] : null)
-  );
+  return answerTableState(b, index) === "edited";
 }
 
 // ---------------------------------------------------------------------------
@@ -142,6 +156,128 @@ export function answerChunks(md: string): AnswerChunk[] {
 
 export function replaceChunk(md: string, chunk: AnswerChunk, next: string): string {
   return md.slice(0, chunk.start) + next + md.slice(chunk.end);
+}
+
+/** The chunk at `index` if it still reads `source`; otherwise the first
+ * chunk that does (the answer may have changed under a stale index). */
+export function findChunk(md: string, index: number, source: string): { chunk: AnswerChunk; index: number } | null {
+  const chunks = answerChunks(md);
+  if (chunks[index]?.source === source) return { chunk: chunks[index], index };
+  const i = chunks.findIndex((c) => c.source === source);
+  return i === -1 ? null : { chunk: chunks[i], index: i };
+}
+
+/** The Markdown with one chunk taken out, and the blank lines around it
+ * closed up. */
+export function removeChunkText(md: string, chunk: AnswerChunk): string {
+  const before = md.slice(0, chunk.start).replace(/\s+$/, "");
+  const after = md.slice(chunk.end).replace(/^\s+/, "");
+  return before && after ? `${before}\n\n${after}` : before || after;
+}
+
+/**
+ * Backspace at the start of chunk `index`: its text (as now edited,
+ * `current`) joins the end of the chunk before it, as one paragraph,
+ * heading or list item. Null when there is no text chunk before it (a
+ * table, or the start of the answer).
+ */
+export function mergeChunkBackward(
+  md: string,
+  index: number,
+  current: string,
+): { text: string; merged: string; previous: AnswerChunk } | null {
+  const chunks = answerChunks(md);
+  const prev = chunks[index - 1];
+  const cur = chunks[index];
+  if (!prev || !cur || prev.kind !== "text") return null;
+  // A heading or list marker on the merged text goes: it becomes part
+  // of the line it joins.
+  const tail = current.replace(/^\s+/, "").replace(/^(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)/, "");
+  const merged = prev.source.replace(/\s+$/, "") + tail;
+  return { text: md.slice(0, prev.start) + merged + md.slice(cur.end), merged, previous: prev };
+}
+
+// ---------------------------------------------------------------------------
+// Parts of an answer kept out of the export
+// ---------------------------------------------------------------------------
+//
+// "Keep out of the export" on one paragraph, list or table of an answer.
+// Not an edit: the words stay as they are (and the answer is not marked
+// Edited); the part is dimmed on screen and left out of every export.
+// Stored by the chunk's Markdown, so it survives edits elsewhere; an
+// edit to the hidden chunk itself carries the mark over (`remapHidden`).
+
+const chunkKey = (source: string) => source.trim();
+
+export function isChunkHidden(b: StoredNotebookBlockQuery, source: string): boolean {
+  return (b.hiddenChunks ?? []).includes(chunkKey(source));
+}
+
+function withHidden(b: StoredNotebookBlockQuery, list: string[]): StoredNotebookBlockQuery {
+  const next = { ...b };
+  const unique = [...new Set(list)];
+  if (unique.length > 0) next.hiddenChunks = unique;
+  else delete next.hiddenChunks;
+  return next;
+}
+
+export function toggleChunkHidden(b: StoredNotebookBlockQuery, source: string): StoredNotebookBlockQuery {
+  const key = chunkKey(source);
+  const list = b.hiddenChunks ?? [];
+  return withHidden(b, list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
+}
+
+/** After chunk `from` was rewritten as `to` (one chunk, or several when
+ * Enter split it), a hidden mark on it moves to what replaced it. */
+export function remapHidden(b: StoredNotebookBlockQuery, from: string, to: string[]): StoredNotebookBlockQuery {
+  const key = chunkKey(from);
+  if (!(b.hiddenChunks ?? []).includes(key)) return b;
+  return withHidden(b, [...(b.hiddenChunks ?? []).filter((k) => k !== key), ...to.map(chunkKey).filter(Boolean)]);
+}
+
+/** Parts of the answer on screen that are kept out of the export. */
+export function hiddenChunkCount(b: StoredNotebookBlockQuery): number {
+  if (!b.hiddenChunks?.length) return 0;
+  const hidden = new Set(b.hiddenChunks);
+  return answerChunks(answerText(b)).filter((c) => hidden.has(chunkKey(c.source))).length;
+}
+
+/** The answer as every export prints it: the answer shown, without the
+ * parts kept out of the export. */
+export function exportAnswerText(b: StoredNotebookBlockQuery): string {
+  const text = answerText(b);
+  if (!b.hiddenChunks?.length) return text;
+  const hidden = new Set(b.hiddenChunks);
+  return answerChunks(text)
+    .filter((c) => !hidden.has(chunkKey(c.source)))
+    .map((c) => c.source)
+    .join("\n\n");
+}
+
+/** "Delete" on one part of the answer: an edit (the answer is marked
+ * Edited and Restore original brings it back). */
+export function removeAnswerChunk(b: StoredNotebookBlockQuery, index: number, source: string): StoredNotebookBlockQuery {
+  const text = answerText(b);
+  const found = findChunk(text, index, source);
+  if (!found) return b;
+  const next = withAnswerText(b, removeChunkText(text, found.chunk));
+  return isChunkHidden(next, source) ? toggleChunkHidden(next, source) : next;
+}
+
+/** Which table of the answer as returned each table on screen is, by
+ * content (a deleted table must not shift "Chart this table" onto the
+ * next one). */
+export function originalTableIndexes(shown: string, original: string): number[] {
+  const before = parseMarkdownTables(original);
+  const used = new Set<number>();
+  const same = (a: { headers: string[] }, b: { headers: string[] }) => JSON.stringify(a.headers) === JSON.stringify(b.headers);
+  return parseMarkdownTables(shown).map((t, i) => {
+    const exact = before.findIndex((o, j) => !used.has(j) && same(o, t) && JSON.stringify(o.rows) === JSON.stringify(t.rows));
+    const byHead = exact !== -1 ? exact : before.findIndex((o, j) => !used.has(j) && same(o, t));
+    const j = byHead !== -1 ? byHead : i < before.length && !used.has(i) ? i : -1;
+    if (j !== -1) used.add(j);
+    return j;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -243,6 +379,7 @@ function currentVersion(b: StoredNotebookBlockQuery): StoredAnswerVersion | null
     question: b.question,
     result: b.result,
     ...(b.editedText !== undefined ? { editedText: b.editedText } : {}),
+    ...(b.hiddenChunks?.length ? { hiddenChunks: b.hiddenChunks } : {}),
   };
 }
 
@@ -257,6 +394,7 @@ export function beginRerun(b: StoredNotebookBlockQuery, question: string): Store
   const highest = Math.max(answerNumber(b), ...(b.versions ?? []).map((v) => v.n));
   const rest = { ...b };
   delete rest.editedText;
+  delete rest.hiddenChunks;
   delete rest.rerun;
   delete rest.rerunNotice;
   return {
@@ -280,6 +418,7 @@ export function showAnswerVersion(b: StoredNotebookBlockQuery, n: number): Store
   const versions = [...(b.versions ?? []).filter((v) => v.n !== n), ...(keep ? [keep] : [])].sort((x, y) => x.n - y.n);
   const rest = { ...b };
   delete rest.editedText;
+  delete rest.hiddenChunks;
   delete rest.rerunNotice;
   return {
     ...rest,
@@ -288,6 +427,7 @@ export function showAnswerVersion(b: StoredNotebookBlockQuery, n: number): Store
     errorMessage: undefined,
     result: target.result,
     ...(target.editedText !== undefined ? { editedText: target.editedText } : {}),
+    ...(target.hiddenChunks?.length ? { hiddenChunks: target.hiddenChunks } : {}),
     versions,
     answerNo: target.n,
   };
@@ -338,6 +478,7 @@ function adoptRerun(b: StoredNotebookBlockQuery, question: string, result: Answe
   const highest = Math.max(previous, ...(b.versions ?? []).map((v) => v.n));
   const rest = { ...b };
   delete rest.editedText;
+  delete rest.hiddenChunks;
   delete rest.rerun;
   return {
     ...rest,
@@ -515,10 +656,29 @@ function inlineOf(c: MdNode): string {
   if (tag === "ABBR" && c.getAttribute?.("data-exact")) {
     return c.textContent === c.getAttribute("data-display") ? (c.getAttribute("data-exact") ?? "") : (c.textContent ?? "");
   }
-  if (tag === "SPAN" && c.getAttribute?.("style")) {
-    return `<span style="${c.getAttribute("style")}">${inlineMarkdown(c)}</span>`;
+  if (tag === "SPAN" || tag === "FONT") {
+    // Only the prose vocabulary's colour and size survive (see
+    // `lib/prose.ts`); a span the browser made while editing (merging
+    // a heading into a paragraph styles it inline) is unwrapped.
+    const style = proseStyle(c.getAttribute?.("data-prose-style") ?? c.getAttribute?.("style") ?? "");
+    const inner = inlineMarkdown(c);
+    return style && inner ? `<span style="${style}">${inner}</span>` : inner;
   }
   return inlineMarkdown(c);
+}
+
+const PROSE_COLOR = /(?:^|;)\s*color:\s*(#[0-9a-f]{6})\s*(?:;|$)/i;
+const PROSE_SIZE = /(?:^|;)\s*font-size:\s*(\d+(?:\.\d+)?em)\s*(?:;|$)/i;
+
+/** A span's style as the prose vocabulary writes it, or "" when it holds
+ * nothing the vocabulary has a word for. */
+export function proseStyle(style: string): string {
+  const out: string[] = [];
+  const color = PROSE_COLOR.exec(style);
+  if (color) out.push(`color:${color[1]}`);
+  const size = PROSE_SIZE.exec(style);
+  if (size && size[1] !== "1em") out.push(`font-size:${size[1]}`);
+  return out.join(";");
 }
 
 /** Inline content back to Markdown: text, bold, italics, code, links. */
@@ -531,9 +691,9 @@ function listMarkdown(list: MdNode, depth: number): string {
   const start = Number(list.getAttribute?.("start") ?? "1") || 1;
   const items = kids(list).filter((c) => c.nodeType === ELEMENT && c.nodeName.toUpperCase() === "LI");
   const indent = "   ".repeat(depth);
+  let n = 0;
   return items
-    .map((li, i) => {
-      const marker = ordered ? `${start + i}.` : "-";
+    .map((li) => {
       const nested: string[] = [];
       const text: string[] = [];
       for (const c of kids(li)) {
@@ -542,27 +702,77 @@ function listMarkdown(list: MdNode, depth: number): string {
         else if (tag === "P") text.push(inlineMarkdown(c));
         else text.push(inlineOf(c));
       }
-      const line = `${indent}${marker} ${text.join(" ").replace(/[ \t]+/g, " ").trim()}`;
-      return [line, ...nested].join("\n");
+      const body = text.join(" ").replace(/(?: {2}\n)+\s*$/, "").replace(/[ \t]+/g, " ").trim();
+      // An item left empty (Enter on the last item, then away) is dropped.
+      if (!body && nested.length === 0) return "";
+      const marker = ordered ? `${start + n}.` : "-";
+      n += 1;
+      return [`${indent}${marker} ${body}`, ...nested].join("\n");
     })
+    .filter(Boolean)
     .join("\n");
 }
 
-/** A chunk's rendered blocks back to Markdown. */
+/** Elements that sit inside a line of text, not on a line of their own. */
+const INLINE_TAGS = new Set(["STRONG", "B", "EM", "I", "DEL", "S", "STRIKE", "CODE", "BR", "A", "IMG", "ABBR", "SPAN", "FONT", "U", "MARK", "SMALL", "SUB", "SUP", "KBD"]);
+
+function tableMarkdown(table: MdNode): string {
+  const rows: MdNode[] = [];
+  const walk = (n: MdNode) => {
+    for (const c of kids(n)) {
+      if (c.nodeType !== ELEMENT) continue;
+      const tag = c.nodeName.toUpperCase();
+      if (tag === "TR") rows.push(c);
+      else if (tag === "THEAD" || tag === "TBODY" || tag === "TFOOT") walk(c);
+    }
+  };
+  walk(table);
+  if (rows.length === 0) return "";
+  const cells = (tr: MdNode) =>
+    kids(tr)
+      .filter((c) => c.nodeType === ELEMENT && /^T[HD]$/i.test(c.nodeName))
+      .map((c) => inlineMarkdown(c).replace(/\s*\n\s*/g, " ").replace(/(^|[^\\])\|/g, "$1\\|").trim());
+  const head = cells(rows[0]);
+  const line = (r: string[]) => `| ${r.join(" | ")} |`;
+  return [line(head), line(head.map(() => "---")), ...rows.slice(1).map((r) => line(cells(r)))].join("\n");
+}
+
+/**
+ * A chunk's (or a text block's) rendered blocks back to Markdown.
+ *
+ * Text and inline elements next to each other are one paragraph, as a
+ * browser leaves them when typing into an empty editable; each
+ * paragraph, heading, list, quote, code block and table is one block,
+ * separated by a blank line.
+ */
 export function blockMarkdown(root: MdNode): string {
   const parts: string[] = [];
+  let line: MdNode[] = [];
+  const flush = () => {
+    const t = line
+      .map(inlineOf)
+      .join("")
+      .replace(/(?: {2}\n)+\s*$/, "")
+      .trim();
+    if (t) parts.push(t);
+    line = [];
+  };
   for (const c of kids(root)) {
-    if (c.nodeType === TEXT) {
-      const t = (c.textContent ?? "").trim();
-      if (t) parts.push(t);
+    if (c.nodeType === TEXT || (c.nodeType === ELEMENT && INLINE_TAGS.has(c.nodeName.toUpperCase()))) {
+      line.push(c);
       continue;
     }
     if (c.nodeType !== ELEMENT) continue;
+    flush();
     const tag = c.nodeName.toUpperCase();
+    if (c.getAttribute?.("data-md-skip") != null) continue;
     const h = /^H([1-6])$/.exec(tag);
-    if (h) parts.push(`${"#".repeat(Number(h[1]))} ${inlineMarkdown(c).trim()}`);
-    else if (tag === "P") parts.push(inlineMarkdown(c).trim());
+    if (h) {
+      const text = inlineMarkdown(c).replace(/(?: {2}\n)+\s*$/, "").trim();
+      if (text) parts.push(`${"#".repeat(Number(h[1]))} ${text}`);
+    } else if (tag === "P") parts.push(inlineMarkdown(c).replace(/(?: {2}\n)+\s*$/, "").trim());
     else if (tag === "UL" || tag === "OL") parts.push(listMarkdown(c, 0));
+    else if (tag === "TABLE") parts.push(tableMarkdown(c));
     else if (tag === "BLOCKQUOTE")
       parts.push(
         blockMarkdown(c)
@@ -572,8 +782,8 @@ export function blockMarkdown(root: MdNode): string {
       );
     else if (tag === "PRE") parts.push(`\`\`\`\n${(c.textContent ?? "").replace(/\n$/, "")}\n\`\`\``);
     else if (tag === "HR") parts.push("---");
-    else if (tag === "DIV") parts.push(blockMarkdown(c));
-    else parts.push(inlineOf(c).trim());
+    else parts.push(blockMarkdown(c));
   }
+  flush();
   return parts.filter((p) => p !== "").join("\n\n");
 }

@@ -101,7 +101,15 @@ export function safeSpanStyle(
 export const proseComponents: Components = {
   span({ style, children, ...rest }) {
     const safe = safeSpanStyle(style as React.CSSProperties | undefined);
-    return React.createElement("span", { ...rest, style: safe }, children);
+    // The style as the vocabulary writes it, for the editor to write
+    // back: the browser reports `style` as rgb() and px.
+    const declared = [
+      safe?.color ? `color:${safe.color}` : "",
+      typeof safe?.fontSize === "string" ? `font-size:${safe.fontSize}` : "",
+    ]
+      .filter(Boolean)
+      .join(";");
+    return React.createElement("span", { ...rest, style: safe, ...(declared ? { "data-prose-style": declared } : {}) }, children);
   },
 };
 

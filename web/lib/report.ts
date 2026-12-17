@@ -20,7 +20,8 @@ import { citedSources, sourceCitation } from "./turn-to-block";
 import { modelFormatter, renderChartSvg } from "./chart";
 import { withEmbeddedFonts } from "./export-fonts";
 import { exportableBlocks, resolveChart } from "./notebook";
-import { answerText, EDITED_NOTE, isAnswerEdited, originalAnswerText } from "./answer-edit";
+import { answerText, EDITED_NOTE, exportAnswerText, isAnswerEdited, originalAnswerText } from "./answer-edit";
+import { titleRepeatsQuestion } from "./titles";
 import { cellText as fieldCellText, formatNumber, isNoiseField, profileFields } from "./fields";
 import { readableMoney } from "./readable-money";
 import type { DatasetTitleMap } from "./dataset-titles";
@@ -94,6 +95,13 @@ export function documentTitle(nb: StoredNotebook): string {
   const stem = title.slice(0, -1).trimEnd();
   const q = nb.blocks.find((b) => b.type === "query" && b.question.trim().startsWith(stem));
   return q && q.type === "query" ? q.question.trim() : stem;
+}
+
+/** The question block printed as the document's subtitle: the first
+ * block, when it is a question saying what the title says. */
+export function documentSubtitleId(nb: StoredNotebook): string | null {
+  const first = nb.blocks[0];
+  return first && first.type === "query" && !first.hidden && titleRepeatsQuestion(nb.title, first.question) ? first.id : null;
 }
 
 /** "Prepared December 17, 2026". */
@@ -239,6 +247,7 @@ export function buildReport(
   const push = (n: ReportNode) => nodes.push(n);
   const exported = exportableBlocks(nb);
   const charted = new Set(exported.filter((b) => b.type === "chart").map((b) => (b.type === "chart" ? b.sourceBlockId : "")));
+  const subtitleId = documentSubtitleId(nb);
 
   for (const b of exported) {
     if (b.type === "prose") {
@@ -287,9 +296,15 @@ export function buildReport(
 
     const name = (id: string): string => b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
 
-    push({ kind: "heading", level: 2, runs: parseInline(b.question || "(empty question)") });
-    const answer = withoutArithmetic(answerText(b)).trim();
-    const answerHasTable = /^\s*\|.*\|\s*$/m.test(answer);
+    // Under a title that says the same thing, the question is the
+    // document's subtitle, not a second heading with the same words.
+    if (b.id === subtitleId) push({ kind: "paragraph", runs: parseInline(b.question).map((r) => ({ ...r, italic: true })) });
+    else push({ kind: "heading", level: 2, runs: parseInline(b.question || "(empty question)") });
+    // Parts of the answer kept out of the export are left out here.
+    const answer = withoutArithmetic(exportAnswerText(b)).trim();
+    // A table kept out of the export still counts as the answer's own
+    // table: its rows are not brought back in another form.
+    const answerHasTable = /^\s*\|.*\|\s*$/m.test(answerText(b));
     if (answer) markdownNodes(answer, push, { headingFloor: 3, prose: true });
     // The rows behind the answer, when nothing else on the page shows
     // them: no chart of this question and no table in the answer.

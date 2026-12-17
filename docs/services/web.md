@@ -32,7 +32,8 @@ web/
 │   │                    # ColumnList, SqlBlock, RowsTable,
 │   │                    # CostBadge
 │   ├── chat/            # ChatContainer + composer + conversation switcher
-│   ├── notebook/        # NotebookContainer + ChartBlock + ProseToolbar
+│   ├── notebook/        # NotebookContainer + ChartBlock + RichEditable
+│   │                    # + FormatBar + ProseToolbar (source mode)
 │   │                    # + chart downloads + MD/PDF/DOCX writers
 │   └── marketing/       # Landing sections and static demos
 ├── lib/
@@ -52,7 +53,13 @@ web/
 │   ├── fields.ts        # column kinds, plain labels, amendment dedupe, money format
 │   ├── columns.ts       # recognises loader-generated `__col_N` names
 │   ├── notebook.ts      # block-shape helpers: export filter, chart source,
-│   │                    # resolveChart (title, source line, notes), migration
+│   │                    # resolveChart (title, source line, notes)
+│   ├── notebook-schema.ts # schemaVersion + migrateNotebook (stored shape)
+│   ├── sections.ts      # a question + its charts as one unit (pure)
+│   ├── titles.ts        # titleFromQuestion: a short headline, by rule
+│   ├── rich-text.ts     # format bar commands + Markdown shortcuts (pure)
+│   ├── answer-edit.ts   # answer edits, chunks, hidden parts, re-run versions
+│   ├── edit-session.ts  # Esc cancels / leaving saves, for every editor
 │   ├── prose.ts         # what a text block may contain + how it renders
 │   ├── report.ts        # notebook → neutral document model (PDF + Word)
 │   ├── result-rows.ts   # folds sql_executed's preview + the rows frames
@@ -150,10 +157,30 @@ restores the earlier add-and-stay behaviour.
 - **Show evidence** reopens any earlier answer's trace in the rail.
 
 ### /notebook · workspace
-- A white sheet: the document as it will export. Ordered **prose**
-  (Markdown), **question** (single-turn `/chat`) and **chart** blocks.
-  All move (drag handle, the arrows, or Alt+↑/↓), duplicate, delete, and
-  hide the same way.
+- A white sheet: the document as it will export. Ordered **text**
+  (stored as Markdown), **question** (single-turn `/chat`) and **chart**
+  blocks. All move (drag handle, the arrows, or Alt+↑/↓), duplicate,
+  delete, and hide the same way.
+- **Sections** (`lib/sections.ts`). A question and the chart blocks
+  straight after it that draw from it (`sourceBlockId`) are one section:
+  the question's toolbar moves, hides, duplicates ("Duplicate question
+  and its 2 charts": the copies draw from the copied question) and
+  removes all of it, and a chart's arrows move its section. Alt+↑/↓ and
+  drag step over whole sections; a drop never lands between a question
+  and its charts, and the "+" insert row sits only between units. A
+  chart's own hide, duplicate and remove act on that chart. **Detach
+  from question** (`detached: true`) makes a chart a block of its own,
+  placed after the section; **Attach to its question** puts it back. A
+  section is marked by a quiet rule down its left edge. Still one flat
+  block list in storage: a section is read from it, never stored.
+- **Titles** (`lib/titles.ts`). A notebook made from chat or from its
+  first question is titled with a short headline made from the question
+  by rule ("Which federal departments spent the most on travel in
+  2024-25?" → "Federal department travel spending, 2024–25"): the
+  question form comes off, a closing year becomes ", 2024–25", no model
+  call, never "…". A stored title cut with "…" is cleaned on load. When
+  the title still says what the first question says, that question is
+  shown (and exported) as the title's subtitle, not a second heading.
 - An **ask bar** under the sheet (and as the empty state): the question
   lands as a block, runs, and charts its data when it finishes
   (`onRunFinished` → `chartBlocksFor`), unless a chart of it exists.
@@ -187,19 +214,44 @@ restores the earlier add-and-stay behaviour.
   links and tables rendered, chips for the sources the answer cites
   (`citedSources`; a tool it called but did not draw on stays in the
   data panel), and its data and SQL behind **Data**.
-- **Everything a reader sees is editable in place** (`lib/answer-edit.ts`,
-  `components/notebook/editable-answer.tsx`): click a sentence, heading,
-  list or table cell of an answer and type; Enter, Tab or clicking away
-  saves, **Esc cancels** and puts back the text from when editing began
-  (`lib/edit-session.ts`; the same for text blocks and the title). Each
-  piece is a plain-text `contentEditable`; only the piece that changed is
-  written back into the Markdown, by source range. Links in an answer
-  carry a small ↗ that opens them (a tap on the link itself places the
-  caret). A one-time hint above the first answer ("Click any sentence or
-  number to edit", "Tap" on touch) goes after the first edit
-  (localStorage `mq:hint:answer-edit:v1`). Clicking the question heading
-  edits it ("Save wording only" keeps the answer; "Re-run as new answer"
-  asks again).
+- **One editing model for everything you write** (`components/notebook/rich-editable.tsx`,
+  `lib/rich-text.ts`). Answer text and text blocks are both written in
+  place, what you see being what is stored: click a sentence and type.
+  Enter starts a new paragraph (in a list, the next item; Enter on an
+  empty item ends the list), Shift+Enter a line break, Backspace at the
+  start of a heading makes it a paragraph and at the start of a
+  paragraph joins it to the one before. Typing `#`–`###`, `-` or `1.` and
+  a space at the start of a line, or `**bold**` / `*italic*`, formats as
+  you type. Leaving saves (one undo step), **Esc cancels** back to the
+  text from when editing began (`lib/edit-session.ts`; the same for the
+  title and table cells). Paste is plain text. The editor writes back
+  Markdown (`blockMarkdown`), so the stored document, the exports and the
+  re-run rules are unchanged. Table cells stay one-line editors (Enter
+  or Tab moves on). Links carry a small ↗ that opens them (a tap on the
+  link itself places the caret). A one-time hint above the first answer
+  ("Click any sentence or number to edit", "Tap" on touch) goes after
+  the first edit (localStorage `mq:hint:answer-edit:v1`). Clicking the
+  question heading edits it ("Save wording only" keeps the answer;
+  "Re-run as new answer" asks again).
+- **One format bar** (`components/notebook/format-bar.tsx`) floats over
+  whichever editor has focus: bold, italic, link (⌘K; http(s) and mailto
+  only), bulleted list, numbered list, heading (H3 in an answer, H2 in a
+  text block), and **Source**. On touch it docks above the keyboard with
+  44px buttons. Its buttons never take focus, so the selection they act
+  on survives. **Source** is the Markdown escape hatch: the whole answer
+  (Save / Cancel, ⌘Enter / Esc) or the text block, with the older
+  Markdown toolbar (headings, size, colour) over it.
+- **Parts of an answer.** Each paragraph, list or table of an answer has
+  two controls, in the margin beside it with a pointer and under it
+  while editing on touch: **Keep out of the export** (`hiddenChunks`,
+  stored beside the answer by the part's Markdown; not an edit, the part
+  is dimmed and tagged "Not exported · Include", and the header counts
+  it) and **Delete** (an edit: the answer is marked Edited and Restore
+  original brings it back). Both have an undo toast. Deleting the
+  answer's 35-row table keeps its chart: charts read the answer as
+  returned, and "Chart this table" finds tables by content, not
+  position. An edit to a hidden part carries the mark to what replaced
+  it (Enter splitting it hides both halves).
 - **Selection shows a block's toolbar.** Clicking or tapping a block (or
   moving focus into it) selects it: a frame and its toolbar (move,
   export on/off, duplicate, remove) appear; other blocks' toolbars are
@@ -229,7 +281,8 @@ restores the earlier add-and-stay behaviour.
   documents") and **Markdown**. Each opens with the full headline (a
   title cut with "…" is replaced by the whole question) and "Prepared
   <date>"; the file is named after the headline, cut between words.
-- Prose blocks have a formatting toolbar; see "Prose formatting".
+- Text blocks share the answer's editor and format bar; colour and size
+  are set in Source; see "Prose formatting".
 - No dataset scope. Questions used to carry `scope_package_ids` from a
   picker; the agent pipeline ignores the field, so the picker, the scope
   chips and the "Ask about" offer were removed rather than left as
@@ -316,13 +369,50 @@ coherent when emphasis comes from a small set, and a closed set is what
 makes the Word mapping exact rather than approximate. Sizes are `em`, so
 they scale against the print stylesheet's point-based base.
 
-The toolbar is a set of pure string transforms over the Markdown source
-(`toggleWrap`, `setHeading`, `applySpanStyle`) — the textarea stays the
-editor and Markdown stays what is stored. A WYSIWYG surface would have to
-own the document model, and three renderers downstream all read that one
-string today. Toolbar controls `preventDefault` on mousedown so clicking
-one does not blur the textarea and destroy the selection being operated
-on, and the caret is restored explicitly after each edit.
+Text blocks are edited in place (`RichEditable`, see "/notebook ·
+workspace"); Markdown stays what is stored. The editor never owns a
+document model of its own: it renders the Markdown, lets the browser's
+editing commands change the DOM, and on leaving walks the DOM back to
+Markdown (`blockMarkdown` in `lib/answer-edit.ts`). A styled span keeps
+its declarations in `data-prose-style` (the browser reports `style` as
+rgb() and px), and any other span the browser makes while editing is
+unwrapped, so only this vocabulary is ever written back. No editor
+library: the three renderers downstream (screen, PDF, Word) already read
+the one Markdown string, and the round trip is what is tested.
+
+**Source** shows the Markdown with the older toolbar: pure string
+transforms (`toggleWrap`, `setHeading`, `applySpanStyle`) over the
+textarea, which is where size and colour are set. Toolbar controls
+`preventDefault` on mousedown so clicking one does not blur the textarea
+and destroy the selection being operated on, and the caret is restored
+explicitly after each edit.
+
+## Stored notebook document
+
+A notebook is one JSON document (`StoredNotebook`, `lib/storage.ts`):
+in localStorage under `mq:notebooks:v1:<id>` today, and the jsonb `doc`
+of the `notebooks` table once accounts sync it
+([accounts design](../design/accounts-postgres.md); its
+`schema_version` column mirrors `schemaVersion`). Everything in it is
+plain JSON; a section, a subtitle and an export are all read from it,
+never stored.
+
+| `schemaVersion` | Shape |
+| -- | -- |
+| absent (= 1) | Up to PR #84. A question may carry an inline `chart` (converted to a chart block); a title may be a question cut with "…". |
+| 2 | Titles carry no stored "…". Optional, absent = as before: `hiddenChunks` on a question (and on each of its `versions`), `detached` on a chart. |
+
+`migrateNotebook(raw)` (`lib/notebook-schema.ts`) is the one chain from
+any older document to the current shape. It is pure, deterministic and
+idempotent (a current document comes back unchanged with
+`changed: false`), keeps a document from a newer build as it is, and
+survives a damaged one (no blocks, junk entries). `notebooks.load`
+migrates on every read; the notebook page writes a migrated document
+back once (`saveMigrated`: same "last edited", same place in the list),
+and `notebooks.migrateAll()` does every stored notebook so the list shows
+cleaned titles. A new field is optional and means "as before" when
+absent; a change that cannot be read that way bumps the version and adds
+a step to the chain, with a fixture of the old shape in `web/tests/`.
 
 ---
 

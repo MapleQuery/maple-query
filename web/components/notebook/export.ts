@@ -1,8 +1,8 @@
 import { citedSources, sourceCitation } from "@/lib/turn-to-block";
 import { altText } from "@/lib/chart";
 import { exportableBlocks, resolveChart, type ResolvedChart } from "@/lib/notebook";
-import { answerText, EDITED_NOTE, isAnswerEdited, originalAnswerText } from "@/lib/answer-edit";
-import { documentTitle, preparedLine, readableMoney, withoutArithmetic } from "@/lib/report";
+import { EDITED_NOTE, exportAnswerText, isAnswerEdited, originalAnswerText } from "@/lib/answer-edit";
+import { documentSubtitleId, documentTitle, preparedLine, readableMoney, withoutArithmetic } from "@/lib/report";
 import type { StoredNotebook, StoredNotebookBlockChart } from "@/lib/storage";
 import type { DatasetTitleMap } from "@/lib/dataset-titles";
 import { slugify } from "./download";
@@ -64,6 +64,7 @@ export function exportNotebookAsMarkdown(
   // appended — an export is the finished piece.
   const blocks = exportableBlocks(nb);
   const chartFiles = new Map(markdownCharts(nb).map((c) => [c.blockId, c.file]));
+  const subtitleId = documentSubtitleId(nb);
 
   const parts: string[] = [];
   parts.push(`# ${documentTitle(nb)}`);
@@ -87,8 +88,10 @@ export function exportNotebookAsMarkdown(
     } else {
       const name = (id: string): string =>
         b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
-      parts.push(`### ${b.question || "(empty query)"}`);
-      const answer = proseForExport(answerText(b)).trim();
+      if (b.id === subtitleId) parts.push(`_${b.question}_`, "");
+      else parts.push(`### ${b.question || "(empty query)"}`);
+      // Parts of the answer kept out of the export are left out.
+      const answer = proseForExport(exportAnswerText(b)).trim();
       if (answer) {
         parts.push(answer);
         parts.push("");
