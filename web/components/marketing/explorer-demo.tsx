@@ -72,17 +72,13 @@ export function ExplorerDemo() {
   return (
     <div
       ref={ref}
-      className="relative overflow-hidden rounded-2xl border border-hairline bg-white shadow-xl"
+      className="relative overflow-hidden border border-ink bg-white shadow-lg"
     >
       <div className="flex items-center justify-between border-b border-hairline bg-surface-soft/60 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-coral/70" />
-          <span className="h-2.5 w-2.5 rounded-full bg-amber/70" />
-          <span className="h-2.5 w-2.5 rounded-full bg-teal/70" />
-        </div>
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">
           Explorer · SQL step
         </span>
+        <span className="font-mono text-[10px] text-muted">SELECT only</span>
       </div>
 
       <pre className="min-h-[248px] px-5 py-4 font-mono text-[12.5px] leading-relaxed text-ink">

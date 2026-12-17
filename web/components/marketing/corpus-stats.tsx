@@ -25,31 +25,37 @@ export function CorpusStats() {
   // While the API wakes from zero, the approximate counts stand in,
   // dimmed, rather than a placeholder that reads as "zero datasets".
   return (
-    <dl className="mt-12 grid max-w-2xl gap-6 grid-cols-2 sm:grid-cols-4">
-      <Callout
-        headline={datasets ?? "3,700+"}
-        label="Datasets"
-        sublabel="packages from open.canada.ca"
-        loading={datasets === null}
-      />
-      <Callout
-        headline={documents ?? "14,000+"}
-        label="Documents"
-        sublabel="CSV files within them"
-        loading={documents === null}
-      />
-      <Callout
-        headline={rows ?? "Millions"}
-        label="Rows"
-        sublabel="queryable with SQL"
-        loading={rows === null}
-      />
-      <Callout
-        headline="8,000+"
-        label="StatCan tables"
-        sublabel="read live, current to the day"
-      />
-    </dl>
+    <section aria-label="What MapleQuery reads" className="border-y border-ink bg-white/60">
+      <dl className="mx-auto grid max-w-6xl grid-cols-2 md:grid-cols-4">
+        <Callout
+          n="01"
+          headline={datasets ?? "3,700+"}
+          label="Datasets"
+          sublabel="packages from open.canada.ca"
+          loading={datasets === null}
+        />
+        <Callout
+          n="02"
+          headline={documents ?? "14,000+"}
+          label="Documents"
+          sublabel="CSV files within them"
+          loading={documents === null}
+        />
+        <Callout
+          n="03"
+          headline={rows ?? "Millions"}
+          label="Rows"
+          sublabel="queryable with SQL"
+          loading={rows === null}
+        />
+        <Callout
+          n="04"
+          headline="8,000+"
+          label="StatCan tables"
+          sublabel="read live, current to the day"
+        />
+      </dl>
+    </section>
   );
 }
 
@@ -64,28 +70,31 @@ function pick(
 }
 
 function Callout({
+  n,
   headline,
   label,
   sublabel,
   loading = false,
 }: {
+  n: string;
   headline: string;
   label: string;
   sublabel: string;
   loading?: boolean;
 }) {
   return (
-    <div className="border-l-2 border-ink/10 pl-4">
+    <div className="flex flex-col border-hairline px-4 py-7 even:border-l md:border-l md:px-6 md:first:border-l-0 [&:nth-child(n+3)]:border-t md:[&:nth-child(n+3)]:border-t-0">
+      <span className="font-mono text-[11px] text-muted">{n}</span>
+      <dt className="label-caps order-3 mt-3 text-ink">{label}</dt>
       <dd
         className={
-          "font-display text-2xl font-semibold tracking-tight text-ink tabular-nums md:text-3xl " +
+          "order-2 mt-3 font-serif text-[2.1rem] font-medium leading-none tracking-[-0.01em] text-ink tabular-nums md:text-[2.6rem] " +
           (loading ? "animate-pulse text-ink/30" : "")
         }
       >
         {headline}
       </dd>
-      <dt className="mt-1 text-sm font-medium text-ink">{label}</dt>
-      <p className="text-xs text-muted">{sublabel}</p>
+      <p className="order-4 mt-1 text-xs text-muted">{sublabel}</p>
     </div>
   );
 }

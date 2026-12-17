@@ -34,7 +34,7 @@ export function NotebookDemo() {
   return (
     <div
       ref={ref}
-      className="relative overflow-hidden rounded-2xl border border-hairline bg-white shadow-xl"
+      className="relative overflow-hidden border border-ink bg-white shadow-lg"
     >
       <div className="flex items-center justify-between border-b border-hairline bg-surface-soft/60 px-4 py-2.5">
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">

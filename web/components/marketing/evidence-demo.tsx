@@ -63,7 +63,7 @@ export function EvidenceDemo() {
   return (
     <div
       ref={ref}
-      className="relative overflow-hidden rounded-2xl border border-hairline bg-surface-soft/70 p-4 shadow-xl"
+      className="relative overflow-hidden border border-ink bg-surface-soft/70 p-4 shadow-lg"
     >
       <div className="mb-3 flex items-center justify-between">
         <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted">

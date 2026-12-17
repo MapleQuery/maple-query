@@ -36,7 +36,7 @@
 
     /* Paper grain: one small fractal-noise tile, rasterised once and
        repeated. Kept as a variable so cards can reuse it. */
-    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.28  0 0 0 0 0.16  0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.36  0 0 0 0 0.28  0 0 0 0 0.16  0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
   html {
@@ -46,8 +46,12 @@
     font-feature-settings: "kern" 1;
   }
 
+  /* Stock plus grain on the body itself: it scrolls with the page, so
+     there is no fixed layer to repaint and long pages stay grained. */
   body {
     background-color: var(--paper);
+    background-image: var(--grain);
+    background-size: 180px 180px;
     color: var(--body);
   }
 
@@ -75,30 +79,6 @@
 
 @layer components {
   /* ---- The sheet ---------------------------------------------------- */
-
-  /* Page-wide fixed backdrop: warm stock plus grain. One element, one
-     repeated tile, no gradients that repaint on scroll. */
-  .site-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background-color: var(--paper);
-    background-image: var(--grain);
-    background-size: 180px 180px;
-    opacity: 1;
-  }
-  .site-backdrop::after {
-    /* The faintest vignette, as if the sheet curls at its edges. */
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(
-      120% 90% at 50% 30%,
-      transparent 60%,
-      rgba(120, 92, 50, 0.07) 100%
-    );
-  }
 
   /* A raised sheet of card stock, with its own grain so it doesn't read
      as a flat screen rectangle sitting on paper. */

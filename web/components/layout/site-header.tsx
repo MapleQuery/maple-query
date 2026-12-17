@@ -26,9 +26,10 @@ function isActive(pathname: string, href: string) {
  */
 export function SiteHeader() {
   const pathname = usePathname() ?? "/";
-  const [open, setOpen] = React.useState(false);
-
-  React.useEffect(() => setOpen(false), [pathname]);
+  // The menu belongs to the page it was opened on, so navigating closes
+  // it without an effect.
+  const [openOn, setOpenOn] = React.useState<string | null>(null);
+  const open = openOn === pathname;
 
   return (
     <header className="sticky top-0 z-30 border-b border-rule border-t-[3px] border-t-coral bg-canvas/95 backdrop-blur-sm supports-[backdrop-filter]:bg-canvas/85">
@@ -76,7 +77,7 @@ export function SiteHeader() {
           </Link>
           <button
             type="button"
-            onClick={() => setOpen((v) => !v)}
+            onClick={() => setOpenOn(open ? null : pathname)}
             aria-expanded={open}
             aria-controls="mobile-nav"
             aria-label={open ? "Close menu" : "Open menu"}

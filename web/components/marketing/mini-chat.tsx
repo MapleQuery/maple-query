@@ -26,17 +26,17 @@ const TURNS: Turn[] = [
       {
         title: "Federal contracts, disclosed",
         distance: "0.184",
-        accent: "from-navy/70 to-navy/40",
+        accent: "from-chart-1 to-chart-1",
       },
       {
         title: "Departmental spend, quarterly",
         distance: "0.211",
-        accent: "from-teal/70 to-teal/30",
+        accent: "from-chart-4 to-chart-4",
       },
       {
         title: "IT consulting, sector view",
         distance: "0.267",
-        accent: "from-amber/80 to-amber/40",
+        accent: "from-chart-3 to-chart-3",
       },
     ],
     answerPlain:
@@ -55,17 +55,17 @@ const TURNS: Turn[] = [
       {
         title: "Housing grants, provincial rollup",
         distance: "0.142",
-        accent: "from-navy/70 to-navy/40",
+        accent: "from-chart-1 to-chart-1",
       },
       {
         title: "CMHC program disbursements",
         distance: "0.198",
-        accent: "from-teal/70 to-teal/30",
+        accent: "from-chart-4 to-chart-4",
       },
       {
         title: "Federal transfers to provinces",
         distance: "0.281",
-        accent: "from-amber/80 to-amber/40",
+        accent: "from-chart-3 to-chart-3",
       },
     ],
     answerPlain:
@@ -239,35 +239,32 @@ export function MiniChat() {
 
   return (
     <div className="relative mx-auto w-full max-w-md">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute -inset-8 rounded-[2rem] bg-gradient-to-br from-coral/10 via-transparent to-navy/10 blur-2xl"
-      />
-      <div className="relative flex flex-col gap-4 rounded-2xl border border-hairline bg-white p-5 shadow-xl">
+      <div className="paper-card relative flex flex-col gap-4 border-ink p-5 shadow-xl">
+        <span aria-hidden="true" className="stamp absolute -right-3 -top-3 bg-white">
+          Cited
+        </span>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <LogoMark className="h-6 w-6" />
-            <span className="text-xs font-semibold uppercase tracking-[0.14em] text-muted">
-              Ask
-            </span>
+            <span className="label-caps text-muted">Ask</span>
           </div>
           <span className="inline-flex h-2 w-2 animate-pulse rounded-full bg-coral" />
         </div>
 
         <div className="flex justify-end">
-          <div className="max-w-[85%] rounded-2xl rounded-br-md border border-hairline bg-surface-soft/80 px-3.5 py-2 text-[13px] leading-relaxed text-ink">
+          <div className="max-w-[85%] border border-hairline bg-surface-soft/80 px-3.5 py-2 text-[13px] leading-relaxed text-ink">
             {questionShown}
             {phase.kind === "typing-question" && <TypingCaret />}
           </div>
         </div>
 
         <div className="flex gap-2.5">
-          <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full bg-coral/15">
+          <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center border border-hairline bg-white">
             <MapleLeaf size={16} />
           </span>
           <div className="min-w-0 flex-1 space-y-3">
             {showingLoader && (
-              <div className="inline-flex items-center gap-2 rounded-2xl rounded-tl-md border border-hairline bg-white px-3 py-2">
+              <div className="inline-flex items-center gap-2 border border-hairline bg-white px-3 py-2">
                 <MapleLeaf pulse size={14} />
                 <span className="font-mono text-[9px] font-medium uppercase tracking-[0.14em] text-navy">
                   {CANADIAN_VERBS[verbIdx]}
@@ -277,7 +274,7 @@ export function MiniChat() {
 
             {showingRetrieval && (
               <div className="space-y-2">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
+                <span className="label-caps text-[10px] text-muted">
                   Retrieval
                 </span>
                 <div className="space-y-1.5">
@@ -296,7 +293,7 @@ export function MiniChat() {
                         <div className="h-5 w-5 shrink-0 rounded-md border border-hairline bg-surface-soft" />
                         <div
                           className={cn(
-                            "h-2 rounded-full bg-gradient-to-r",
+                            "h-1.5 bg-gradient-to-r",
                             c.accent,
                           )}
                           style={{
@@ -314,16 +311,16 @@ export function MiniChat() {
             )}
 
             {showingAnswerBlock && (
-              <div className="rounded-xl bg-surface-soft/70 p-3">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
+              <div className="border-l-2 border-coral bg-surface-soft/60 p-3">
+                <span className="label-caps text-[10px] text-muted">
                   Answer
                 </span>
-                <p className="mt-1 text-[12.5px] leading-relaxed text-body">
+                <p className="mt-1 font-serif text-[14px] leading-relaxed text-ink">
                   {turn.answerPlain.slice(0, answerShownChars)}
                   {answerFullyShown && (
-                    <span className="ml-0.5 inline-flex items-center rounded bg-coral/25 px-1.5 py-0.5 align-middle font-mono text-[9px] font-semibold text-navy">
-                      {turn.citation}
-                    </span>
+                    <sup className="footnote-ref ml-0.5" title={turn.citation}>
+                      [1]
+                    </sup>
                   )}
                   {phase.kind === "typing-answer" && <TypingCaret />}
                 </p>
