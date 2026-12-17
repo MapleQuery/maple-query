@@ -66,7 +66,7 @@ function EditableLink({ href, children }: { href?: string; children?: React.Reac
           aria-label="Open the source in a new tab"
           title="Open the source in a new tab"
           onClick={(e) => e.stopPropagation()}
-          className="ml-0.5 inline-flex select-none items-center justify-center px-0.5 align-baseline text-[0.8em] text-navy no-underline hover:text-coral [@media(pointer:coarse)]:min-h-8 [@media(pointer:coarse)]:min-w-8"
+          className="ml-0.5 inline-flex select-none items-center justify-center px-0.5 align-baseline text-[0.8em] text-navy !no-underline hover:text-coral [@media(pointer:coarse)]:-my-2 [@media(pointer:coarse)]:min-h-8 [@media(pointer:coarse)]:min-w-7"
         >
           ↗
         </a>
@@ -119,7 +119,7 @@ function useEditSession(onChanged: (el: HTMLElement) => void) {
 // Pointer: a light frame on hover says "this can be typed in"; a firm
 // one while typing says "you are editing this".
 const EDITABLE =
-  "cursor-text outline-none transition-[background-color,box-shadow] [@media(hover:hover)]:hover:bg-surface-soft/70 [@media(hover:hover)]:hover:shadow-[inset_0_0_0_1px_rgba(31,68,112,0.25)] focus:bg-white focus:shadow-[inset_0_0_0_2px_rgba(31,68,112,0.75)]";
+  "cursor-text outline-none transition-[background-color,box-shadow] [@media(hover:hover)]:hover:bg-surface-soft/70 [@media(hover:hover)]:hover:shadow-[inset_0_0_0_1px_rgba(31,68,112,0.25)] focus:!bg-white focus:!shadow-[inset_0_0_0_2px_rgba(31,68,112,0.8)]";
 
 export function EditableAnswer({
   text,

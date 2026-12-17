@@ -337,6 +337,17 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     (next: StoredNotebook, opts: CommitOptions = {}) => {
       if (staleRef.current) return;
       const prev = nbRef.current;
+      // A change that changes nothing is not saved and is not an undo
+      // step (an undo that appears to do nothing reads as broken).
+      if (
+        prev &&
+        prev.title === next.title &&
+        prev.source === next.source &&
+        prev.blocks.length === next.blocks.length &&
+        prev.blocks.every((b, i) => b === next.blocks[i])
+      ) {
+        return;
+      }
       // The check that never lets an out-of-date tab overwrite a newer
       // save, even before the other tab's storage event arrives.
       if (isStaleWrite(baseRef.current, notebooks.load(next.id))) {
@@ -894,7 +905,7 @@ function IconButton({
       title={label}
       aria-label={label}
       aria-keyshortcuts={keys}
-      className=" p-2 text-muted hover:bg-white hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30 disabled:hover:bg-transparent"
+      className="inline-flex items-center justify-center p-2 text-muted hover:bg-white hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30 disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
     >
       {children}
     </button>
@@ -2188,7 +2199,7 @@ function ProposedAnswer({
   return (
     <div className="border border-navy/40 bg-surface-soft/40" role="region" aria-label="Proposed answer">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hairline px-3 py-2">
-        <p className="min-w-0 flex-1 text-sm text-ink">
+        <p className="min-w-0 flex-1 basis-[16rem] text-sm text-ink">
           <span className="font-medium">Proposed answer</span>
           <span className="text-muted"> · from asking again{questionChanged ? `: “${truncate(question, 80)}”` : ""}. Your edited answer above is unchanged.</span>
         </p>

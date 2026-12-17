@@ -289,6 +289,18 @@ test("undo history round-trips through storage and survives a reload", () => {
   assert.deepEqual(r.to, present);
 });
 
+test("undo skips a step that would change nothing", () => {
+  const q = question();
+  const before = notebook([q], "t0");
+  // A re-run that came back the same, its note then dismissed: the
+  // document is back where it started, but the step was recorded.
+  const h = pushStep(pushStep(EMPTY_HISTORY, { ...notebook([q], "t-1"), title: "Older title" }), before);
+  const now = notebook([{ ...q }], "t2");
+  const u = undoStep(h, now)!;
+  assert.equal(u.to.updatedAt, "t-1");
+  assert.equal(undoStep(pushStep(EMPTY_HISTORY, before), now), null);
+});
+
 test("undo history keeps the newest steps, about fifty", () => {
   const { history } = steps(HISTORY_LIMIT + 10);
   assert.equal(history.past.length, HISTORY_LIMIT);

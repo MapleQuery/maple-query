@@ -37,8 +37,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const show = React.useCallback(
     (text: string, kind: ToastKind = "info", action?: ToastAction) => {
       const id = Math.random().toString(36).slice(2);
-      // One undo offer at a time: a newer one replaces the older.
-      setToasts((prev) => [...(action ? prev.filter((t) => !t.action) : prev), { id, kind, text, action }]);
+      // An undo offer replaces what was showing: one thing to read, and
+      // the button always undoes the newest change.
+      setToasts((prev) => [...(action ? [] : prev), { id, kind, text, action }]);
       // Long enough to read and reach for the button.
       setTimeout(() => dismiss(id), action ? 8000 : 3200);
     },

@@ -138,9 +138,12 @@ restores the earlier add-and-stay behaviour.
   coverage (period, as-of, completeness from `tool_result.coverage`),
   notes, and flags for partial years. Charts read those; they never
   re-derive a number.
-- **Open as notebook** in the chat header turns the whole conversation
-  into one; an empty notebook offers recent conversations to import.
-  Notebooks keep `source` and link back to the conversation.
+- **Open in notebook** (one label everywhere) in the chat header turns
+  the whole conversation into one; an empty notebook offers recent
+  conversations to import. Notebooks keep `source` and link back to the
+  conversation. When an answer goes into a notebook that already has
+  blocks, the notebook opens at it (`?focus=<blockId>`): scrolled to,
+  selected and flashed once.
 - **Show evidence** reopens any earlier answer's trace in the rail.
 
 ### /notebook · workspace
@@ -151,24 +154,57 @@ restores the earlier add-and-stay behaviour.
 - An **ask bar** under the sheet (and as the empty state): the question
   lands as a block, runs, and charts its data when it finishes
   (`onRunFinished` → `chartBlocksFor`), unless a chart of it exists.
-- **Undo / redo** (⌘Z / ⇧⌘Z, and header buttons) over whole-notebook
-  snapshots. Typing in a text block or a chart title coalesces into one
-  step; an answer edit is one step per paragraph or cell; a re-run is one
-  step (undo puts the earlier answer back). A run's streaming progress and
-  result are not steps (undoing to "running" would strand the block), and
-  a run undone mid-stream discards its late result. Inside a text field
-  the browser's own undo applies; Esc leaves the field.
+- **Undo / redo** (⌘Z / ⇧⌘Z or Ctrl+Y, and header buttons) over
+  whole-notebook snapshots (`lib/notebook-history.ts`). Typing in a text
+  block or a chart title coalesces into one step; an answer edit is one
+  step per paragraph or cell; a re-run is one step (undo takes back the
+  re-run and whatever it led to). A run's streaming progress and result
+  are not steps, and a run undone mid-stream discards its late result.
+  History lives in **sessionStorage per notebook** (about 50 steps,
+  blocks pooled so steps share storage), so it survives navigating away
+  and reloading in the same tab. A saved history is used only if it ends
+  at the notebook as saved; otherwise it is dropped. Inside a text field
+  that has been typed in, the field's own undo applies; in a field not
+  yet typed in, ⌘Z / ⇧⌘Z go to the notebook. Undo and redo never open
+  editors or move focus. Steps that would change nothing are skipped.
+- **Every destructive action has a toast with an Undo button**: removing
+  a block, Restore original, resetting a chart, a re-run's new answer,
+  using or dismissing a proposed answer. The Undo button undoes that
+  change only; if something changed after it, the toast says to use the
+  header Undo. Touch devices are never told about ⌘Z.
+- **Two tabs.** A tab's save is checked against the save it last saw
+  (`isStaleWrite`), and the `storage` event from another tab's save
+  marks it stale at once: "This notebook changed in another tab ·
+  Reload", and nothing more is saved from it.
+- **A notebook URL this browser does not have** says "This notebook is
+  saved on the device that made it. Ask the sender for the PDF." New
+  notebooks are opened as `/notebook/<id>?new=1`, the only way to get a
+  blank one.
 - A question block shows the question as a heading, the answer with
   links and tables rendered, chips for the sources the answer cites
   (`citedSources`; a tool it called but did not draw on stays in the
   data panel), and its data and SQL behind **Data**.
 - **Everything a reader sees is editable in place** (`lib/answer-edit.ts`,
   `components/notebook/editable-answer.tsx`): click a sentence, heading,
-  list or table cell of an answer and type; Enter, Esc, Tab or clicking
-  away commits. Each piece is a plain-text `contentEditable`; only the
-  piece that changed is written back into the Markdown, by source range.
-  Clicking the question heading edits it ("Save wording only" keeps the
-  answer; "Re-run as new answer" asks again).
+  list or table cell of an answer and type; Enter, Tab or clicking away
+  saves, **Esc cancels** and puts back the text from when editing began
+  (`lib/edit-session.ts`; the same for text blocks and the title). Each
+  piece is a plain-text `contentEditable`; only the piece that changed is
+  written back into the Markdown, by source range. Links in an answer
+  carry a small ↗ that opens them (a tap on the link itself places the
+  caret). A one-time hint above the first answer ("Click any sentence or
+  number to edit", "Tap" on touch) goes after the first edit
+  (localStorage `mq:hint:answer-edit:v1`). Clicking the question heading
+  edits it ("Save wording only" keeps the answer; "Re-run as new answer"
+  asks again).
+- **Selection shows a block's toolbar.** Clicking or tapping a block (or
+  moving focus into it) selects it: a frame and its toolbar (move,
+  export on/off, duplicate, remove) appear; other blocks' toolbars are
+  hidden and take no clicks. On touch the first tap selects and the
+  second edits, so scrolling past a block never drops a caret in it.
+  The block toolbar sits above a chart's own floating toolbar. On a
+  coarse pointer every block-toolbar button, version arrow, Restore
+  original and Re-run is at least 44px.
 - **Provenance stays honest.** The edit is stored beside the answer
   (`editedText`); `result.assistantText` is never overwritten. Sources,
   datasets, coverage and the auto-charts are worked out from the answer as
@@ -182,8 +218,6 @@ restores the earlier add-and-stay behaviour.
   record of what was read), the notebook's created date and its link
   back to the conversation. Chart figures are edited through the chart
   editor (filter, labels, notes), never by typing numbers.
-- On a touch screen a block's controls (move, hide, chart toolbar,
-  "Show … by …") appear when the block is tapped, not all at once.
 - Any block can be marked **hidden**: still in the editor, left out of
   the export. Hidden blocks are dimmed and tagged, and the header counts
   them. A chart of a hidden question still exports: the chart is the
@@ -196,14 +230,26 @@ restores the earlier add-and-stay behaviour.
   chips and the "Ask about" offer were removed rather than left as
   controls that do nothing. Old notebooks keep the stored field; it is
   not sent.
-- **Re-running never overwrites.** "Re-run as new answer" keeps the
-  answer on screen, with its edits, as a version (`versions`) and streams
-  the new one as the next (`answerNo`). The block shows "‹ Answer 2 of
-  2 ›"; one click shows the earlier answer again (and the export follows
-  what is shown). Charts reading the block redraw from the answer shown,
-  because a chart holds a reference, not a copy. A run cut off by a
-  reload is shown as an error, with the earlier answers still a click
-  away.
+- **Re-running never overwrites** (`startRerun` / `finishRerun` in
+  `lib/answer-edit.ts`). The answer stays on screen while the question is
+  asked again; the run streams into `rerun`, beside it. Then:
+  - **edited answer**: the reply waits under it as a *proposed answer*
+    with **Compare** (side by side), **Use this one** (the edited answer
+    becomes a version, edits and all) and **Dismiss**;
+  - **unedited answer**: the reply takes its place, the earlier answer is
+    kept as a version (`versions`, `answerNo`), and the block says "New
+    answer · your earlier answer is kept · Go back";
+  - **a reply word for word the same** (the server's replay cache makes
+    this common) adds no version: "Same answer as before · Ask
+    differently…", which opens the question editor.
+  The version switcher ("‹ Answer 2 of 3 ›") sits beside the question
+  heading; the export follows the answer shown. "Re-running keeps this
+  answer and your edits." is visible text beside the button, before the
+  first re-run too. Charts reading the block redraw from the answer
+  shown, because a chart holds a reference, not a copy. A run cut off by
+  a reload (or a dropped connection) reads "This run was interrupted ·
+  Try again", never a raw network error; the stream's error is ignored
+  once the page is unloading.
 
 ### / · landing
 - Laid out in the [visual language](../design/visual-language.md)

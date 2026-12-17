@@ -46,17 +46,33 @@ export function pushStep(h: History, prev: StoredNotebook, limit = HISTORY_LIMIT
   return { past: [...h.past, prev].slice(-limit), future: [] };
 }
 
+/** Same document: what undo would put back is what is on screen. */
+export function sameDocument(a: StoredNotebook, b: StoredNotebook): boolean {
+  return a.title === b.title && JSON.stringify(a.blocks) === JSON.stringify(b.blocks);
+}
+
+/** The steps below the top that would change nothing are skipped: a
+ * re-run that came back the same, its note then dismissed, leaves a
+ * step whose undo would appear to do nothing. */
+function dropSame(stack: StoredNotebook[], current: StoredNotebook): StoredNotebook[] {
+  let end = stack.length;
+  while (end > 0 && sameDocument(stack[end - 1], current)) end -= 1;
+  return end === stack.length ? stack : stack.slice(0, end);
+}
+
 /** Undo: the newest step, with `current` moved to redo. Null: nothing to undo. */
 export function undoStep(h: History, current: StoredNotebook): { history: History; to: StoredNotebook } | null {
-  const to = h.past[h.past.length - 1];
+  const past = dropSame(h.past, current);
+  const to = past[past.length - 1];
   if (!to) return null;
-  return { history: { past: h.past.slice(0, -1), future: [...h.future, current] }, to };
+  return { history: { past: past.slice(0, -1), future: [...h.future, current] }, to };
 }
 
 export function redoStep(h: History, current: StoredNotebook): { history: History; to: StoredNotebook } | null {
-  const to = h.future[h.future.length - 1];
+  const future = dropSame(h.future, current);
+  const to = future[future.length - 1];
   if (!to) return null;
-  return { history: { past: [...h.past, current], future: h.future.slice(0, -1) }, to };
+  return { history: { past: [...h.past, current], future: future.slice(0, -1) }, to };
 }
 
 interface EncodedSnapshot {
