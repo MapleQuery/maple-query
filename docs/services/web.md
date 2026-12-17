@@ -2,7 +2,7 @@
 
 Next.js 15 App Router frontend for MapleQuery. Deployed to Vercel, hits the
 agent-service Cloud Run backend over SSE + REST. Stateless client; all
-conversation, notebook, and explorer state lives in the browser's
+conversation and notebook state lives in the browser's
 `localStorage`.
 
 Repo location: `/web` (repo root, not under `services/`; this isn't a
@@ -15,25 +15,29 @@ Python service and doesn't fit the services layout).
 ```
 web/
 ├── app/                 # App Router entrypoints
-│   ├── layout.tsx       # Root layout + font wiring + header
+│   ├── layout.tsx       # Root layout + font wiring + header + footer
+│   ├── not-found.tsx    # Paper 404; error.tsx is the route error boundary
 │   ├── page.tsx         # Landing
 │   ├── chat/            # /chat and /chat/[conversationId]
 │   ├── notebook/        # /notebook and /notebook/[notebookId]
-│   ├── explorer/        # /explorer (single session in localStorage)
-│   └── datasets/        # /datasets list + /datasets/[packageId] detail
+│   └── politicians/     # /politicians list + /politicians/[slug] profile
 ├── components/
-│   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …)
-│   ├── layout/          # Site header
-│   ├── evidence/        # Shared across all three surfaces:
+│   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …),
+│   │                    # logo.tsx (Leaf / LogoMark / Wordmark) and page.tsx
+│   │                    # (PageHeader, SectionHeading, StatTile, ErrorNotice,
+│   │                    # EmptyState) shared by the browse pages
+│   ├── layout/          # Site header (masthead) + footer
+│   ├── evidence/        # Shared by chat and notebook:
 │   │                    # Message, EvidenceRail, DatasetCard, DatasetChip,
 │   │                    # ColumnList, SqlBlock, RowsTable, ResultChart,
 │   │                    # CostBadge
 │   ├── chat/            # ChatContainer + composer + conversation switcher
 │   ├── notebook/        # NotebookContainer + ChartBlock + ScopePicker
 │   │                    # + ProseToolbar + MD/PDF/DOCX writers
-│   └── explorer/        # ExplorerContainer + step chain
+│   └── marketing/       # Landing sections and static demos
 ├── lib/
-│   ├── api.ts           # REST wrappers (datasets, columns, /sql/run)
+│   ├── api.ts           # REST wrappers (politicians; datasets list/detail
+│   │                    # for the notebook scope picker and title backfill)
 │   ├── sse.ts           # POST-capable SSE via @microsoft/fetch-event-source,
 │   │                    # dispatches typed AgentEvent unions after zod-validating
 │   ├── types.ts         # zod schemas mirroring the agent event dataclasses
@@ -52,26 +56,46 @@ web/
 │   ├── highlight.ts     # shiki singleton for SQL highlighting
 │   ├── config.ts        # NEXT_PUBLIC_* env reading + bearer header builder
 │   └── utils.ts         # cn, uuid, formatters
-└── styles/globals.css   # Tailwind base + concept palette + shiki block styles
+└── styles/globals.css   # Tailwind base, paper grain, type helpers
+                         # (.label-caps, .folio, .stamp, …), prose + shiki
 ```
 
 ---
 
 ## Design system
 
-Palette lifted from `docs/UIUX/maplequery-concepts/concept-1-*.html`. Every
-color token, font, and radius should match those prototypes; the frontend's
-job is to make them functional, not to redesign.
+"Canadian paper": warm paper stock, ink type, hairline rules, footnoted
+figures, Canadian red used sparingly. The full language (what each token
+is for, type scale, chart palette, texture helpers, contrast figures) is
+in [Visual language](../design/visual-language.md); this section is the
+short version.
 
-Tokens live in `tailwind.config.ts` (`canvas`, `surface-soft`, `surface-card`,
-`ink`, `body`, `muted`, `hairline`, `coral`, `coral-active`, `navy`, `polar`,
-`teal`, `amber`, `success`, `error`).
+Tokens live in `tailwind.config.ts`. The original names (`canvas`,
+`surface-soft`, `surface-card`, `ink`, `body`, `muted`, `hairline`,
+`coral`, `coral-active`, `navy`, `polar`, `teal`, `amber`, `success`,
+`error`) are a contract: values changed, names kept, so surfaces styled
+against them pick up the theme. `coral` is now Canadian red and takes
+`text-white`; a guard in `globals.css` lightens text on any
+`.bg-coral.text-ink` left over from the old pale coral. New tokens:
+`paper-*`, `rule`, `red-*`, `gold-*`, and `chart-1`…`chart-8` (the
+categorical chart palette, also exposed as CSS variables). `white` is
+re-pointed at card stock (`#FFFCF5`), the radius scale is pulled in to
+0–4px (`rounded-full` stays round), and shadows are flat and warm.
 
-One typeface across the whole app: **Inter**, loaded via `next/font/google`.
-The Tailwind `font-display` and `font-mono` aliases are kept but resolve to
-the same Inter variable so `font-mono` classes in existing markup keep
-working without a rename pass. Weight and tabular-figure feature settings
-carry the visual distinction that separate serif / mono families would.
+Two families via `next/font/google`: **IBM Plex Sans** for everything
+read (headlines in Light, body, chat answers, tables and figures with
+`tabular-nums`) and **IBM Plex Mono** only for buttons, nav and small
+uppercase labels. `font-serif` and `font-display` are kept as names and
+point at Plex Sans. Both load `latin-ext` so accented names set in the
+same face. The page texture is a viewport-fixed body background of two
+neutral-grey SVG noise tiles (fine grain plus fibre mottle).
+
+Browse pages (`/politicians` and its profile pages) open with
+`PageHeader` and use `SectionHeading` / `StatTile` from
+`components/ui/page.tsx`, so they read as one publication. The footer is
+hidden on the full-height workbench surfaces (`/chat`, `/notebook`),
+which size themselves to `100vh - 4rem`; the masthead keeps
+that height (3px red rule + 61px bar + 1px rule).
 
 `prefers-reduced-motion` is respected globally in `styles/globals.css`.
 
@@ -104,8 +128,7 @@ user just read, at no second cost.
   into one; an empty notebook offers recent conversations to import.
 - Notebooks keep `source` (the conversation they came from) and link
   back to it.
-- Blocks cite what the answer cites (`/datasets/<id>` links in its
-  text), not every ranked candidate. StatCan rows are pivoted to one
+- Blocks cite what the answer cites (dataset links in its text), not every ranked candidate. StatCan rows are pivoted to one
   column per series (`pivotSourceRows`) so they chart as lines.
 - **Show evidence** reopens any earlier answer's trace in the rail.
 
@@ -152,30 +175,25 @@ user just read, at no second cost.
   reading it redraws, because a chart block holds a reference rather than a
   copy (see "Charts").
 
-### /explorer · secondary
-- Left column: prompt input + step chain (prompt cards + SQL cards).
-- Right column: active step's SQL editor + rows table.
-- Step 1 always comes from `/chat` (single-turn); subsequent SQL edits go
-  through `/sql/run` directly.
-- One active session per browser (localStorage key `explorer:current-v1`).
+### / · landing
+- Laid out in the [visual language](../design/visual-language.md)
+  (originally from `docs/UIUX/maplequery-concepts/`).
+- The landing page is static: its stat band figures come from the docs
+  (comments in `components/marketing/corpus-stats.tsx` name each source),
+  and the hero, evidence and notebook demos all render one real answer
+  frozen in `lib/demo-answer.ts`. Nothing on it waits for scroll or
+  animation to fill in. It describes the answering pipeline in
+  [ARCHITECTURE](../../ARCHITECTURE.md#how-a-question-is-answered);
+  update the copy when that changes.
 
-### / and /datasets · landing / corpus browser
-- Static-ish surfaces built from `docs/UIUX/maplequery-concepts/concept-1-landing.html`
-  and `data-viewer.html`.
-- `/datasets` hits `GET /datasets?q=` for semantic search.
-- `/datasets/[packageId]` also hits `GET /datasets/{id}/documents` for the
-  "Source files" table — per-file open.canada.ca download links, with an
-  "Enriched" badge on the representative document. The section hides
-  itself when the fetch fails or returns no files.
-- Columns named `__col_<n>` are the ones whose names the loader had to
-  invent, and the columns table marks them `unnamed` and suppresses their
-  description. The enrichment wrote a description for each from its values
-  alone, which produced several near-identical paragraphs that read as
-  information and are not; one banner above the table explains the cause
-  once instead. `lib/columns.ts` holds the single definition of "unnamed"
-  on the client. Read-time header recovery is a property of a *turn* and
-  is never written back to the enriched column table, so this browsing
-  surface always shows the generated names.
+### Removed: /explorer and /datasets
+Both were removed from the UI in 2026-12 (the explorer's prompt step
+needed the warehouse SQL tools, which are off by default; the dataset
+browser covered only the old CSV warehouse). `next.config.js` redirects
+`/explorer*` and `/datasets*` to `/` permanently. Dataset ids in answers
+and evidence cards now link to the dataset's page on open.canada.ca. The
+`/api/mq` relay and the backend endpoints (`/sql/run`, `/datasets/...`)
+are unchanged.
 
 ### /politicians · leader profiles
 - `/politicians` lists the Prime Minister and the 13 premiers (`GET /politicians`),
@@ -355,8 +373,8 @@ is one light palette by choice, not by omission.
 
 `lib/dataset-titles.ts` keeps a `package_id → title` map so no surface has
 to print a UUID at the user. It is filled for free from three places that
-already carry titles: `datasets_ranked` stream frames, the `/datasets`
-list, and the `/datasets/{id}` detail fetch. The map is cached in
+already carry titles: `datasets_ranked` stream frames, the
+`GET /datasets` list (notebook scope picker), and `GET /datasets/{id}`. The map is cached in
 localStorage under `mq:dataset-titles:v1` and read through
 `useDatasetTitles(ids, known?)`.
 
@@ -477,7 +495,7 @@ verified independently. What ships:
 
 - Type safety via `pnpm typecheck` (strict).
 - Build validation via `pnpm build`.
-- Manual smoke of chat, notebook, explorer, landing, and datasets against a
+- Manual smoke of chat, notebook, landing and `/politicians` against a
   live agent-service.
 
 Formal unit/component/E2E coverage is a follow-up when the workflow demands
@@ -490,6 +508,7 @@ regression protection.
 - Not a general BI tool. Rows tables only; no charts.
 - Not shared or collaborative. One user, one browser, one localStorage scope.
 - Not authenticated beyond the public bearer token baked into the bundle.
-- Not mobile-optimized for chat / notebook / explorer. Landing and
-  `/datasets` are responsive; the workbench surfaces are desktop-first.
+- Not mobile-optimized for notebook. Landing and `/politicians` (list
+  and profiles) are responsive; chat works on a phone (thread + composer,
+  no rails); notebook is desktop-first.
 - Not internationalized. English UI, bilingual corpus.

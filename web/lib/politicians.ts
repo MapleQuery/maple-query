@@ -2,13 +2,16 @@ import type { CoverageStatus } from "./types";
 
 /** Short label + colour per coverage status. The words match the
  * agent's `politician_profile` status wording (STATUS_WORDING). */
-export const STATUS_STYLE: Record<CoverageStatus, { label: string; className: string }> = {
-  ingested: { label: "Published", className: "bg-success/15 text-success" },
-  stale: { label: "Last good copy", className: "bg-amber/20 text-ink" },
-  error: { label: "Unavailable", className: "bg-error/10 text-error" },
-  pending: { label: "Not machine-readable yet", className: "bg-amber/20 text-ink" },
-  not_published: { label: "Not published", className: "bg-surface-soft text-muted" },
-  blocked: { label: "Site blocks access", className: "bg-error/10 text-error" },
+export const STATUS_STYLE: Record<
+  CoverageStatus,
+  { label: string; className: string; dot: string }
+> = {
+  ingested: { label: "Published", className: "text-success", dot: "bg-success" },
+  stale: { label: "Last good copy", className: "text-gold-text", dot: "bg-amber" },
+  error: { label: "Unavailable", className: "text-error", dot: "bg-error" },
+  pending: { label: "Not machine-readable yet", className: "text-gold-text", dot: "bg-amber" },
+  not_published: { label: "Not published", className: "text-muted", dot: "bg-polar ring-1 ring-inset ring-muted/50" },
+  blocked: { label: "Site blocks access", className: "text-error", dot: "bg-error" },
 };
 
 export const CATEGORY_ORDER = [

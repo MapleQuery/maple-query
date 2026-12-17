@@ -46,10 +46,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={t.id}
             className={cn(
-              "pointer-events-auto rounded-lg px-4 py-2.5 text-sm font-medium text-white shadow-lg animate-rise",
-              t.kind === "info" && "bg-ink",
-              t.kind === "success" && "bg-success",
-              t.kind === "error" && "bg-error",
+              "pointer-events-auto border-l-[3px] px-4 py-2.5 text-sm font-medium text-white shadow-lg animate-rise",
+              t.kind === "info" && "border-coral bg-ink",
+              t.kind === "success" && "border-white/40 bg-success",
+              t.kind === "error" && "border-white/40 bg-error",
             )}
           >
             {t.text}

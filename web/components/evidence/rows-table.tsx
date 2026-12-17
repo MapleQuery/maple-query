@@ -23,18 +23,34 @@ export interface RowsTableProps {
   caption?: React.ReactNode;
   /** A totals row under the money columns, for tables worth adding up. */
   totals?: boolean;
+  /** Narrow placements (the evidence rail): large figures read as
+   * "$152.5B" with the exact value on hover, so a column fits. */
+  compact?: boolean;
 }
 
 type Sort = { column: string; desc: boolean } | null;
 
 const LONG_TEXT = 80;
 
-function formatCell(v: unknown, f: FieldProfile): string {
+function compactNumber(n: number, money: boolean): string {
+  const s = Math.abs(n).toLocaleString("en-CA", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  });
+  return `${n < 0 ? "-" : ""}${money ? "$" : ""}${s}`;
+}
+
+function formatCell(v: unknown, f: FieldProfile, compact = false): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "boolean") return v ? "true" : "false";
   if (f.kind === "measure") {
     const n = toNumber(v);
-    if (n !== null) return formatNumber(n, f.money);
+    if (n !== null) {
+      // Exact figures stay exact below a million; past that, a narrow
+      // column gets the compact form and the hover keeps the full one.
+      if (compact && Math.abs(n) >= 1_000_000) return compactNumber(n, f.money);
+      return formatNumber(n, f.money);
+    }
   }
   // Bilingual names ("Global Affairs Canada | Affaires mondiales
   // Canada") read in English; the full cell stays in the tooltip.
@@ -64,7 +80,26 @@ export function RowsTable({
   className,
   caption,
   totals = false,
+  compact = false,
 }: RowsTableProps) {
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  const [moreRight, setMoreRight] = React.useState(false);
+  // Show a fade + hint on the right edge while columns are hidden past
+  // it, so a clipped table reads as scrollable rather than cut off.
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const check = () =>
+      setMoreRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    el.addEventListener("scroll", check, { passive: true });
+    return () => {
+      ro.disconnect();
+      el.removeEventListener("scroll", check);
+    };
+  }, []);
   const fields = React.useMemo(() => profileFields(rows), [rows]);
   const [showAll, setShowAll] = React.useState(false);
   const [sort, setSort] = React.useState<Sort>(null);
@@ -87,7 +122,7 @@ export function RowsTable({
     return (
       <div
         className={cn(
-          "rounded-xl border border-dashed border-hairline bg-white/60 px-4 py-8 text-center text-sm text-muted",
+          "border border-dashed border-rule bg-white/60 px-4 py-8 text-center text-sm text-muted",
           className,
         )}
       >
@@ -126,13 +161,22 @@ export function RowsTable({
       )}
     >
       {caption && (
-        <div className="flex items-center justify-between border-b border-hairline bg-surface-soft px-4 py-2 font-mono text-[11px] text-muted">
+        <div className="flex items-center justify-between border-b border-hairline bg-white px-4 py-2 font-mono text-[11px] text-muted">
           {caption}
         </div>
       )}
-      <div className="max-h-[420px] overflow-auto">
+      <div className="relative">
+      {moreRight && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 z-[2] flex w-10 items-start justify-end bg-gradient-to-l from-white via-white/80 to-transparent pr-1.5 pt-2 font-mono text-[11px] text-muted"
+        >
+          →
+        </div>
+      )}
+      <div ref={scrollRef} className="max-h-[420px] overflow-auto">
         <table className="w-full border-collapse text-left text-sm">
-          <thead className="sticky top-0 z-[1] bg-surface-soft">
+          <thead className="sticky top-0 z-[1] bg-surface-soft shadow-[inset_0_-1px_0_var(--rule)]">
             <tr>
               {columns.map((f) => {
                 const active = sort?.column === f.name;
@@ -142,7 +186,7 @@ export function RowsTable({
                     title={f.name}
                     aria-sort={active ? (sort?.desc ? "descending" : "ascending") : undefined}
                     className={cn(
-                      "border-b border-hairline px-3 py-2 text-[11px] font-semibold tracking-wide text-muted",
+                      "px-3 py-2 text-[11px] font-medium tracking-wide text-muted",
                       f.kind === "measure" && "text-right",
                     )}
                   >
@@ -171,10 +215,10 @@ export function RowsTable({
             {visible.map((row, i) => (
               <tr
                 key={i}
-                className="border-b border-hairline/60 last:border-0 hover:bg-surface-soft/60"
+                className="border-b border-hairline last:border-0 hover:bg-red-tint/40"
               >
                 {columns.map((f) => {
-                  const text = formatCell(row[f.name], f);
+                  const text = formatCell(row[f.name], f, compact);
                   const full = cellText(row[f.name]);
                   const long = text.length > LONG_TEXT;
                   return (
@@ -184,9 +228,9 @@ export function RowsTable({
                       className={cn(
                         "px-3 py-2 align-top",
                         f.kind === "measure"
-                          ? "whitespace-nowrap text-right font-mono tabular-nums"
+                          ? "whitespace-nowrap text-right tabular-nums"
                           : f.kind === "id" || f.kind === "time"
-                            ? "whitespace-nowrap font-mono text-[12px] text-muted"
+                            ? "whitespace-nowrap tabular-nums text-[12px] text-muted"
                             : "min-w-[140px] max-w-[360px]",
                       )}
                     >
@@ -198,18 +242,20 @@ export function RowsTable({
             ))}
           </tbody>
           {showTotals && (
-            <tfoot className="sticky bottom-0 bg-surface-soft text-[13px] font-semibold text-ink">
+            <tfoot className="sticky bottom-0 bg-white text-[13px] font-semibold text-ink shadow-[inset_0_1px_0_var(--ink)]">
               <tr>
                 {columns.map((f, i) => (
                   <td
                     key={f.name}
                     className={cn(
                       "border-t border-hairline px-3 py-2",
-                      sums[i] !== null && "text-right font-mono tabular-nums",
+                      sums[i] !== null && "text-right tabular-nums",
                     )}
                   >
                     {sums[i] !== null
-                      ? formatNumber(sums[i] as number, true)
+                      ? compact && Math.abs(sums[i] as number) >= 1_000_000
+                        ? compactNumber(sums[i] as number, true)
+                        : formatNumber(sums[i] as number, true)
                       : i === 0
                         ? counted.collapsed
                           ? `Total (${counted.rows.length} agreements, latest amendment each)`
@@ -222,6 +268,12 @@ export function RowsTable({
           )}
         </table>
       </div>
+      </div>
+      {moreRight && (
+        <div className="flex items-center justify-end gap-1.5 border-t border-hairline bg-surface-soft/60 px-3 py-1.5 tabular-nums text-[10.5px] text-muted">
+          Scroll sideways for more columns <span aria-hidden="true">→</span>
+        </div>
+      )}
       {(rows.length > visible.length || hidden.length > 0) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline bg-surface-soft/60 px-4 py-2 text-[11px] text-muted">
           <span>

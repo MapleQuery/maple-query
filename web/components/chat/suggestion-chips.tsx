@@ -31,10 +31,10 @@ export function SuggestionChips({
   if (items.length === 0) return null;
 
   return (
-    <div className="space-y-2">
+    <div className="mx-auto w-full max-w-3xl space-y-2">
       {/* Without this the row reads as an error-recovery bar rather
           than as an offer. */}
-      <p className="text-xs font-medium uppercase tracking-wide text-muted">
+      <p className="label-caps text-[10px] text-muted">
         Next steps
       </p>
       <ul className="flex flex-wrap gap-2">
@@ -48,7 +48,7 @@ export function SuggestionChips({
               // user has to know what will actually be sent before
               // activating it.
               aria-label={s.question}
-              className="max-w-full rounded-md border border-hairline bg-white px-3 py-1.5 text-left text-sm text-ink transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50"
+              className="max-w-full border border-hairline bg-white px-3 py-1.5 text-left text-sm text-ink transition-colors hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50"
             >
               {s.label}
             </button>

@@ -53,7 +53,8 @@ export function ChatComposer({
   };
 
   return (
-    <div className="border-t border-hairline bg-canvas/95 px-4 py-4 backdrop-blur md:px-6 lg:px-8">
+    <div className="border-t border-rule bg-canvas/95 px-4 py-4 backdrop-blur md:px-6 lg:px-8">
+      <div className="mx-auto w-full max-w-3xl">
       {suggestions.length > 0 && !streaming && (
         <div className="mb-3 flex flex-wrap gap-2">
           {suggestions.map((s) => (
@@ -61,7 +62,7 @@ export function ChatComposer({
               key={s}
               type="button"
               onClick={() => submit(s)}
-              className="rounded-full border border-hairline bg-white px-3 py-1.5 text-xs font-medium text-body transition-colors hover:border-navy hover:text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+              className="border border-hairline bg-white px-3 py-1.5 text-left text-[13px] text-body transition-colors hover:border-ink hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
             >
               {s}
             </button>
@@ -82,7 +83,7 @@ export function ChatComposer({
           }
         }}
         className={cn(
-          "flex items-end gap-2 rounded-xl border border-hairline bg-white p-2 shadow-sm transition-colors focus-within:ring-2 focus-within:ring-navy",
+          "flex items-end gap-2 border border-ink bg-white p-2 shadow-md transition-colors focus-within:ring-2 focus-within:ring-navy focus-within:ring-offset-2 focus-within:ring-offset-canvas",
           disabled && "opacity-60",
         )}
       >
@@ -109,7 +110,7 @@ export function ChatComposer({
           <button
             type="button"
             onClick={onAbort}
-            className="rounded-lg border border-hairline bg-white p-2.5 text-ink transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+            className="grid h-10 w-10 place-items-center border border-ink bg-white text-ink transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
             aria-label="Stop"
           >
             <Square className="h-4 w-4" />
@@ -118,24 +119,25 @@ export function ChatComposer({
           <button
             type="submit"
             disabled={disabled || !text.trim()}
-            className="rounded-lg bg-coral p-2.5 text-ink transition-colors hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40"
+            className="grid h-10 w-10 place-items-center bg-coral text-white transition-colors hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-polar disabled:text-muted"
             aria-label="Send"
           >
             <ArrowUp className="h-4 w-4" />
           </button>
         )}
       </form>
-      <p className="mt-2 px-1 text-xs text-muted">
-        MapleQuery only answers from cited datasets. Press{" "}
-        <kbd className="rounded border border-hairline bg-white px-1 font-mono text-[10px]">
+      <p className="mt-2 hidden px-1 text-xs text-muted sm:block">
+        MapleQuery answers from government sources only. Press{" "}
+        <kbd className="border border-hairline bg-white px-1 font-mono text-[10px]">
           Enter
         </kbd>{" "}
         to send,{" "}
-        <kbd className="rounded border border-hairline bg-white px-1 font-mono text-[10px]">
+        <kbd className="border border-hairline bg-white px-1 font-mono text-[10px]">
           Shift + Enter
         </kbd>{" "}
         for a new line.
       </p>
+      </div>
     </div>
   );
 }

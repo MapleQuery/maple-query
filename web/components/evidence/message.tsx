@@ -6,7 +6,6 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { LogoMark } from "@/components/ui/logo";
 import { MapleLoader } from "@/components/ui/maple-loader";
-import { cn } from "@/lib/utils";
 import { MarkdownLink } from "./markdown-link";
 import { plainMath } from "@/lib/plain-math";
 
@@ -25,27 +24,24 @@ const UUID_RE =
 export function Message({ role, content, streaming, progress, meta }: MessageProps) {
   if (role === "user") {
     return (
-      <div className="flex animate-rise justify-end">
-        <div className="max-w-[80%] rounded-2xl rounded-br-md border border-hairline bg-white px-4 py-2.5 text-[15px] leading-relaxed text-ink shadow-sm">
+      <div className="mx-auto w-full max-w-3xl animate-rise">
+        <p className="label-caps text-[10px] text-muted">Question</p>
+        <p className="mt-1.5 border-l-2 border-ink pl-4 font-light text-[1.3rem] leading-snug tracking-[-0.01em] text-ink md:text-[1.45rem]">
           {content}
-        </div>
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="flex animate-rise gap-3">
-      <span
-        aria-hidden="true"
-        className="mt-1 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-coral/15 text-navy"
-      >
-        <LogoMark className="h-6 w-6" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="mb-1.5 flex items-center gap-2">
-          <span className="text-sm font-semibold text-ink">MapleQuery</span>
+    <div className="mx-auto w-full max-w-3xl animate-rise">
+      <div className="min-w-0">
+        <div className="mb-3 flex items-center gap-2.5 border-b border-hairline pb-2">
+          <LogoMark className="h-5 w-5 [&_svg]:h-3 [&_svg]:w-3" />
+          <span className="label-caps text-[10px] text-ink">MapleQuery</span>
+          <span className="label-caps text-[10px] text-muted">· Answer</span>
         </div>
-        <div className="prose-body max-w-none text-[15px] leading-relaxed text-body">
+        <div className="prose-body prose-answer max-w-none font-sans text-[16px] leading-[1.7] text-body">
           {content ? (
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
@@ -57,8 +53,10 @@ export function Message({ role, content, streaming, progress, meta }: MessagePro
                   if (!isBlock && UUID_RE.test(text.trim())) {
                     return (
                       <Link
-                        href={`/datasets/${text.trim()}`}
-                        className="rounded bg-coral/10 px-1.5 py-0.5 font-mono text-[0.92em] text-navy hover:bg-coral/20 hover:underline"
+                        href={`https://open.canada.ca/data/en/dataset/${text.trim()}`}
+        target="_blank"
+        rel="noopener noreferrer"
+                        className="border border-hairline bg-white px-1 py-px font-mono text-[0.78em] text-navy hover:border-navy"
                       >
                         {text}
                       </Link>
@@ -75,10 +73,10 @@ export function Message({ role, content, streaming, progress, meta }: MessagePro
               {plainMath(content)}
             </ReactMarkdown>
           ) : streaming ? (
-            <span className="inline-flex items-center gap-2.5 rounded-2xl rounded-tl-md border border-hairline bg-white px-4 py-3">
-              <MapleLoader size={20} layout="row" />
+            <span className="inline-flex items-center gap-3 border border-hairline bg-white px-4 py-3 font-sans">
+              <MapleLoader size={18} layout="row" />
               {progress && (
-                <span className="text-[13px] text-muted" aria-live="polite">
+                <span className="border-l border-hairline pl-3 text-[13px] text-muted" aria-live="polite">
                   {progress}
                 </span>
               )}
@@ -88,7 +86,7 @@ export function Message({ role, content, streaming, progress, meta }: MessagePro
           )}
           {content && streaming && <StreamingCursor />}
         </div>
-        {meta && <div className="mt-2">{meta}</div>}
+        {meta && <div className="mt-4 font-sans">{meta}</div>}
       </div>
     </div>
   );

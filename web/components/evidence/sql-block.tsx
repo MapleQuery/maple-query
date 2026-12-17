@@ -57,19 +57,19 @@ export function SqlBlock({
           SQL
         </span>
         {status === "accepted" && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[10px] font-semibold text-success">
+          <span className="inline-flex items-center gap-1 border border-success/40 px-1.5 py-px font-mono text-[10px] text-success">
             <Check className="h-3 w-3" /> guard accepted
           </span>
         )}
         {status === "rejected" && (
-          <span className="inline-flex items-center gap-1 rounded-full bg-error/15 px-2 py-0.5 text-[10px] font-semibold text-error">
+          <span className="inline-flex items-center gap-1 border border-error/40 px-1.5 py-px font-mono text-[10px] text-error">
             <AlertTriangle className="h-3 w-3" /> guard rejected
           </span>
         )}
         <button
           type="button"
           onClick={onCopy}
-          className="ml-auto inline-flex items-center gap-1 rounded-md border border-hairline bg-white px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:text-ink"
+          className="ml-auto inline-flex items-center gap-1 border border-hairline bg-white px-2 py-1 text-[11px] font-medium text-muted transition-colors hover:border-ink hover:text-ink"
         >
           {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
           {copied ? "Copied" : "Copy"}

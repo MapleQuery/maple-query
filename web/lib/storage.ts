@@ -17,7 +17,7 @@ export interface IndexEntry {
   updatedAt: string;
 }
 
-type Collection = "conversations" | "notebooks" | "explorer";
+type Collection = "conversations" | "notebooks";
 
 function isBrowser(): boolean {
   return typeof window !== "undefined" && "localStorage" in window;
@@ -271,40 +271,4 @@ export const notebooks = {
   load: (id: string) => loadEntry<StoredNotebook>("notebooks", id),
   save: (n: StoredNotebook) => saveEntry("notebooks", n),
   remove: (id: string) => deleteEntry("notebooks", id),
-};
-
-export interface ExplorerStepPrompt {
-  type: "prompt";
-  id: string;
-  text: string;
-  producedStepId?: string;
-}
-export interface ExplorerStepSql {
-  type: "sql";
-  id: string;
-  sql: string;
-  rows: Record<string, unknown>[];
-  rowCount: number;
-  status: "ok" | "guard_rejected" | "execution_error" | "budget_exceeded" | "column_not_in_doc";
-  reason?: string | null;
-  sourceStepId?: string;
-  bytesBilled?: number | null;
-  elapsedMs?: number | null;
-}
-export type ExplorerStep = ExplorerStepPrompt | ExplorerStepSql;
-
-export interface StoredExplorer {
-  id: string;
-  title: string;
-  createdAt: string;
-  updatedAt: string;
-  steps: ExplorerStep[];
-  activeStepId: string | null;
-}
-
-export const explorer = {
-  list: () => getIndex("explorer"),
-  load: (id: string) => loadEntry<StoredExplorer>("explorer", id),
-  save: (e: StoredExplorer) => saveEntry("explorer", e),
-  remove: (id: string) => deleteEntry("explorer", id),
 };

@@ -20,10 +20,12 @@ export function DatasetChip({ packageId, title }: DatasetChipProps) {
   const label = title?.trim();
   return (
     <Link
-      href={`/datasets/${packageId}`}
+      href={`https://open.canada.ca/data/en/dataset/${packageId}`}
+        target="_blank"
+        rel="noopener noreferrer"
       title={label ? `${label} · ${packageId}` : packageId}
       className={cn(
-        "max-w-full rounded bg-surface-soft px-1.5 py-0.5 text-navy hover:underline",
+        "max-w-full border border-hairline bg-white px-1.5 py-0.5 text-navy hover:border-navy",
         label ? "text-[11px]" : "font-mono text-[10px]",
       )}
     >

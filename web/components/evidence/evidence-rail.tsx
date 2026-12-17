@@ -135,9 +135,10 @@ export function EvidenceRail({
 }: EvidenceRailProps) {
   return (
     <div className={cn("flex h-full flex-col", className)}>
-      <div className="border-b border-hairline bg-canvas/70 px-5 py-4">
-        <h2 className="font-display text-lg font-medium text-ink">Evidence</h2>
-        <p className="text-xs text-muted">
+      <div className="border-b border-ink px-5 py-4">
+        <p className="label-caps text-[10px] text-muted">Trace</p>
+        <h2 className="mt-1 font-serif text-xl font-medium text-ink">Evidence</h2>
+        <p className="mt-0.5 text-xs text-muted">
           Every source, query and row behind the answer.
         </p>
       </div>
@@ -152,7 +153,7 @@ export function EvidenceRail({
           ))}
         </ol>
         {cached && cards.length > 0 && (
-          <div className="mt-4 flex items-center gap-1.5 rounded-lg border border-dashed border-hairline bg-white/50 px-3 py-2 text-[11px] text-muted">
+          <div className="mt-4 flex items-center gap-1.5 border border-dashed border-rule bg-white/50 px-3 py-2 text-[11px] text-muted">
             <CheckCircle2 className="h-3 w-3 text-teal" />
             Replayed from cache. Identical question, warm result.
           </div>
@@ -164,13 +165,13 @@ export function EvidenceRail({
 
 function EmptyRail() {
   return (
-    <div className="rounded-xl border border-dashed border-hairline bg-white/50 p-6 text-center">
-      <Sparkles className="mx-auto mb-2 h-5 w-5 text-navy" />
-      <p className="text-sm font-medium text-ink">
+    <div className="ledger border border-dashed border-rule bg-white/50 p-6 text-center">
+      <Sparkles className="mx-auto mb-3 h-5 w-5 text-coral" />
+      <p className="font-serif text-[17px] text-ink">
         Ask a question to see the evidence trace
       </p>
       <p className="mt-1 text-xs text-muted">
-        MapleQuery only answers from cited datasets. Every step lands here.
+        Every government source read for the answer lands here.
       </p>
     </div>
   );
@@ -182,7 +183,7 @@ function SearchingSkeleton() {
       {[0, 1].map((i) => (
         <li
           key={i}
-          className="space-y-2 rounded-xl border border-hairline bg-white p-4"
+          className="space-y-2 border border-hairline bg-white p-4"
         >
           <Skeleton className="h-3 w-2/3" />
           <Skeleton className="h-3 w-full" />
@@ -248,7 +249,7 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
           meta={card.packageId}
         >
           <div className="mt-2">
-            <RowsTable rows={card.rows} maxRows={5} />
+            <RowsTable rows={card.rows} maxRows={5} compact />
           </div>
         </RailShell>
       );
@@ -391,7 +392,7 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
                 >
                   {c.title}
                 </a>
-                <span className="ml-1 font-mono text-[10px] text-muted">
+                <span className="ml-1 tabular-nums text-[10px] text-muted">
                   {[c.table_id, c.frequency, c.end ? `to ${c.end}` : null]
                     .filter(Boolean)
                     .join(" · ")}
@@ -429,19 +430,14 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
             <span className="group-hover:underline">{card.title}</span>
             <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-muted" />
           </a>
-          <p className="mt-0.5 font-mono text-[10px] text-muted">
-            {statcan
-              ? `Table ${card.tableId} · ${window} · read live from StatCan`
-              : card.source === "parliament"
-                ? `${describeLiveQuery(card.request)} · read live from openparliament.ca`
-                : card.source === "curated"
-                  ? `${describeLiveQuery(card.request)} · Elections Canada and House of Commons records, linked to this person`
-                  : `${window} · read live from open.canada.ca`}
+          <p className="mt-0.5 text-[11px] leading-snug text-muted">
+            {sourceLine(card, window)}
           </p>
           <div className="mt-2">
             <RowsTable
               rows={statcan ? pivotSourceRows(card.rows) : card.rows}
               maxRows={500}
+              compact
             />
           </div>
         </RailShell>
@@ -457,9 +453,44 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
 const SOURCE_LABELS: Record<string, string> = {
   statcan: "Statistics Canada data",
   "open.canada.ca": "open.canada.ca data",
+  facts: "Federal spending (nightly copy)",
   parliament: "Parliament record",
   curated: "Linked public record",
+  web: "Government web search",
+  gov_document: "Government document",
 };
+
+/**
+ * Where a source card's rows came from, in words. Live reads say "read
+ * live"; MapleQuery's own mirrors say they are copies and, when the
+ * tool reported it, the publisher's as-of date.
+ */
+function sourceLine(
+  card: { source: string; tableId?: string; request: Record<string, unknown> },
+  window: string,
+): string {
+  switch (card.source) {
+    case "statcan":
+      return `Table ${card.tableId} · ${window} · read live from StatCan`;
+    case "parliament":
+      return `${describeLiveQuery(card.request)} · read live from openparliament.ca`;
+    case "facts": {
+      const cov = card.request.coverage as { as_of?: string } | null | undefined;
+      const asOf = cov?.as_of ? `, updated ${cov.as_of}` : "";
+      return `From MapleQuery's nightly copy of open.canada.ca${asOf}`;
+    }
+    case "curated":
+      return card.tableId === "politician_records"
+        ? "From MapleQuery's weekly copy of government records for this leader"
+        : `${describeLiveQuery(card.request)} · Elections Canada and House of Commons records, linked to this person`;
+    case "web":
+      return "Government websites only (allowlisted domains)";
+    case "gov_document":
+      return "Fetched live from a government site";
+    default:
+      return `${window} · read live from open.canada.ca`;
+  }
+}
 
 /** One line for what a live query asked for. */
 function describeLiveQuery(request: Record<string, unknown>): string {
@@ -559,7 +590,7 @@ function DerivationCard({
           {d.flags.map((flag) => (
             <li
               key={flag}
-              className="rounded-full border border-hairline bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-700"
+              className="border border-amber/50 bg-amber/10 px-1.5 py-0.5 text-[10px] font-medium text-gold-text"
             >
               {FLAG_LABELS[flag] ?? flag}
             </li>
@@ -584,13 +615,13 @@ function RailShell({
   children?: React.ReactNode;
 }) {
   return (
-    <li className="animate-rise rounded-xl border border-hairline bg-white p-4 shadow-sm">
-      <div className="flex items-center gap-2">
-        <span className="grid h-6 w-6 place-items-center rounded-full bg-coral/15 text-navy">
+    <li className="animate-rise border border-hairline bg-white p-4">
+      <div className="flex items-center gap-2.5">
+        <span className="grid h-6 w-6 shrink-0 place-items-center border border-hairline text-navy [&_svg]:h-3.5 [&_svg]:w-3.5">
           {icon}
         </span>
-        <p className="text-sm font-semibold text-ink">{title}</p>
-        <span className="ml-auto font-mono text-[10px] uppercase tracking-wider text-muted">
+        <p className="text-sm font-medium text-ink">{title}</p>
+        <span className="ml-auto shrink-0 font-mono text-[10px] uppercase tracking-wider text-coral">
           {String(index).padStart(2, "0")}
           {meta ? ` · ${meta}` : ""}
         </span>

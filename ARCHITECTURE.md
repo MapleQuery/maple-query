@@ -90,14 +90,14 @@ exact totals or joins across its records.
 | Federal grants, contracts, travel, hospitality | **Mirrored nightly** (06:00 Toronto) to `facts.*` | `query_federal_spending` |
 | PM and 13 premiers: expenses, contracts, votes, contributions, ethics | **Mirrored weekly** (Mondays 10:00 Toronto) to `curated.politicians` … `source_coverage` | `politician_profile`, `/politicians` pages |
 | StatCan table titles | Embedding index `semantic.statcan_cubes`, rebuilt by an operator | `search_statcan_tables` (hybrid search) |
-| open.canada.ca CSVs (~3,700 datasets) | Old warehouse: `raw.rows` + `semantic.*` | Web explorer and dataset browser. The agent's warehouse SQL tools are **off by default** (`WHENRICH_AGENT_WAREHOUSE_TOOLS_ENABLED`). |
+| open.canada.ca CSVs (~3,700 datasets) | Old warehouse: `raw.rows` + `semantic.*` | Nothing in the web UI (the explorer and dataset browser were removed); the notebook scope picker still lists these datasets. The agent's warehouse SQL tools are **off by default** (`WHENRICH_AGENT_WAREHOUSE_TOOLS_ENABLED`). |
 
 ## Stages
 
 | Stage | Service | Status |
 | -- | -- | -- |
 | Agent | `services/semantic-enrich` (pipeline, tools, prompts), served by `services/agent-service` | Deployed to Cloud Run on push to `main`. |
-| Web | `web` | Next.js on Vercel: chat with evidence rail, notebook, explorer, datasets, `/politicians`. |
+| Web | `web` | Next.js on Vercel: chat with evidence rail, notebook, `/politicians`. |
 | Facts | `services/facts-load` | Nightly Cloud Run Job: bulk CSVs → typed `facts.*`. A table is swapped in only when its row count matches the publisher's. [facts-load](docs/services/facts-load.md) |
 | Politician profiles | `services/curate` (`curate politicians`) | Weekly Cloud Run Job: one adapter per government source → five `curated` tables. [Design](docs/design/politician-profiles.md) |
 | Ingest (M1) | `services/ingest` | CKAN `package_search` → GCS + run log. Run by an operator; CSV only. |

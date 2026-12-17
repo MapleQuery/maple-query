@@ -2,65 +2,218 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * "Canadian paper". The look is documented in
+ * docs/design/visual-language.md; the tokens live in tailwind.config.ts.
+ * Raw hex values below mirror those tokens (CSS can't read Tailwind's
+ * config), so change both together.
+ */
+
 @layer base {
   :root {
     color-scheme: light;
+    --paper: #f6f1e6;
+    --paper-deep: #ede5d4;
+    --paper-card: #fffcf5;
+    --ink: #1b1a17;
+    --body: #34302a;
+    --muted: #675f53;
+    --hairline: #dcd3c1;
+    --rule: #c9bea8;
+    --red: #c1271b;
+    --red-deep: #a21f15;
+    --navy: #1f4470;
+
+    /* Categorical chart palette, same order as `chart-1..8`. */
+    --chart-1: #1f5f99;
+    --chart-2: #c1271b;
+    --chart-3: #b7791f;
+    --chart-4: #2a8c9e;
+    --chart-5: #b0558a;
+    --chart-6: #2f7d5b;
+    --chart-7: #8a5a3b;
+    --chart-8: #5e6670;
+
+    /* Paper grain: one small fractal-noise tile, rasterised once and
+       repeated. Kept as a variable so cards can reuse it. */
+    /* Paper texture, two layers, both neutral grey so the stock keeps
+       its own warmth and the grain adds no tan cast:
+       --grain  fine tooth (high-frequency noise), 160px tile;
+       --fibre  slow mottle stretched horizontally like pulp fibre,
+                drawn once at viewport size (no tile, so no seams). Card stock uses neither, so it reads
+                smoother than the page. */
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.30  0 0 0 0 0.30  0 0 0 0 0.31  0 0 0 0.19 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='900' viewBox='0 0 1200 900' preserveAspectRatio='none'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0035 0.016' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.28  0 0 0 0 0.28  0 0 0 0 0.30  0 0 0 0.10 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+    font-feature-settings: "kern" 1;
+    /* No serif: the serif token name aliases Plex Sans so existing
+       font-serif / font-display classes still work. */
+    --font-serif: var(--font-sans);
+    font-family: var(--font-sans), system-ui, sans-serif;
   }
 
+  /* Stock colour plus texture on the body, attached to the viewport
+     (background-attachment: fixed), so it never shimmers or repaints on
+     scroll and adds no layout. A faint grey vignette darkens the sheet's
+     edges. iOS Safari ignores "fixed" and scrolls it instead, which is
+     harmless. */
   body {
-    background-color: transparent;
-    color: #2d3942;
+    color: var(--body);
+    background-color: var(--paper);
+    background-image:
+      radial-gradient(ellipse 120% 90% at 50% 40%, transparent 60%, rgba(70, 70, 74, 0.05) 100%),
+      var(--fibre),
+      var(--grain);
+    background-size: 100% 100%, 100% 100%, 160px 160px;
+    background-attachment: fixed;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-optical-sizing: auto;
+  }
+
+  /* Figures line up in every table and stat in the app. */
+  table,
+  .tabular {
+    font-variant-numeric: tabular-nums lining-nums;
   }
 
   ::selection {
-    background-color: rgba(253, 137, 115, 0.35);
-    color: #13181b;
+    background-color: rgba(193, 39, 27, 0.18);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline-color: var(--navy);
   }
 }
 
 @layer components {
+  /* ---- The sheet ---------------------------------------------------- */
+
+  /* A raised sheet of card stock: smooth, so content on it reads
+     cleanly against the textured page. */
+  .paper-card {
+    background-color: var(--paper-card);
+    border: 1px solid var(--hairline);
+  }
+
+  /* Ledger lines: a hairline every row, like foolscap. Used sparingly
+     behind heroes and empty states. */
+  .ledger {
+    background-image: linear-gradient(
+      to bottom,
+      transparent calc(100% - 1px),
+      rgba(31, 68, 112, 0.09) calc(100% - 1px)
+    );
+    background-size: 100% 28px;
+  }
+  /* Dot grid: Gauge's field, re-inked in sepia. */
+  .dot-field {
+    background-image: radial-gradient(
+      rgba(103, 95, 83, 0.28) 0.8px,
+      transparent 0.8px
+    );
+    background-size: 18px 18px;
+  }
+
+  /* ---- Type helpers ------------------------------------------------- */
+
+  /* Small uppercase mono label: nav, eyebrows, table heads, buttons. */
+  .label-caps {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  /* A section number in the margin: "01", "02". */
+  .folio {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    color: var(--red);
+  }
+
+  /* Ruled label band: a mono caps label between two rules. One box with
+     border-y, so both rules start and end on the same edges, and equal
+     padding with leading 1 so the caps sit centred between them. */
+  .rule-double {
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--ink);
+    padding-top: 7px;
+    padding-bottom: 7px;
+    line-height: 1;
+  }
+  .rule-double > *,
+  .rule-double .label-caps {
+    line-height: 1;
+  }
+
+  /* A short red rule: the one flag-red mark a section gets. */
+  .rule-red {
+    display: block;
+    width: 28px;
+    height: 2px;
+    background: var(--red);
+  }
+
+  /* Rubber stamp. Rotated a hair, double-ruled, multiplied into the
+     paper. Use at most once per screen. */
+  .stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4em;
+    padding: 0.3em 0.6em;
+    border: 1.5px solid currentColor;
+    outline: 1px solid currentColor;
+    outline-offset: 2px;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--red);
+    transform: rotate(-2deg);
+    mix-blend-mode: multiply;
+  }
+
+  /* Footnote marker for citations: [1] set as a superscript figure. */
+  .footnote-ref {
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.68em;
+    vertical-align: super;
+    line-height: 0;
+    color: var(--red);
+  }
+
   .skeleton {
-    background: linear-gradient(90deg, #e2e6e8 25%, #edefef 50%, #e2e6e8 75%);
+    background: linear-gradient(90deg, #e8dfcc 25%, #f1eadb 50%, #e8dfcc 75%);
     background-size: 200% 100%;
     animation: shimmer 1.4s infinite;
   }
 
   .hero-grad {
-    background:
-      radial-gradient(120% 90% at 88% -5%, rgba(253, 137, 115, 0.22), transparent 55%),
-      radial-gradient(90% 80% at 0% 15%, rgba(0, 58, 108, 0.14), transparent 55%),
-      radial-gradient(80% 70% at 55% 105%, rgba(255, 191, 101, 0.18), transparent 60%);
-  }
-
-  /* Page-wide, fixed backdrop. Sits behind every section, so the tinted
-     wash carries all the way down the scroll instead of getting cropped
-     to the hero. */
-  .site-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(60% 45% at 92% 0%, rgba(253, 137, 115, 0.18), transparent 60%),
-      radial-gradient(50% 40% at 4% 12%, rgba(0, 58, 108, 0.10), transparent 60%),
-      radial-gradient(55% 45% at 60% 95%, rgba(255, 191, 101, 0.14), transparent 65%),
-      radial-gradient(45% 45% at 10% 85%, rgba(78, 129, 151, 0.10), transparent 65%);
-    background-color: #f0eeeb;
+    background: transparent;
   }
 
   .src-flash {
-    box-shadow: 0 0 0 2px #fd8973, 0 8px 24px rgba(253, 137, 115, 0.22);
+    box-shadow: 0 0 0 2px var(--red), 0 8px 24px rgba(193, 39, 27, 0.18);
     transition: box-shadow 0.6s ease;
   }
 
+  /* ---- Reading text ------------------------------------------------- */
+
   .prose-body {
-    color: #2d3942;
+    color: var(--body);
     line-height: 1.65;
   }
   .prose-body > * + * {
@@ -70,21 +223,22 @@
   .prose-body h2,
   .prose-body h3,
   .prose-body h4 {
-    color: #13181b;
+    font-family: var(--font-sans), system-ui, sans-serif;
+    color: var(--ink);
     font-weight: 600;
-    line-height: 1.3;
-    letter-spacing: -0.01em;
+    line-height: 1.25;
+    letter-spacing: -0.005em;
   }
   .prose-body h1 {
-    font-size: 1.35em;
+    font-size: 1.45em;
     margin-top: 1.25em;
   }
   .prose-body h2 {
-    font-size: 1.15em;
+    font-size: 1.22em;
     margin-top: 1.2em;
   }
   .prose-body h3 {
-    font-size: 1.02em;
+    font-size: 1.06em;
     margin-top: 1em;
   }
   .prose-body h1 + *,
@@ -94,25 +248,28 @@
     margin-top: 0.35em;
   }
   .prose-body strong {
-    color: #13181b;
+    color: var(--ink);
     font-weight: 600;
   }
   .prose-body em {
-    color: #13181b;
+    color: var(--ink);
   }
   .prose-body a {
-    color: #003a6c;
-    text-underline-offset: 2px;
+    color: var(--navy);
+    text-decoration: underline;
+    text-decoration-color: rgba(31, 68, 112, 0.35);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
   }
   .prose-body a:hover {
-    text-decoration: underline;
+    text-decoration-color: currentColor;
   }
   .prose-body ul,
   .prose-body ol {
     padding-left: 1.4em;
   }
   .prose-body ul {
-    list-style: disc;
+    list-style: square;
   }
   .prose-body ol {
     list-style: decimal;
@@ -124,50 +281,53 @@
     margin: 0;
   }
   .prose-body li::marker {
-    color: #5c6b75;
+    color: var(--red);
   }
   .prose-body blockquote {
-    border-left: 3px solid #d3dadd;
+    border-left: 2px solid var(--red);
     padding-left: 0.9em;
-    color: #2d3942;
+    color: var(--body);
+    font-family: var(--font-sans), system-ui, sans-serif;
     font-style: italic;
   }
   .prose-body hr {
     border: 0;
-    border-top: 1px solid #d3dadd;
+    border-top: 1px solid var(--rule);
     margin: 1em 0;
   }
   .prose-body table {
     width: 100%;
     border-collapse: collapse;
     font-size: 0.92em;
+    border-top: 1px solid var(--ink);
+    border-bottom: 1px solid var(--ink);
   }
   .prose-body th,
   .prose-body td {
-    border-bottom: 1px solid #d3dadd;
+    border-bottom: 1px solid var(--hairline);
     padding: 0.45em 0.6em;
     text-align: left;
     vertical-align: top;
   }
   .prose-body th {
-    color: #13181b;
+    color: var(--ink);
     font-weight: 600;
-    background: rgba(231, 235, 236, 0.5);
+    border-bottom-color: var(--rule);
   }
   .prose-body code {
-    background: #e7ebec;
+    background: var(--paper-deep);
     padding: 0.1em 0.35em;
-    border-radius: 4px;
-    font-size: 0.92em;
-    font-feature-settings: "tnum" 1;
+    border-radius: 2px;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 0.88em;
   }
   .prose-body pre {
-    background: #13181b;
-    color: #f0eeeb;
-    border-radius: 10px;
+    background: #1d1b17;
+    color: #f1eadb;
+    border-radius: 2px;
     padding: 0.9em 1em;
     overflow-x: auto;
-    font-size: 0.88em;
+    font-size: 0.85em;
     line-height: 1.55;
   }
   .prose-body pre code {
@@ -177,19 +337,47 @@
     font-size: inherit;
   }
 
+  /* Answers read in serif; their tables, code and figures stay in the
+     UI faces so numbers line up. */
+  .prose-answer table,
+  .prose-answer pre,
+  .prose-answer code {
+    font-family: var(--font-sans), system-ui, sans-serif;
+  }
+  .prose-answer pre,
+  .prose-answer code {
+    font-family: var(--font-mono), ui-monospace, monospace;
+  }
+  .prose-answer table {
+    font-size: 0.82em;
+  }
+
   .shiki-block {
-    background: #13181b;
-    color: #f0eeeb;
-    border-radius: 10px;
+    background: #1d1b17;
+    color: #f1eadb;
+    border-radius: 2px;
     padding: 1rem 1.1rem;
     overflow-x: auto;
-    font-size: 13px;
+    font-family: var(--font-mono), ui-monospace, monospace;
+    font-size: 12.5px;
     line-height: 1.6;
-    font-feature-settings: "tnum" 1;
   }
   .shiki-block pre {
     margin: 0;
     background: transparent !important;
+  }
+  .shiki-block code {
+    font-family: inherit;
+  }
+}
+
+@layer utilities {
+  /* `bg-coral` became Canadian red, which needs light text. Markup
+     written for the old pale coral pairs it with `text-ink`; this keeps
+     those buttons at AA (5.7:1) until they're restyled. */
+  .bg-coral.text-ink,
+  .bg-coral .text-ink {
+    color: var(--paper-card);
   }
 }
 
