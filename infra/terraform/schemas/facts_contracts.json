@@ -1,0 +1,308 @@
+[
+  {
+    "name": "reference_number",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column reference_number."
+  },
+  {
+    "name": "procurement_id",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column procurement_id."
+  },
+  {
+    "name": "vendor_name",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column vendor_name."
+  },
+  {
+    "name": "vendor_postal_code",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column vendor_postal_code."
+  },
+  {
+    "name": "buyer_name",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column buyer_name."
+  },
+  {
+    "name": "contract_date",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Publisher column contract_date."
+  },
+  {
+    "name": "economic_object_code",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column economic_object_code."
+  },
+  {
+    "name": "description_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column description_en."
+  },
+  {
+    "name": "description_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column description_fr."
+  },
+  {
+    "name": "contract_period_start",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Publisher column contract_period_start."
+  },
+  {
+    "name": "delivery_date",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Publisher column delivery_date."
+  },
+  {
+    "name": "contract_value",
+    "type": "NUMERIC",
+    "mode": "NULLABLE",
+    "description": "Publisher column contract_value."
+  },
+  {
+    "name": "original_value",
+    "type": "NUMERIC",
+    "mode": "NULLABLE",
+    "description": "Publisher column original_value."
+  },
+  {
+    "name": "amendment_value",
+    "type": "NUMERIC",
+    "mode": "NULLABLE",
+    "description": "Publisher column amendment_value."
+  },
+  {
+    "name": "comments_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column comments_en."
+  },
+  {
+    "name": "comments_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column comments_fr."
+  },
+  {
+    "name": "additional_comments_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column additional_comments_en."
+  },
+  {
+    "name": "additional_comments_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column additional_comments_fr."
+  },
+  {
+    "name": "agreement_type_code",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_type_code."
+  },
+  {
+    "name": "trade_agreement",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column trade_agreement."
+  },
+  {
+    "name": "land_claims",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column land_claims."
+  },
+  {
+    "name": "commodity_type",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column commodity_type."
+  },
+  {
+    "name": "commodity_code",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column commodity_code."
+  },
+  {
+    "name": "country_of_vendor",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column country_of_vendor."
+  },
+  {
+    "name": "solicitation_procedure",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column solicitation_procedure."
+  },
+  {
+    "name": "limited_tendering_reason",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column limited_tendering_reason."
+  },
+  {
+    "name": "trade_agreement_exceptions",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column trade_agreement_exceptions."
+  },
+  {
+    "name": "indigenous_business",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column indigenous_business."
+  },
+  {
+    "name": "indigenous_business_excluding_psib",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column indigenous_business_excluding_psib."
+  },
+  {
+    "name": "intellectual_property",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column intellectual_property."
+  },
+  {
+    "name": "potential_commercial_exploitation",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column potential_commercial_exploitation."
+  },
+  {
+    "name": "former_public_servant",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column former_public_servant."
+  },
+  {
+    "name": "contracting_entity",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column contracting_entity."
+  },
+  {
+    "name": "standing_offer_number",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column standing_offer_number."
+  },
+  {
+    "name": "instrument_type",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column instrument_type."
+  },
+  {
+    "name": "ministers_office",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column ministers_office."
+  },
+  {
+    "name": "number_of_bids",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column number_of_bids."
+  },
+  {
+    "name": "article_6_exceptions",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column article_6_exceptions."
+  },
+  {
+    "name": "award_criteria",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column award_criteria."
+  },
+  {
+    "name": "socioeconomic_indicator",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column socioeconomic_indicator."
+  },
+  {
+    "name": "reporting_period",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column reporting_period."
+  },
+  {
+    "name": "owner_org",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column owner_org."
+  },
+  {
+    "name": "owner_org_title",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column owner_org_title."
+  },
+  {
+    "name": "fiscal_year",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Federal fiscal year (Apr-Mar) of contract_date."
+  },
+  {
+    "name": "vendor_key",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Normalised vendor_name (facts_load.core.normalize.org_key): spelling variants of one vendor share it."
+  },
+  {
+    "name": "is_latest_amendment",
+    "type": "BOOL",
+    "mode": "NULLABLE",
+    "description": "True on the newest report of each contract (owner_org, procurement_id, vendor_key). contract_value is cumulative, so sum it over these rows only."
+  },
+  {
+    "name": "_row_number",
+    "type": "INT64",
+    "mode": "REQUIRED",
+    "description": "1-based position of the row in the publisher's CSV."
+  },
+  {
+    "name": "_run_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "facts-load run that wrote this snapshot (key into facts.load_manifest)."
+  },
+  {
+    "name": "_parse_errors",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "Values that could not be typed; the typed column is NULL and the original text is kept here (quarantine over drop).",
+    "fields": [
+      {
+        "name": "column",
+        "type": "STRING",
+        "mode": "REQUIRED"
+      },
+      {
+        "name": "value",
+        "type": "STRING",
+        "mode": "REQUIRED"
+      }
+    ]
+  }
+]

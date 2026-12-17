@@ -51,6 +51,8 @@ from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import (
     agent_events,
     calculator,
+    coverage,
+    facts_tools,
     opencanada_tools,
     parliament_tools,
     statcan_tools,
@@ -1648,9 +1650,19 @@ def run_search_statcan_tables(*, ctx: ToolContext, args: dict[str, Any]) -> dict
         cubes = _statcan(ctx).list_cubes()
     except StatCanError as exc:
         return _statcan_error(exc)
-    candidates = statcan_tools.search_tables(cubes, query, k=k)
+    lexical = statcan_tools.lexical_ranked(cubes, query)
+    how = "keywords + meaning"
+    try:
+        vector = statcan_tools.vector_ranked(
+            ctx.bq, ctx.openai_client.embed, str(ctx.settings.gcp_project_id or "maplequery"), query
+        )
+    except Exception as exc:  # index or embedding unavailable: keywords alone, said so
+        _LOG.warning("statcan_vector_search_failed", error=str(exc)[:200])
+        vector, how = [], "keywords only; meaning search unavailable"
+    candidates = statcan_tools.fuse(cubes, lexical, vector, k=k)
     ctx.emit(agent_events.SourceSearch(source="statcan", query=query, candidates=candidates))
     payload: dict[str, Any] = {"status": "ok", "candidates": candidates}
+    payload["search"] = how
     if not candidates:
         payload["guidance"] = (
             "No StatCan table titles matched. Retry once with StatCan "
@@ -1792,7 +1804,7 @@ def run_get_statcan_data(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str,
             "No values in that window. Check the table's date range "
             "(describe_statcan_table) or widen start_period."
         )
-    return payload
+    return coverage.attach(payload, statcan_tools.data_coverage(meta, series_out, rows))
 
 
 # ── open.canada.ca live tools ──
@@ -1922,6 +1934,7 @@ def run_query_open_canada(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str
     out["title"] = title
     out["url"] = url
     out["cite_as"] = f"[{title} (open.canada.ca)]({url})"
+    opencanada_tools.attach_query_coverage(out, title=title, url=url, as_of=meta.get("as_of", ""))
     return out
 
 
@@ -2304,6 +2317,7 @@ def _register_builtins() -> None:
 
 
 _register_builtins()
+tool_registry.register(facts_tools.QUERY_FEDERAL_SPENDING_SPEC, replace=True)
 
 
 def responses_tool_schemas(settings: Settings | None) -> list[dict[str, Any]]:

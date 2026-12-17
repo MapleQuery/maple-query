@@ -1,0 +1,39 @@
+# CI for services/facts-load (and the schemas it shares with Terraform).
+# Test-only: the image is built and the job updated by infra/scripts/apply_stream_b.sh --build.
+
+name: Test facts-load
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "services/facts-load/**"
+      - "infra/terraform/schemas/facts_*.json"
+      - "services/semantic-enrich/src/semantic_enrich/core/facts_names.py"
+      - ".github/workflows/test-facts-load.yml"
+  pull_request:
+    paths:
+      - "services/facts-load/**"
+      - "infra/terraform/schemas/facts_*.json"
+      - "services/semantic-enrich/src/semantic_enrich/core/facts_names.py"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: services/facts-load
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+        with:
+          version: "0.5.14"
+      - run: uv python install 3.12
+      - run: uv sync --frozen --extra dev
+      - run: uv run ruff check src tests
+      - run: uv run mypy src
+      - run: uv run lint-imports
+      - run: uv run pytest -q

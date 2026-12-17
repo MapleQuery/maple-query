@@ -1,0 +1,122 @@
+[
+  {
+    "name": "run_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "One facts-load run (uuid hex); facts.<table>._run_id points here."
+  },
+  {
+    "name": "table_name",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "facts table: grants, contracts, travel, hospitality."
+  },
+  {
+    "name": "status",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "live (snapshot swapped in), unchanged (publisher file identical to the live snapshot; nothing written), quarantined (reconciliation failed; previous snapshot stays live), failed (error before reconciliation)."
+  },
+  {
+    "name": "reason",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Named reason for quarantined/failed: row_count_mismatch, header_mismatch, download_failed, ..."
+  },
+  {
+    "name": "resource_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "open.canada.ca resource id."
+  },
+  {
+    "name": "package_id",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "open.canada.ca dataset (package) id."
+  },
+  {
+    "name": "source_url",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher bulk file that was read."
+  },
+  {
+    "name": "dataset_url",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Human page for the dataset, cited in answers."
+  },
+  {
+    "name": "source_last_modified",
+    "type": "TIMESTAMP",
+    "mode": "NULLABLE",
+    "description": "Publisher's last_modified for the file (the data's as-of)."
+  },
+  {
+    "name": "file_sha256",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "sha256 of the bytes read."
+  },
+  {
+    "name": "file_bytes",
+    "type": "INT64",
+    "mode": "NULLABLE",
+    "description": "Size of the bytes read."
+  },
+  {
+    "name": "publisher_rows_before",
+    "type": "INT64",
+    "mode": "NULLABLE",
+    "description": "DataStore total rows before the download."
+  },
+  {
+    "name": "publisher_rows_after",
+    "type": "INT64",
+    "mode": "NULLABLE",
+    "description": "DataStore total rows after the load."
+  },
+  {
+    "name": "loaded_rows",
+    "type": "INT64",
+    "mode": "NULLABLE",
+    "description": "Rows parsed from the file and loaded."
+  },
+  {
+    "name": "parse_error_rows",
+    "type": "INT64",
+    "mode": "NULLABLE",
+    "description": "Rows with at least one value that could not be typed (kept, see _parse_errors)."
+  },
+  {
+    "name": "period_min",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Earliest fiscal_year in the snapshot."
+  },
+  {
+    "name": "period_max",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Latest fiscal_year in the snapshot."
+  },
+  {
+    "name": "gcs_uri",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Where the source bytes were kept for this run."
+  },
+  {
+    "name": "started_at",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED",
+    "description": "Run start."
+  },
+  {
+    "name": "finished_at",
+    "type": "TIMESTAMP",
+    "mode": "REQUIRED",
+    "description": "Row written."
+  }
+]

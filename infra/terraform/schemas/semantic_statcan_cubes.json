@@ -1,0 +1,7 @@
+[
+  {"name": "product_id", "type": "INT64", "mode": "REQUIRED", "description": "StatCan 8-digit product id."},
+  {"name": "title", "type": "STRING", "mode": "REQUIRED", "description": "cubeTitleEn plus any checked-in aliases, the text that was embedded."},
+  {"name": "embedding_model", "type": "STRING", "mode": "REQUIRED", "description": "OpenAI embedding model (text-embedding-3-small)."},
+  {"name": "embedding", "type": "FLOAT64", "mode": "REPEATED", "description": "Title embedding (1536 dims)."},
+  {"name": "built_at", "type": "TIMESTAMP", "mode": "REQUIRED", "description": "When scripts/build_statcan_index.py wrote this snapshot."}
+]

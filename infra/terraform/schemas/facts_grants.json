@@ -1,0 +1,278 @@
+[
+  {
+    "name": "ref_number",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column ref_number."
+  },
+  {
+    "name": "amendment_number",
+    "type": "INT64",
+    "mode": "NULLABLE",
+    "description": "Publisher column amendment_number."
+  },
+  {
+    "name": "amendment_date",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Publisher column amendment_date."
+  },
+  {
+    "name": "agreement_type",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_type."
+  },
+  {
+    "name": "recipient_type",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_type."
+  },
+  {
+    "name": "recipient_business_number",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_business_number."
+  },
+  {
+    "name": "recipient_legal_name",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_legal_name."
+  },
+  {
+    "name": "recipient_operating_name",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_operating_name."
+  },
+  {
+    "name": "research_organization_name",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column research_organization_name."
+  },
+  {
+    "name": "recipient_country",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_country."
+  },
+  {
+    "name": "recipient_province",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_province."
+  },
+  {
+    "name": "recipient_city",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_city."
+  },
+  {
+    "name": "recipient_postal_code",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column recipient_postal_code."
+  },
+  {
+    "name": "federal_riding_name_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column federal_riding_name_en."
+  },
+  {
+    "name": "federal_riding_name_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column federal_riding_name_fr."
+  },
+  {
+    "name": "federal_riding_number",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column federal_riding_number."
+  },
+  {
+    "name": "prog_name_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column prog_name_en."
+  },
+  {
+    "name": "prog_name_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column prog_name_fr."
+  },
+  {
+    "name": "prog_purpose_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column prog_purpose_en."
+  },
+  {
+    "name": "prog_purpose_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column prog_purpose_fr."
+  },
+  {
+    "name": "agreement_title_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_title_en."
+  },
+  {
+    "name": "agreement_title_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_title_fr."
+  },
+  {
+    "name": "agreement_number",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_number."
+  },
+  {
+    "name": "agreement_value",
+    "type": "NUMERIC",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_value."
+  },
+  {
+    "name": "foreign_currency_type",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column foreign_currency_type."
+  },
+  {
+    "name": "foreign_currency_value",
+    "type": "NUMERIC",
+    "mode": "NULLABLE",
+    "description": "Publisher column foreign_currency_value."
+  },
+  {
+    "name": "agreement_start_date",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_start_date."
+  },
+  {
+    "name": "agreement_end_date",
+    "type": "DATE",
+    "mode": "NULLABLE",
+    "description": "Publisher column agreement_end_date."
+  },
+  {
+    "name": "coverage",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column coverage."
+  },
+  {
+    "name": "description_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column description_en."
+  },
+  {
+    "name": "description_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column description_fr."
+  },
+  {
+    "name": "naics_identifier",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column naics_identifier."
+  },
+  {
+    "name": "expected_results_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column expected_results_en."
+  },
+  {
+    "name": "expected_results_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column expected_results_fr."
+  },
+  {
+    "name": "additional_information_en",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column additional_information_en."
+  },
+  {
+    "name": "additional_information_fr",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column additional_information_fr."
+  },
+  {
+    "name": "owner_org",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column owner_org."
+  },
+  {
+    "name": "owner_org_title",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Publisher column owner_org_title."
+  },
+  {
+    "name": "fiscal_year",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Federal fiscal year (Apr-Mar, e.g. 2024-25) of agreement_start_date."
+  },
+  {
+    "name": "recipient_key",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "Normalised recipient_legal_name (facts_load.core.normalize.org_key): spelling variants of one organisation share it."
+  },
+  {
+    "name": "is_latest_amendment",
+    "type": "BOOL",
+    "mode": "NULLABLE",
+    "description": "True on the newest amendment of each agreement (owner_org, ref_number). Sum agreement_value over these rows only: every amendment row repeats the full agreement value."
+  },
+  {
+    "name": "_row_number",
+    "type": "INT64",
+    "mode": "REQUIRED",
+    "description": "1-based position of the row in the publisher's CSV."
+  },
+  {
+    "name": "_run_id",
+    "type": "STRING",
+    "mode": "REQUIRED",
+    "description": "facts-load run that wrote this snapshot (key into facts.load_manifest)."
+  },
+  {
+    "name": "_parse_errors",
+    "type": "RECORD",
+    "mode": "REPEATED",
+    "description": "Values that could not be typed; the typed column is NULL and the original text is kept here (quarantine over drop).",
+    "fields": [
+      {
+        "name": "column",
+        "type": "STRING",
+        "mode": "REQUIRED"
+      },
+      {
+        "name": "value",
+        "type": "STRING",
+        "mode": "REQUIRED"
+      }
+    ]
+  }
+]

@@ -1,0 +1,37 @@
+{
+  "org_key": {
+    "MCKINSEY & COMPANY CANADA": "MCKINSEY AND COMPANY CANADA",
+    "McKinsey & Company Canada": "MCKINSEY AND COMPANY CANADA",
+    "MCKINSEY AND COMPANY": "MCKINSEY AND COMPANY",
+    "Mckinsey & Co Canada": "MCKINSEY AND COMPANY CANADA",
+    "MCKINSEY & CO Canada": "MCKINSEY AND COMPANY CANADA",
+    "McKinsey and Company Canada": "MCKINSEY AND COMPANY CANADA",
+    "McKinsey & Company": "MCKINSEY AND COMPANY",
+    "Mckinsey & Company Canada": "MCKINSEY AND COMPANY CANADA",
+    "The University of British Columbia": "UNIVERSITY OF BRITISH COLUMBIA",
+    "UNIVERSITY OF BRITISH COLUMBIA": "UNIVERSITY OF BRITISH COLUMBIA",
+    "Bell Canada": "BELL CANADA",
+    "BELL CANADA INC.": "BELL CANADA",
+    "Deloitte Inc.": "DELOITTE",
+    "DELOITTE LLP": "DELOITTE",
+    "IBM Canada Ltd.": "IBM CANADA",
+    "IBM CANADA LIMITED": "IBM CANADA",
+    "Les Industries Côté Ltée": "LES INDUSTRIES COTE",
+    "LES INDUSTRIES COTE LTEE": "LES INDUSTRIES COTE",
+    "Irving Oil Commercial G.P.": "IRVING OIL COMMERCIAL",
+    "  ": null,
+    "O'Brien Consulting Corp.": "OBRIEN CONSULTING",
+    "I.B.M. Canada": "IBM CANADA"
+  },
+  "person_key": {
+    "Carney, Right Honourable Mark": "MARK CARNEY",
+    "The Right Honourable Mark Carney": "MARK CARNEY",
+    "Mark Carney": "MARK CARNEY",
+    "Trudeau, Right Honourable Justin": "JUSTIN TRUDEAU",
+    "Freeland, Hon. Chrystia": "CHRYSTIA FREELAND",
+    "L'honorable Mélanie Joly": "MELANIE JOLY",
+    "Joly, Mélanie": "MELANIE JOLY",
+    "Dr. Theresa Tam": "THERESA TAM",
+    "Rizcallah, Philip": "PHILIP RIZCALLAH"
+  }
+}

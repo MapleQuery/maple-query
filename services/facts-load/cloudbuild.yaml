@@ -1,0 +1,11 @@
+# Build the facts-load image. Run from the REPO ROOT (the Dockerfile
+# copies infra/terraform/schemas). infra/scripts/apply_stream_b.sh calls
+# this; see docs/services/facts-load.md.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -f, services/facts-load/Dockerfile, -t, "${_IMAGE}", .]
+images:
+  - "${_IMAGE}"
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 900s
