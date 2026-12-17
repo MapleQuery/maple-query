@@ -42,7 +42,10 @@ web/
 │   │                    # dispatches typed AgentEvent unions after zod-validating
 │   ├── types.ts         # zod schemas mirroring the agent event dataclasses
 │   ├── chart.ts         # rows → spec → model → SVG string, no deps
-│   ├── chart-theme.ts   # the one place chart colours and fonts live
+│   ├── chart-theme.ts   # the one place chart colours, palettes and fonts live
+│   ├── chart-plan.ts    # which charts a finished answer gets (planCharts)
+│   ├── answer-check.ts  # re-derives an answer's rates from the tool's rows
+│   ├── readable-money.ts # "$35.5 billion" for 8+ digit figures in prose
 │   ├── number-format.ts # $703M, 6.3%, 2024–25, nice ticks
 │   ├── datasets.ts      # tool results → ResultDataset (units, labels, coverage)
 │   ├── workspace.ts     # NOTEBOOK_FIRST: the chat/notebook switch
@@ -223,7 +226,9 @@ restores the earlier add-and-stay behaviour.
   them. A chart of a hidden question still exports: the chart is the
   finding, the question the method.
 - A single **Export** control: **PDF**, **Word** (see "Exported
-  documents") and **Markdown**. No "exported at" line.
+  documents") and **Markdown**. Each opens with the full headline (a
+  title cut with "…" is replaced by the whole question) and "Prepared
+  <date>"; the file is named after the headline, cut between words.
 - Prose blocks have a formatting toolbar; see "Prose formatting".
 - No dataset scope. Questions used to carry `scope_package_ids` from a
   picker; the agent pipeline ignores the field, so the picker, the scope
@@ -324,7 +329,8 @@ on, and the caret is restored explicitly after each edit.
 ## Exported documents
 
 `lib/report.ts` walks the notebook once into a neutral model — headings,
-paragraphs of runs, bullets, code, tables, notes, charts — and
+paragraphs of runs, lists (ordered or not, with their start number),
+code, tables, notes, charts — and
 `export-pdf.ts` and `export-docx.ts` translate that model into their own
 API. One traversal, two writers, so a PDF and a Word file of the same
 notebook are recognisably the same piece. `REPORT_TYPE` and
@@ -375,6 +381,30 @@ a decoded image is the actual precondition for drawing one, and getting
 that wrong is what produced the broken-image PDF. A chart that will not
 rasterise is skipped rather than failing the export.
 
+What a reader gets, the same in all three formats (tested in
+`web/tests/export.test.ts`):
+
+- **Numbered lists stay numbered**: a pdfmake `ol`, a Word decimal
+  numbering (`%1.`), each list its own instance so numbering restarts.
+- **Citations stay apart**: a run of `[[A](u)][[B](u)]` reads
+  "(A; B)", each still a link.
+- **Headings stay with their text**: `keepNext`/`keepLines` on Word's
+  heading styles; in the PDF `pageBreakBefore` moves a heading with
+  nothing after it on the page, or one in the bottom 12%.
+- **The agent's working stays in the notebook**: a sentence beginning
+  "Arithmetic:" (and the citations closing it) is left out
+  (`withoutArithmetic`).
+- **Large dollar figures read in words** in running text
+  (`$35,461,551,745.10` → "$35.5 billion", 8+ digits;
+  `lib/readable-money.ts`), never in tables. The stored answer keeps the
+  exact figure; on screen the words are an `<abbr>` whose title holds
+  it, and editing the sentence without retyping the figure keeps it.
+- **A column's alignment follows its figures**: right-aligned when 70%
+  of its cells are figures, so one edited text cell does not flip it.
+- **Markdown** has no base64: each chart is referenced as
+  `<name>-chart-N.png` with alt text, and the PNGs download beside the
+  `.md`. A question's raw tool rows are not printed in Markdown.
+
 `docx` and `pdfmake` are both dynamically imported, so only the format
 someone picks pays for its writer.
 
@@ -394,7 +424,15 @@ Word writers rasterise. They cannot disagree.
 - Two or more `sum_*` parts of a whole, each at least 5% → **stacked bar**.
 - Otherwise **bar**: horizontal and sorted largest first for names
   (departments, recipients), vertical columns in time order for fiscal
-  years. More than 12 bars defaults to the top 10, said in the notes.
+  years. More than 12 named bars defaults to the top 10; periods are
+  never cut by default. Any cap is said, and "Showing 10 of 35 · Show
+  all" sits under the chart. Changing the form never trims: a 47-month
+  line switched to columns keeps 47 columns.
+- **Time** (`temporalKey` in `lib/fields.ts`): years, fiscal years
+  (`2024-25`), ISO months (`2024-01`, read as January, not a fiscal
+  year), and quarters (`Q1`, `2025 Q3`, `Q2 2025`, `2025-26 Q1`) sort
+  chronologically and allow a line. Date columns can be grouped by
+  quarter as well as year and fiscal year.
 - No pie. A **table** is always available, and is the only form when a
   chart would mislead (one group).
 
@@ -409,6 +447,22 @@ No chart beats a junk chart; at most three, most relevant first:
    Subcategory columns stack only when they sum to a total column in
    every row (`componentColumns`).
 3. Otherwise no chart. A web-only answer gets none.
+
+**The measure the question asked for.** When the answer prints a table
+of rates the tool did not return (CPI year-over-year from the index),
+`matchDerivedTable` (`lib/answer-check.ts`) recomputes the change over
+12 periods (or 1) from the tool's rows; if 90% of the printed values
+agree within their rounding, the auto chart draws the answer's table
+(`answer:<n>`) and says "Checked: …". A rate question never auto-charts
+a raw level. Years in the question ("from January 2024") set the
+chart's period.
+
+**Never sum across record types.** Rows with a kind column
+(`record_type`, `expense_type`, …) holding more than one value are not
+added together: no auto chart, and a chart that would sum them shows
+"Not charted: these rows mix kinds of record" with one button per kind
+(`ChartOverrides.where`). "Add chart" filters to the kind the question
+names ("travel") and says "Only travel records" in the notes.
 
 A ranking is drawn only from rows ranked by the drawn measure
 (`ResultDataset.rankedBy`, from the query's sort) or holding every
@@ -458,7 +512,7 @@ the inference and a re-run re-infers. The hover toolbar keeps the quick
 controls (type, sort, top N, size, download); **Edit** opens one editor
 (`components/notebook/chart-editor.tsx`, state mapping in
 `lib/chart-editor.ts`, tested in `web/tests/chart-editor.test.ts`),
-inline under the chart and a bottom sheet under 640px:
+placed as described under "Guards" below:
 
 - type (bar, column, line, stacked bar, table; a form that does not fit
   is disabled with the reason), table, category field, value field with
@@ -472,6 +526,20 @@ inline under the chart and a bottom sheet under 640px:
 - highlight one category in red with the rest in ink; short notes
   pinned to a bar or point; reset.
 
+Guards: "%" is offered only for percent columns (disabled with the
+reason, and a stored "%" on dollars is ignored); value sort is disabled
+on a line with the reason; **Show** offers 3, 5, 10, All or a number,
+"First N" when smallest first; colours: Standard, Neutral, Canadian red
+accent, Colour-blind safe (Okabe–Ito), all from `chart-theme.ts`. One
+chart uses one precision. Column names that will not fit in two lines
+turn the chart to bars across; the highlighted period is always
+labelled; axis labels never touch. The editor opens on the chart type
+(never Reset), Esc closes it, type buttons carry `aria-pressed`, rows
+are 44px on touch, and the Table list is grouped by question. At
+1280px and up it is a panel beside the chart; below, it sits under a
+chart that stays pinned in view (when the chart is short enough); on a
+phone it is a half-height sheet with a live mini-preview.
+
 The source line and coverage notes are not editable. Every change is
 one undo step (text coalesces), persists with the notebook, and reaches
 every export through `resolveChart`.
@@ -482,7 +550,10 @@ parsed from answers, `answer:<n>`), and each Data table and each table
 in an answer has **Add chart**. The new chart opens drawn with
 `defaultChartOverrides` (subtotal rows excluded) and its editor open.
 A chart of an answer table draws the answer's printed figures and says
-so in its source line. No new queries. Per chart:
+so in its subtitle ("As printed in the answer, from <table>") and source
+line. **Chart this table** never makes a second chart of the same
+table: it scrolls to the existing one and flashes it
+(`chartOfAnswerTable`; the same `revealBlock` select-and-flash as `?focus=`). No new queries. Per chart:
 **PNG** (2×), **SVG**, **CSV** (the drawn numbers, unformatted, UTF-8
 with BOM).
 

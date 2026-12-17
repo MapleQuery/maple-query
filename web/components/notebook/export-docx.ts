@@ -22,6 +22,7 @@ import {
   REPORT_COLOR,
   REPORT_TYPE,
   bareHex,
+  numericColumn,
   rasterizeSvg,
   type Report,
   type ReportRun,
@@ -32,6 +33,8 @@ const hp = (points: number): number => Math.round(points * 2);
 
 export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
   const {
+    AlignmentType,
+    LevelFormat,
     BorderStyle,
     Document,
     ExternalHyperlink,
@@ -92,8 +95,14 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
     new Paragraph({
       text: report.title,
       heading: HeadingLevel.TITLE,
+      keepNext: true,
     }),
   );
+  push(new Paragraph({ style: "Prepared", children: [new TextRun(report.prepared)] }));
+
+  // Each ordered list is its own numbering instance, so every list
+  // starts at its own first number instead of carrying on from the last.
+  let listInstance = 0;
 
   report.nodes.forEach((node, i) => {
     switch (node.kind) {
@@ -116,11 +125,20 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
       case "paragraph":
         push(new Paragraph({ children: runs(node.runs) }));
         break;
-      case "bullet":
-        push(
-          new Paragraph({ children: runs(node.runs), bullet: { level: 0 } }),
+      case "list": {
+        const instance = ++listInstance;
+        node.items.forEach((item) =>
+          push(
+            node.ordered
+              ? new Paragraph({
+                  children: runs(item),
+                  numbering: { reference: node.start === 1 ? "ordered" : `ordered-${node.start}`, level: 0, instance },
+                })
+              : new Paragraph({ children: runs(item), bullet: { level: 0 } }),
+          ),
         );
         break;
+      }
       case "note":
         push(new Paragraph({ style: "Note", children: [new TextRun(node.text)] }));
         break;
@@ -144,6 +162,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
         );
         break;
       case "table": {
+        const numeric = node.columns.map((_, ci) => numericColumn(node.rows, ci));
         const border = {
           style: BorderStyle.SINGLE,
           size: 4,
@@ -168,7 +187,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
               new TableRow({
                 tableHeader: true,
                 children: node.columns.map(
-                  (c) =>
+                  (c, ci) =>
                     new TableCell({
                       shading: {
                         type: ShadingType.CLEAR,
@@ -177,6 +196,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
                       children: [
                         new Paragraph({
                           style: "TableText",
+                          ...(numeric[ci] ? { alignment: AlignmentType.RIGHT } : {}),
                           children: [
                             new TextRun({
                               text: c,
@@ -193,11 +213,13 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
                 (row) =>
                   new TableRow({
                     children: row.map(
-                      (cell) =>
+                      (cell, ci) =>
                         new TableCell({
                           children: [
                             new Paragraph({
                               style: "TableText",
+                              // Figures line up on their last digit.
+                              ...(numeric[ci] ? { alignment: AlignmentType.RIGHT } : {}),
                               children: [new TextRun(cell)],
                             }),
                           ],
@@ -297,7 +319,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
           },
-          paragraph: { spacing: { after: 260 } },
+          paragraph: { spacing: { after: 60 } },
         },
         heading1: {
           run: {
@@ -306,7 +328,8 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
           },
-          paragraph: { spacing: { before: 280, after: 120 } },
+          // keepNext: a heading never ends a page without its text.
+          paragraph: { spacing: { before: 280, after: 120 }, keepNext: true, keepLines: true },
         },
         heading2: {
           run: {
@@ -315,7 +338,7 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
           },
-          paragraph: { spacing: { before: 240, after: 100 } },
+          paragraph: { spacing: { before: 240, after: 100 }, keepNext: true, keepLines: true },
         },
         heading3: {
           run: {
@@ -324,10 +347,17 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
             bold: true,
             color: bareHex(REPORT_COLOR.ink),
           },
-          paragraph: { spacing: { before: 200, after: 80 } },
+          paragraph: { spacing: { before: 200, after: 80 }, keepNext: true, keepLines: true },
         },
       },
       paragraphStyles: [
+        {
+          id: "Prepared",
+          name: "Prepared",
+          basedOn: "Normal",
+          run: { size: hp(REPORT_TYPE.note), color: bareHex(REPORT_COLOR.muted) },
+          paragraph: { spacing: { after: 260 } },
+        },
         {
           id: "Note",
           name: "Note",
@@ -358,6 +388,23 @@ export async function exportNotebookAsDocx(report: Report): Promise<Blob> {
           paragraph: { spacing: { before: 40, after: 40, line: 240 } },
         },
       ],
+    },
+    // Ordered lists in decimal, "1." — without a numbering definition
+    // Word draws every numbered item as a bullet.
+    numbering: {
+      config: [...new Set(report.nodes.flatMap((n) => (n.kind === "list" && n.ordered ? [n.start] : [])).concat(1))].map((start) => ({
+        reference: start === 1 ? "ordered" : `ordered-${start}`,
+        levels: [
+          {
+            level: 0,
+            format: LevelFormat.DECIMAL,
+            text: "%1.",
+            start,
+            alignment: AlignmentType.LEFT,
+            style: { paragraph: { indent: { left: 540, hanging: 360 } } },
+          },
+        ],
+      })),
     },
     sections: [
       {

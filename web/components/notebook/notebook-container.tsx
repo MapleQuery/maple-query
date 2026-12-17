@@ -54,10 +54,10 @@ import { RowsTable } from "@/components/evidence/rows-table";
 import { DatasetChip } from "@/components/evidence/dataset-chip";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
-import { exportNotebookAsMarkdown } from "./export";
+import { exportNotebookAsMarkdown, markdownCharts } from "./export";
 import { exportNotebookAsDocx } from "./export-docx";
 import { exportNotebookAsPdf } from "./export-pdf";
-import { buildReport } from "@/lib/report";
+import { buildReport, documentTitle } from "@/lib/report";
 import { ExportMenu } from "./export-menu";
 import { ProseToolbar } from "./prose-toolbar";
 import {
@@ -70,6 +70,7 @@ import {
 import { ChartBlock, ChartIcon } from "./chart-block";
 import {
   chartDataset,
+  chartOfAnswerTable,
   chartableSources,
   hiddenBlockCount,
   migrateInlineCharts,
@@ -79,7 +80,7 @@ import {
 import { defaultChartOverrides } from "@/lib/chart-plan";
 import { answerTableDataset, parseMarkdownTables } from "@/lib/answer-tables";
 import { NOTEBOOK_FIRST } from "@/lib/workspace";
-import { downloadBlob } from "./download";
+import { downloadBlob, downloadChartPng } from "./download";
 import { citedSources, sourceCitation } from "@/lib/turn-to-block";
 import {
   acceptProposal,
@@ -221,6 +222,18 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
   const restoring = React.useRef(false);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [flashId, setFlashId] = React.useState<string | null>(null);
+  /** Select a block, scroll it into view and flash it once: "Open in
+   * notebook" (`?focus=`) and "Chart this table" on a table already
+   * charted both land this way. */
+  const revealBlock = React.useCallback((id: string) => {
+    setSelectedId(id);
+    setFlashId(null);
+    requestAnimationFrame(() => {
+      setFlashId(id);
+      document.getElementById(`block-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    window.setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 1800);
+  }, []);
   const [hintSeen, setHintSeen] = React.useState(true);
   /** The chart just added by hand: it opens with its editor. */
   const [justAddedChart, setJustAddedChart] = React.useState<string | null>(null);
@@ -290,17 +303,12 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     // it and flash it once.
     const focus = params.get("focus");
     if (focus && next.blocks.some((b) => b.id === focus)) {
-      setSelectedId(focus);
-      setFlashId(focus);
-      requestAnimationFrame(() =>
-        document.getElementById(`block-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-      );
-      setTimeout(() => setFlashId(null), 1800);
+      revealBlock(focus);
       params.delete("focus");
       const q = params.toString();
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${q ? `?${q}` : ""}`);
     }
-  }, [notebookId]);
+  }, [notebookId, revealBlock]);
 
   React.useEffect(() => {
     // Notebooks live in localStorage, which only exists after mount.
@@ -534,9 +542,16 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     if (!cur) return;
     const src = cur.blocks.findIndex((b) => b.id === sourceBlockId);
     if (src === -1) return;
+    // "Chart this table" on a table already charted goes to that chart.
+    const answerTable = datasetId?.startsWith("answer:") ? Number(datasetId.slice(7)) : NaN;
+    const existing = Number.isInteger(answerTable) ? chartOfAnswerTable(cur.blocks, sourceBlockId, answerTable) : null;
+    if (existing) {
+      revealBlock(existing.id);
+      return;
+    }
     const source = cur.blocks[src];
     const dataset = source.type === "query" ? chartDataset(source, datasetId) : null;
-    const overrides = dataset ? defaultChartOverrides(dataset) : undefined;
+    const overrides = dataset ? defaultChartOverrides(dataset, source.type === "query" ? source.question : "") : undefined;
     let at = atIndex;
     if (at === undefined) {
       at = src + 1;
@@ -636,11 +651,13 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     if (!cur) return;
     try {
       if (format === "md") {
-        downloadBlob(new Blob([exportNotebookAsMarkdown(cur, getCachedDatasetTitles())], { type: "text/markdown" }), cur.title, "md");
+        downloadBlob(new Blob([exportNotebookAsMarkdown(cur, getCachedDatasetTitles())], { type: "text/markdown" }), documentTitle(cur), "md");
+        // The charts the Markdown refers to, saved beside it as PNGs.
+        for (const c of markdownCharts(cur)) await downloadChartPng(c.chart, c.file);
       } else {
         const report = buildReport(cur, getCachedDatasetTitles());
         const blob = format === "pdf" ? await exportNotebookAsPdf(report) : await exportNotebookAsDocx(report);
-        downloadBlob(blob, cur.title, format);
+        downloadBlob(blob, report.title, format);
       }
       toast.show(`Downloaded ${format === "md" ? "Markdown" : format === "pdf" ? "PDF" : "Word"} export`, "success");
     } catch {
@@ -1294,7 +1311,10 @@ function NotebookBlock({
         onDragOverHalf(e.clientY > rect.top + rect.height / 2);
       }}
       className={cn(
-        "group relative -mx-3 px-3 py-3 outline-none transition-[background-color,box-shadow] duration-300 focus-visible:ring-2 focus-visible:ring-navy sm:-mx-5 sm:px-5",
+        // scroll-mt clears the sticky document bar, and the toolbar that
+        // floats above a block, when a block is
+        // scrolled to (?focus=, "Chart this table").
+        "group relative -mx-3 scroll-mt-24 px-3 py-3 outline-none transition-[background-color,box-shadow] duration-300 focus-visible:ring-2 focus-visible:ring-navy sm:-mx-5 sm:px-5",
         // Pointer: a hairline frame on hover says "this is one piece".
         "[@media(hover:hover)]:hover:shadow-[0_0_0_1px_rgba(26,26,26,0.14)]",
         selected && "is-active shadow-[0_0_0_1px_rgba(31,68,112,0.45)] [@media(hover:hover)]:hover:shadow-[0_0_0_1px_rgba(31,68,112,0.45)]",

@@ -27,7 +27,7 @@ import {
   type SortOrder,
 } from "@/lib/chart";
 import { formatAs, formatExact } from "@/lib/number-format";
-import { chartSource, chartableSources, resolveChart, type ResolvedChart } from "@/lib/notebook";
+import { chartRefusal, chartSource, chartableSources, resolveChart, type ResolvedChart } from "@/lib/notebook";
 import { truncate } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import type { StoredNotebookBlock, StoredNotebookBlockChart } from "@/lib/storage";
@@ -69,6 +69,15 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides, s
   React.useEffect(() => {
     if (startEditing) figureRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [startEditing]);
+  // Pin the chart above its editor only when it is short enough to
+  // leave the controls room; a tall chart scrolls with the page.
+  const chartCol = React.useRef<HTMLDivElement>(null);
+  const [pin, setPin] = React.useState(false);
+  React.useEffect(() => {
+    if (!editing) return;
+    const el = chartCol.current;
+    if (el) setPin(el.offsetHeight < window.innerHeight * 0.55);
+  }, [editing, width, block.overrides]);
   const closeEditor = () => {
     setEditing(false);
     requestAnimationFrame(() => editButton.current?.focus());
@@ -76,6 +85,34 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides, s
 
   const sourceIndex = blocks.findIndex((b) => b.id === block.sourceBlockId);
   const selfIndex = blocks.findIndex((b) => b.id === block.id);
+
+  const refusal = !chart && source ? chartRefusal(block, blocks) : null;
+  if (refusal) {
+    const o = block.overrides ?? {};
+    return (
+      <div role="note" className="space-y-3 border border-dashed border-hairline bg-surface-soft/40 px-4 py-4 text-sm text-body">
+        <p className="flex items-start gap-2">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+          <span>
+            Not charted: these rows mix kinds of record ({refusal.kinds.map((k) => k.label).join(", ")}), and adding them together would
+            give a total that means nothing. Chart one kind:
+          </span>
+        </p>
+        <div className="flex flex-wrap gap-1.5 pl-6">
+          {refusal.kinds.map((k) => (
+            <button
+              key={k.value}
+              type="button"
+              onClick={() => onChangeOverrides({ ...o, where: { column: refusal.column, values: [k.value] } })}
+              className={cn(GHOST, "uppercase tracking-[0.08em] text-ink [@media(pointer:coarse)]:h-11")}
+            >
+              {k.label} · {k.rows} {k.rows === 1 ? "row" : "rows"}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   if (!source || !chart) {
     const rowsPresent = (source?.result?.rows?.length ?? 0) > 0;
@@ -108,14 +145,59 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides, s
     { ...chart.model, showLegend: false },
     { width: Math.max(300, Math.round(width || 720)) },
   );
+  // The phone sheet's pinned preview: the same chart, small, no labels.
+  const preview = editing ? renderChartSvg({ ...chart.model, showLegend: false, showValues: false, size: "s", annotations: [] }, { width: 360 }) : "";
 
   const download = async (format: "png" | "svg" | "csv") => {
     const ok = await downloadChart(chart, format);
     toast.show(ok ? `Downloaded ${format.toUpperCase()}` : "Could not draw that chart", ok ? "success" : "error");
   };
 
+  const model = chart.model;
+  // Every cap on what is drawn is said above the chart, with the control
+  // that lifts it, not only in the small print.
+  const showing =
+    model.omitted > 0 ? (
+      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted" role="status">
+        <span>
+          Showing {model.categories.length} of {model.totalGroups} {model.temporal ? "periods" : "groups"}
+        </span>
+        {!model.capped && (
+          <>
+            <span aria-hidden>·</span>
+            <button
+              type="button"
+              onClick={() => set({ topN: 0 })}
+              className="font-mono text-[11px] uppercase tracking-[0.08em] text-navy underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy [@media(pointer:coarse)]:min-h-11"
+            >
+              Show all {model.totalGroups}
+            </button>
+          </>
+        )}
+        {model.capped && <span>(the most one chart can show legibly; the CSV has them all)</span>}
+      </p>
+    ) : null;
+
   return (
-    <figure ref={figureRef} className="relative scroll-mt-24 space-y-3" aria-label={chart.title}>
+    <figure
+      ref={figureRef}
+      className={cn(
+        "relative scroll-mt-24",
+        editing ? "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start xl:gap-6" : "",
+      )}
+      aria-label={chart.title}
+    >
+      <div
+        ref={chartCol}
+        className={cn(
+          "relative min-w-0 space-y-3",
+          // Editing below 1280px: the chart stays pinned (clear of the
+          // document bar) while the controls scroll under it. At 1280px+
+          // the panel sits beside it and scrolls inside itself, so the
+          // chart, its toolbar and the panel move together, top-aligned.
+          editing && pin && "sm:sticky sm:top-16 sm:z-10 sm:bg-canvas sm:pb-3 xl:static xl:pb-0",
+        )}
+      >
       <Toolbar
         chart={chart}
         block={block}
@@ -159,6 +241,8 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides, s
         <SeriesChips chart={chart} hidden={o.hiddenSeries ?? []} onChange={(hiddenSeries) => set({ hiddenSeries })} />
       )}
 
+      {showing}
+
       <div ref={ref}>
         {chart.model.type === "table" ? (
           <ChartTable chart={chart} />
@@ -188,16 +272,20 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides, s
           )}
         </p>
       </figcaption>
+      </div>
 
       {editing ? (
-        <ChartEditor
-          chart={chart}
-          block={block}
-          blocks={blocks}
-          onChange={onChangeOverrides}
-          onChangeSource={onChangeSource}
-          onClose={closeEditor}
-        />
+        <div className="mt-3 xl:mt-0">
+          <ChartEditor
+            chart={chart}
+            block={block}
+            blocks={blocks}
+            onChange={onChangeOverrides}
+            onChangeSource={onChangeSource}
+            onClose={closeEditor}
+            preview={preview}
+          />
+        </div>
       ) : null}
     </figure>
   );
@@ -286,16 +374,16 @@ function Toolbar({
 
       {canTop && (
         <Segmented label="Groups shown">
-          {[5, 10, 0]
+          {[3, 5, 10, 0]
             .filter((n) => n === 0 || n < model.totalGroups)
             .map((n) => (
               <SegButton
                 key={n}
                 active={model.topN === n || (n === 0 && model.topN === 0)}
                 onClick={() => set({ topN: n })}
-                title={n === 0 ? `Show all ${model.totalGroups}` : `Show top ${n}`}
+                title={n === 0 ? `Show all ${model.totalGroups}` : `Show ${model.sort === "asc" ? "first" : "top"} ${n}`}
               >
-                {n === 0 ? "All" : `Top ${n}`}
+                {n === 0 ? "All" : `${model.sort === "asc" ? "First" : "Top"} ${n}`}
               </SegButton>
             ))}
         </Segmented>

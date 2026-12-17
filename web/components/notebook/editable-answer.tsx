@@ -27,6 +27,7 @@ import {
 } from "@/lib/answer-edit";
 import { answerTableDataset, parseMarkdownTables } from "@/lib/answer-tables";
 import { editSession, type EditSession } from "@/lib/edit-session";
+import { remarkReadableMoney } from "@/lib/readable-money";
 import { cn } from "@/lib/utils";
 
 const LINK_CLASS = "text-navy underline decoration-coral/45 decoration-1 underline-offset-[3px]";
@@ -222,7 +223,7 @@ const EditableText = React.memo(function EditableText({
       onClick={openLinkOnModifiedClick}
       className={cn("prose-body -mx-1.5 px-1.5", EDITABLE)}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkReadableMoney]} components={MD_COMPONENTS}>
         {source}
       </ReactMarkdown>
     </div>

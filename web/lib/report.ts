@@ -17,12 +17,12 @@
  */
 
 import { citedSources, sourceCitation } from "./turn-to-block";
-import { renderChartSvg } from "./chart";
+import { modelFormatter, renderChartSvg } from "./chart";
 import { withEmbeddedFonts } from "./export-fonts";
 import { exportableBlocks, resolveChart } from "./notebook";
 import { answerText, EDITED_NOTE, isAnswerEdited, originalAnswerText } from "./answer-edit";
 import { cellText as fieldCellText, formatNumber, isNoiseField, profileFields } from "./fields";
-import { formatValue } from "./number-format";
+import { readableMoney } from "./readable-money";
 import type { DatasetTitleMap } from "./dataset-titles";
 import type { StoredNotebook } from "./storage";
 
@@ -47,7 +47,9 @@ export type ReportNode =
   | { kind: "title"; text: string }
   | { kind: "heading"; level: 1 | 2 | 3; runs: ReportRun[] }
   | { kind: "paragraph"; runs: ReportRun[] }
-  | { kind: "bullet"; runs: ReportRun[] }
+  /** A run of list items. Ordered lists keep their numbers in every
+   * format: "1." in the answer is "1." in the PDF and in Word. */
+  | { kind: "list"; ordered: boolean; start: number; items: ReportRun[][] }
   | { kind: "code"; lines: string[] }
   | { kind: "note"; text: string }
   | {
@@ -72,8 +74,52 @@ export type ReportNode =
 
 export interface Report {
   title: string;
+  /** "Prepared December 17, 2026": under the title in every format. */
+  prepared: string;
   nodes: ReportNode[];
 }
+
+// ---------------------------------------------------------------------------
+// Shared text rules for every export
+// ---------------------------------------------------------------------------
+
+/**
+ * The document's headline, whole. A notebook opened from a question is
+ * titled with the question cut at 60 characters and an ellipsis; the
+ * headline of an export is the full question, never "…".
+ */
+export function documentTitle(nb: StoredNotebook): string {
+  const title = (nb.title || "Untitled notebook").trim();
+  if (!/…$/.test(title)) return title;
+  const stem = title.slice(0, -1).trimEnd();
+  const q = nb.blocks.find((b) => b.type === "query" && b.question.trim().startsWith(stem));
+  return q && q.type === "query" ? q.question.trim() : stem;
+}
+
+/** "Prepared December 17, 2026". */
+export function preparedLine(date: Date = new Date()): string {
+  return `Prepared ${date.toLocaleDateString("en-CA", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Toronto" })}`;
+}
+
+/**
+ * The agent's working ("Arithmetic: Q1 = 0 + 0 = $0.00; …") is evidence,
+ * kept in the notebook's data view; a document reads without it. The
+ * sentence goes, with the citations that close it.
+ */
+export function withoutArithmetic(markdown: string): string {
+  return markdown
+    .split("\n")
+    .map((line) =>
+      line.replace(
+        /\s*\bArithmetic:[\s\S]*?(?:\.(?=\s+[A-Z(]|\s*$|\[)|$)(?:\s*\[\[[^\]]*\]\([^)]*\)\])*/g,
+        "",
+      ),
+    )
+    .filter((line, i, all) => line.trim() !== "" || all[i - 1]?.trim() !== "")
+    .join("\n");
+}
+
+export { readableMoney, bigMoney } from "./readable-money";
 
 // ---------------------------------------------------------------------------
 // Inline parsing
@@ -98,17 +144,37 @@ export function parseInline(source: string): ReportRun[] {
   const pushStyled = (input: string, base: Partial<ReportRun>): void => {
     // Links first: "[open.canada.ca](https://…)" becomes the words,
     // linked, rather than the raw Markdown in the document. An answer
-    // cites with nested brackets ("[[PM](…)]"); the outer pair drops.
+    // cites with nested brackets ("[[PM](…)]"); the outer pair drops,
+    // and a run of citations reads "(A; B; C)" rather than "ABC".
     const linkRe = /\[\[([^\]]+)\]\(([^)\s]+)\)\]|\[([^\]]+)\]\(([^)\s]+)\)/g;
     let at = 0;
     let lm: RegExpExecArray | null;
+    let inCitations = false;
+    const closeCitations = () => {
+      if (inCitations) runs.push({ ...base, text: ")" });
+      inCitations = false;
+    };
     while ((lm = linkRe.exec(input)) !== null) {
-      if (lm.index > at) pushPlain(input.slice(at, lm.index), base);
+      const between = input.slice(at, lm.index);
+      const citation = lm[1] !== undefined;
+      if (between) {
+        closeCitations();
+        pushPlain(between, base);
+      }
       const label = lm[1] ?? lm[3];
       const href = lm[2] ?? lm[4];
+      if (citation) {
+        const prev = runs.at(-1)?.text ?? "";
+        if (inCitations) runs.push({ ...base, text: "; " });
+        else runs.push({ ...base, text: /\s$/.test(prev) || prev === "" ? "(" : " (" });
+        inCitations = true;
+      } else {
+        closeCitations();
+      }
       pushPlain(label, /^https?:\/\//.test(href) ? { ...base, link: href } : base);
       at = lm.index + lm[0].length;
     }
+    closeCitations();
     if (at < input.length) pushPlain(input.slice(at), base);
   };
 
@@ -176,7 +242,7 @@ export function buildReport(
 
   for (const b of exported) {
     if (b.type === "prose") {
-      markdownNodes(b.markdown, push, { headingFloor: 1 });
+      markdownNodes(b.markdown, push, { headingFloor: 1, prose: false });
       continue;
     }
 
@@ -192,10 +258,13 @@ export function buildReport(
         push({
           kind: "table",
           columns: [chart.model.categoryLabel, ...chart.model.series.map((x) => x.label)],
-          rows: chart.model.categories.map((c, i) => [
-            `${c.label}${c.flag ? "*" : ""}`,
-            ...chart.model.series.map((x) => (x.values[i] === null ? "—" : formatValue(x.values[i] as number, chart.model.unit))),
-          ]),
+          rows: (() => {
+            const fmt = modelFormatter(chart.model);
+            return chart.model.categories.map((c, i) => [
+              `${c.label}${c.flag ? "*" : ""}`,
+              ...chart.model.series.map((x) => (x.values[i] === null ? "—" : fmt(x.values[i] as number))),
+            ]);
+          })(),
           note: caption.join(" "),
         });
         continue;
@@ -219,9 +288,9 @@ export function buildReport(
     const name = (id: string): string => b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
 
     push({ kind: "heading", level: 2, runs: parseInline(b.question || "(empty question)") });
-    const answer = answerText(b).trim();
+    const answer = withoutArithmetic(answerText(b)).trim();
     const answerHasTable = /^\s*\|.*\|\s*$/m.test(answer);
-    if (answer) markdownNodes(answer, push, { headingFloor: 3 });
+    if (answer) markdownNodes(answer, push, { headingFloor: 3, prose: true });
     // The rows behind the answer, when nothing else on the page shows
     // them: no chart of this question and no table in the answer.
     const rows = b.result?.rows ?? [];
@@ -236,7 +305,7 @@ export function buildReport(
     if (isAnswerEdited(b)) push({ kind: "note", text: EDITED_NOTE });
   }
 
-  return { title: nb.title || "Untitled notebook", nodes };
+  return { title: documentTitle(nb), prepared: preparedLine(), nodes };
 }
 
 /** Charts are drawn at this width and placed at the page's text width. */
@@ -250,12 +319,26 @@ const CHART_WIDTH = 560;
 function markdownNodes(
   markdown: string,
   push: (n: ReportNode) => void,
-  opts: { headingFloor: 1 | 2 | 3 },
+  opts: { headingFloor: 1 | 2 | 3; prose: boolean },
 ): void {
   const lines = markdown.split("\n");
+  // Running text from an answer: "$35,461,551,745.10" reads "$35.5 billion".
+  const inline = (s: string) => parseInline(opts.prose ? readableMoney(s) : s);
+  let list: Extract<ReportNode, { kind: "list" }> | null = null;
   for (let i = 0; i < lines.length; i++) {
     const trimmed = lines[i].trim();
+    // A blank line between items does not end a list.
     if (!trimmed) continue;
+    const item = /^(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(trimmed);
+    if (!item || (list && list.ordered !== !item[1])) {
+      if (list) push(list);
+      list = null;
+    }
+    if (item) {
+      if (!list) list = { kind: "list", ordered: !item[1], start: item[2] ? Number(item[2]) : 1, items: [] };
+      list.items.push(inline(item[3]));
+      continue;
+    }
     if (/^\|.*\|$/.test(trimmed) && i + 1 < lines.length && /^\|?\s*:?-{2,}/.test(lines[i + 1].trim())) {
       const split = (l: string) =>
         l.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => stripInline(c.trim()));
@@ -281,20 +364,28 @@ function markdownNodes(
       push({ kind: "heading", level, runs: parseInline(heading[2]) });
       continue;
     }
-    const bullet = /^(?:[-*]|\d+[.)])\s+(.*)$/.exec(trimmed);
-    if (bullet) {
-      push({ kind: "bullet", runs: parseInline(bullet[1]) });
-      continue;
-    }
     // A paragraph set wholly in italics ("_Coverage: [table](url), …_")
     // stays italic even with links inside, which the inline pass splits.
     const italic = /^(?:_([^_].*)_|\*([^*].*)\*)$/.exec(trimmed);
     if (italic) {
-      push({ kind: "paragraph", runs: parseInline(italic[1] ?? italic[2]).map((r) => ({ ...r, italic: true })) });
+      push({ kind: "paragraph", runs: inline(italic[1] ?? italic[2]).map((r) => ({ ...r, italic: true })) });
       continue;
     }
-    push({ kind: "paragraph", runs: parseInline(trimmed) });
+    push({ kind: "paragraph", runs: inline(trimmed) });
   }
+  if (list) push(list);
+}
+
+/**
+ * A column of figures ($, %, digits, "$1.8 billion"), so it is set flush
+ * right. Most cells decide, not every cell: one cell edited to words
+ * ("about $1.8 billion", "n/a") must not flip the column's alignment.
+ */
+export function numericColumn(rows: string[][], ci: number): boolean {
+  const cells = rows.map((r) => (r[ci] ?? "").trim()).filter((c) => c && c !== "—");
+  if (cells.length === 0) return false;
+  const figure = /^[-−+]?(?:C?\$)?\s?[\d,.]+\s?(%|[KMBT]|thousand|million|billion|trillion)?\*?$/i;
+  return cells.filter((c) => figure.test(c)).length / cells.length >= 0.7;
 }
 
 /** "**$703.2M**" → "$703.2M"; "[PM](url)" → "PM". For table cells. */

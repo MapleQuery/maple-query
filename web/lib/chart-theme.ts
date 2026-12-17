@@ -43,6 +43,28 @@ export const CHART_THEME = {
   font: "var(--font-sans, 'IBM Plex Sans'), 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif",
 } as const;
 
-export function seriesColor(index: number): string {
-  return CHART_THEME.series[index % CHART_THEME.series.length];
+/**
+ * Colour presets the chart editor offers. Each is a fixed order, never
+ * cycled, built from the tokens above:
+ *
+ * - **standard**: the categorical order above (blue first).
+ * - **neutral**: inks only, for a document that must not shout. Steps
+ *   in lightness, so series stay apart in greyscale print.
+ * - **red**: maple red on the first series, ink on the rest, so the eye
+ *   goes to one thing.
+ * - **cb** (colour-blind safe): Okabe–Ito, the palette built to stay
+ *   apart under every common colour-vision deficiency.
+ */
+export type PaletteName = "standard" | "neutral" | "red" | "cb";
+
+export const PALETTES: Record<PaletteName, { label: string; colors: readonly string[] }> = {
+  standard: { label: "Standard", colors: CHART_THEME.series },
+  neutral: { label: "Neutral", colors: [CHART_THEME.body, CHART_THEME.muted, "#9A8F7E", "#B9AE98", "#53493D", "#7E7464"] },
+  red: { label: "Canadian red accent", colors: [CHART_THEME.highlight, CHART_THEME.body, CHART_THEME.muted, "#9A8F7E", "#B9AE98", "#53493D"] },
+  cb: { label: "Colour-blind safe", colors: ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9"] },
+};
+
+export function seriesColor(index: number, palette: PaletteName = "standard"): string {
+  const colors = (PALETTES[palette] ?? PALETTES.standard).colors;
+  return colors[index % colors.length];
 }

@@ -72,6 +72,32 @@ export interface EditorOptions {
   /** Periods, when the categories are a time axis. */
   periods: string[];
   temporal: boolean;
+  /** Number formats, each with whether it suits the drawn unit. */
+  numberFormats: { value: NumberFormat; label: string; enabled: boolean; reason?: string }[];
+  /** Whether a sort applies to this form, and why not. */
+  sort: { enabled: boolean; reason?: string };
+  /** "Top", "First" (smallest first) or "Latest" (a time axis in order). */
+  topWord: "Top" | "First" | "Latest";
+  /** Preset counts to offer under "Show", all below the group count. */
+  topOptions: number[];
+}
+
+/** Counts offered for "Show"; any other number can be typed. */
+export const TOP_PRESETS = [3, 5, 10];
+
+/**
+ * Formats that suit a unit. "%" writes the value as a percentage, so it
+ * is for values that are percentages (rates, shares): on dollars it
+ * printed "20471437366%".
+ */
+export function numberFormatsFor(unit: Unit): EditorOptions["numberFormats"] {
+  return NUMBER_FORMATS.map((f) =>
+    f.value === "percent" && unit !== "percent"
+      ? { ...f, enabled: false, reason: `"%" is for percentages and rates; these numbers are ${unit === "cad" ? "dollars" : unit === "count" ? "counts" : "not percentages"}.` }
+      : f.value === "compact" && unit === "percent"
+        ? { ...f, enabled: false, reason: "Percentages are not abbreviated." }
+        : { ...f, enabled: true },
+  );
 }
 
 export function editorTypeOf(type: ChartType, orientation: "horizontal" | "vertical"): EditorType {
@@ -151,6 +177,15 @@ export function editorOptions(chart: ResolvedChart, overrides: ChartOverrides = 
         { value: "count", label: "Count of rows", enabled: true },
       ];
 
+  const ordered = temporal && type !== "bar" && type !== "column";
+  const sort = ordered
+    ? { enabled: false, reason: type === "line" ? "A line runs in time order; sorting it by value would scramble the years." : "A time axis reads in time order." }
+    : type === "table" && temporal
+      ? { enabled: false, reason: "A table of periods reads in time order." }
+      : { enabled: true };
+  const topWord: EditorOptions["topWord"] =
+    temporal && (model.sort === "source" || type !== "column") ? "Latest" : model.sort === "asc" ? "First" : "Top";
+  const groupTotal = model.totalGroups;
   return {
     type,
     types,
@@ -165,6 +200,10 @@ export function editorOptions(chart: ResolvedChart, overrides: ChartOverrides = 
     groups,
     periods: temporal ? all.categories.map((c) => c.key) : [],
     temporal,
+    numberFormats: numberFormatsFor(model.unit),
+    sort,
+    topWord,
+    topOptions: TOP_PRESETS.filter((n) => n < groupTotal),
   };
 }
 

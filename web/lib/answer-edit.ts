@@ -510,6 +510,11 @@ function inlineOf(c: MdNode): string {
     const src = c.getAttribute?.("src");
     return src ? `![${c.getAttribute?.("alt") ?? ""}](${src})` : "";
   }
+  // A large figure shown in words ("$35.5 billion"): unless it was
+  // retyped, the answer keeps the exact figure it was shown for.
+  if (tag === "ABBR" && c.getAttribute?.("data-exact")) {
+    return c.textContent === c.getAttribute("data-display") ? (c.getAttribute("data-exact") ?? "") : (c.textContent ?? "");
+  }
   if (tag === "SPAN" && c.getAttribute?.("style")) {
     return `<span style="${c.getAttribute("style")}">${inlineMarkdown(c)}</span>`;
   }

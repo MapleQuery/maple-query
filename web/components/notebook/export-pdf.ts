@@ -19,6 +19,7 @@ import { loadFace, toBase64 } from "@/lib/export-fonts";
 import {
   REPORT_COLOR,
   REPORT_TYPE,
+  numericColumn,
   rasterizeSvg,
   type Report,
   type ReportNode,
@@ -110,8 +111,23 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
     }),
   );
 
+  return pdfMake.createPdf(pdfDocument(report, images, font)).getBlob();
+}
+
+/**
+ * The pdfmake definition for a report, charts already rasterised. Kept
+ * apart from the writer so its rules (numbered lists, headings kept with
+ * their text, the full headline and date) are tested without a browser.
+ */
+export function pdfDocument(
+  report: Report,
+  images: Map<ReportNode, { dataUri: string; width: number }>,
+  font = "IBMPlexSans",
+): Record<string, unknown> {
   const content: PdfContent[] = [
+    // The whole headline, never cut with "…".
     { text: report.title, style: "title" },
+    { text: report.prepared, style: "prepared" },
   ];
 
   for (const node of report.nodes) {
@@ -123,14 +139,16 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
         content.push({
           text: runsToText(node.runs),
           style: `h${node.level}`,
+          // Read by `pageBreakBefore`: a heading never ends a page.
+          headlineLevel: node.level,
         });
         break;
       case "paragraph":
         content.push({ text: runsToText(node.runs), style: "body" });
         break;
-      case "bullet":
+      case "list":
         content.push({
-          ul: [{ text: runsToText(node.runs) }],
+          ...(node.ordered ? { ol: node.items.map((runs) => ({ text: runsToText(runs) })), start: node.start } : { ul: node.items.map((runs) => ({ text: runsToText(runs) })) }),
           style: "body",
         });
         break;
@@ -224,6 +242,12 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
 
   const definition = {
     info: { title: report.title, creator: "MapleQuery" },
+    // Orphan control: a heading left alone at the foot of a page, or
+    // with only the first line of what follows, moves to the next page.
+    pageBreakBefore: (
+      node: { headlineLevel?: number; startPosition?: { verticalRatio?: number } },
+      nodes: { getFollowingNodesOnPage: () => unknown[] },
+    ) => !!node.headlineLevel && (nodes.getFollowingNodesOnPage().length === 0 || (node.startPosition?.verticalRatio ?? 0) > 0.88),
     pageSize: "A4",
     pageMargins: [64, 56, 64, 56],
     defaultStyle: {
@@ -237,6 +261,12 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
         fontSize: REPORT_TYPE.title,
         bold: true,
         color: REPORT_COLOR.ink,
+        lineHeight: 1.15,
+        margin: [0, 0, 0, 4],
+      },
+      prepared: {
+        fontSize: REPORT_TYPE.note,
+        color: REPORT_COLOR.muted,
         margin: [0, 0, 0, 16],
       },
       h1: {
@@ -309,12 +339,6 @@ export async function exportNotebookAsPdf(report: Report): Promise<Blob> {
         : undefined,
     content,
   };
-
-  return pdfMake.createPdf(definition).getBlob();
+  return definition;
 }
 
-/** A column of figures ($, %, digits), so it is set flush right. */
-function numericColumn(rows: string[][], ci: number): boolean {
-  const cells = rows.map((r) => (r[ci] ?? "").trim()).filter((c) => c && c !== "—");
-  return cells.length > 0 && cells.every((c) => /^[-−+]?\$?[\d,.]+(%|[KMB])?\*?$/.test(c));
-}

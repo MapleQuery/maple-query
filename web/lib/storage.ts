@@ -302,6 +302,9 @@ export interface StoredNotebookBlockChart extends StoredNotebookBlockBase {
   /** Which of the source's datasets to draw (`ResultDataset.id`).
    * Optional: absent means the source's primary `rows`. */
   datasetId?: string;
+  /** The answer table (`answer:<n>`'s n) an auto chart was planned
+   * from, so "Chart this table" finds it rather than adding a copy. */
+  answerTable?: number;
 }
 
 export type StoredNotebookBlock =
