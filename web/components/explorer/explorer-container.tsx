@@ -238,16 +238,17 @@ export function ExplorerContainer() {
   if (!session) return null;
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] min-h-0">
+    <div className="flex min-h-[calc(100vh-4rem)] flex-col md:h-[calc(100vh-4rem)] md:min-h-0 md:flex-row">
       <section
         aria-label="Prompt + step chain"
-        className="flex w-[420px] shrink-0 flex-col border-r border-hairline bg-surface-soft/40"
+        className="flex w-full shrink-0 flex-col border-b border-rule bg-surface-soft/40 max-md:max-h-[70vh] md:w-[360px] md:border-b-0 md:border-r lg:w-[420px]"
       >
-        <div className="border-b border-hairline p-4">
-          <h2 className="font-display text-lg font-medium text-ink">
+        <div className="border-b border-ink p-4">
+          <p className="label-caps text-[10px] text-muted">Explorer</p>
+          <h2 className="mt-1 font-serif text-xl font-medium text-ink">
             Step chain
           </h2>
-          <p className="text-xs text-muted">
+          <p className="mt-0.5 text-xs text-muted">
             Ask a question, review the SQL, then edit it directly. Every run
             goes through the guard.
           </p>
@@ -255,10 +256,13 @@ export function ExplorerContainer() {
 
         <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
           {session.steps.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-hairline bg-white/60 p-6 text-center">
-              <Sparkles className="mx-auto mb-2 h-4 w-4 text-navy" />
-              <p className="text-sm text-ink">
+            <div className="ledger border border-dashed border-rule bg-white/60 p-6 text-center">
+              <Sparkles className="mx-auto mb-3 h-4 w-4 text-coral" />
+              <p className="font-serif text-[17px] text-ink">
                 Ask a question to seed the chain.
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                Step 01 is your question; the SQL it produces becomes step 02.
               </p>
             </div>
           ) : (
@@ -294,7 +298,7 @@ export function ExplorerContainer() {
               e.preventDefault();
               handleAsk();
             }}
-            className="flex items-end gap-2 rounded-xl border border-hairline bg-white p-2 shadow-sm focus-within:ring-2 focus-within:ring-navy"
+            className="flex items-end gap-2 border border-ink bg-white p-2 shadow-md focus-within:ring-2 focus-within:ring-navy focus-within:ring-offset-2 focus-within:ring-offset-canvas"
           >
             <Textarea
               value={prompt}
@@ -306,14 +310,14 @@ export function ExplorerContainer() {
                 }
               }}
               rows={1}
-              placeholder="Ask a question. MapleQuery will pick datasets and generate SQL."
-              className="max-h-40 min-h-[42px] flex-1 resize-none border-0 shadow-none focus-visible:ring-0"
+              placeholder="Ask a question to generate SQL…"
+              className="max-h-40 min-h-[40px] flex-1 resize-none border-0 bg-transparent shadow-none focus-visible:ring-0"
               disabled={busy}
             />
             <button
               type="submit"
               disabled={busy || !prompt.trim()}
-              className="rounded-md bg-coral p-2 text-ink hover:bg-coral-active disabled:cursor-not-allowed disabled:opacity-40"
+              className="grid h-10 w-10 shrink-0 place-items-center bg-coral text-white hover:bg-coral-active disabled:cursor-not-allowed disabled:bg-polar disabled:text-muted"
               aria-label="Send prompt"
             >
               {busy ? (
@@ -335,7 +339,7 @@ export function ExplorerContainer() {
 
       <section
         aria-label="Active step result"
-        className="flex min-w-0 flex-1 flex-col overflow-y-auto p-6"
+        className="flex min-h-[50vh] min-w-0 flex-1 flex-col overflow-y-auto p-4 md:min-h-0 md:p-6"
       >
         {activeStep && activeStep.type === "sql" ? (
           <ActiveStepView
@@ -345,9 +349,9 @@ export function ExplorerContainer() {
           />
         ) : (
           <div className="grid flex-1 place-items-center">
-            <div className="max-w-md rounded-2xl border border-dashed border-hairline bg-white/50 p-8 text-center">
-              <Sparkles className="mx-auto mb-2 h-5 w-5 text-navy" />
-              <p className="text-sm text-ink">
+            <div className="ledger max-w-md border border-dashed border-rule bg-white/50 p-8 text-center">
+              <Sparkles className="mx-auto mb-3 h-5 w-5 text-coral" />
+              <p className="font-serif text-lg text-ink">
                 Ask a question or pick a step to see its rows here.
               </p>
             </div>
@@ -374,21 +378,19 @@ function PromptCard({
       type="button"
       onClick={onSelect}
       className={cn(
-        "block w-full rounded-xl border p-3 text-left transition-all",
+        "block w-full border border-l-[3px] p-3 text-left transition-colors",
         isActive
-          ? "border-navy bg-white shadow-md"
-          : "border-hairline bg-white/70 hover:border-navy/60 hover:bg-white",
+          ? "border-ink border-l-coral bg-white"
+          : "border-hairline border-l-hairline bg-white/70 hover:border-ink hover:bg-white",
       )}
     >
       <div className="mb-1 flex items-center gap-2">
         <span className="font-mono text-[10px] text-muted">
           {String(index + 1).padStart(2, "0")}
         </span>
-        <span className="rounded-full bg-coral/15 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-navy">
-          Prompt
-        </span>
+        <span className="label-caps text-[10px] text-coral">Prompt</span>
       </div>
-      <p className="line-clamp-3 text-sm text-body">{text}</p>
+      <p className="line-clamp-3 font-serif text-[15px] leading-snug text-ink">{text}</p>
     </button>
   );
 }
@@ -409,22 +411,22 @@ function SqlStepCard({
   running: boolean;
 }) {
   const statusChip: Record<typeof step.status, { label: string; className: string }> = {
-    ok: { label: "ok", className: "bg-success/15 text-success" },
+    ok: { label: "ok", className: "border-success/40 text-success" },
     guard_rejected: {
       label: "guard rejected",
-      className: "bg-error/15 text-error",
+      className: "border-error/40 text-error",
     },
     execution_error: {
       label: "error",
-      className: "bg-error/15 text-error",
+      className: "border-error/40 text-error",
     },
     budget_exceeded: {
       label: "budget",
-      className: "bg-amber/25 text-[#b7791f]",
+      className: "border-amber/50 text-gold-text",
     },
     column_not_in_doc: {
       label: "col not found",
-      className: "bg-amber/25 text-[#b7791f]",
+      className: "border-amber/50 text-gold-text",
     },
   };
   const chip = statusChip[step.status] ?? statusChip.ok;
@@ -434,22 +436,22 @@ function SqlStepCard({
       type="button"
       onClick={onSelect}
       className={cn(
-        "block w-full rounded-xl border p-3 text-left transition-all",
+        "block w-full border border-l-[3px] p-3 text-left transition-colors",
         isActive
-          ? "border-navy bg-white shadow-md"
-          : "border-hairline bg-white/70 hover:border-navy/60 hover:bg-white",
+          ? "border-ink border-l-coral bg-white"
+          : "border-hairline border-l-hairline bg-white/70 hover:border-ink hover:bg-white",
       )}
     >
       <div className="mb-2 flex items-center gap-2">
         <span className="font-mono text-[10px] text-muted">
           {String(index + 1).padStart(2, "0")}
         </span>
-        <span className="rounded-full bg-navy/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-navy">
+        <span className="label-caps text-[10px] text-navy">
           SQL
         </span>
         <span
           className={cn(
-            "rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider",
+            "border px-1.5 py-px font-mono text-[10px] uppercase tracking-wider",
             chip.className,
           )}
         >
@@ -508,7 +510,7 @@ function ActiveStepView({
           <p className="font-mono text-[10px] uppercase tracking-wider text-muted">
             Active step
           </p>
-          <h2 className="font-display text-2xl font-medium text-ink">
+          <h2 className="font-serif text-[1.75rem] font-medium leading-tight text-ink">
             {step.status === "ok"
               ? `${step.rowCount.toLocaleString()} rows`
               : truncate(step.reason ?? step.status, 90)}
@@ -529,7 +531,7 @@ function ActiveStepView({
                   setDraft(step.sql);
                   setEditing(false);
                 }}
-                className="rounded-md border border-hairline bg-white px-3 py-1.5 text-sm text-ink hover:bg-surface-soft"
+                className="border border-ink bg-white px-3 py-1.5 text-sm text-ink hover:bg-surface-soft"
               >
                 Cancel
               </button>
@@ -537,7 +539,7 @@ function ActiveStepView({
                 type="button"
                 onClick={run}
                 disabled={pending || draft.trim().length === 0}
-                className="inline-flex items-center gap-1.5 rounded-md bg-coral px-3 py-1.5 text-sm font-medium text-ink hover:bg-coral-active disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 bg-coral px-3 py-1.5 text-sm font-medium text-white hover:bg-coral-active disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {pending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -551,7 +553,7 @@ function ActiveStepView({
             <button
               type="button"
               onClick={() => setEditing(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-white px-3 py-1.5 text-sm text-ink hover:bg-surface-soft"
+              className="inline-flex items-center gap-1.5 border border-ink bg-white px-3 py-1.5 text-sm text-ink hover:bg-ink hover:text-white"
             >
               <Pencil className="h-4 w-4" /> Edit SQL
             </button>
