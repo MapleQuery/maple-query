@@ -69,8 +69,10 @@ web/
 │   ├── prose.ts         # what a text block may contain + how it renders
 │   ├── report.ts        # notebook → neutral document model (PDF + Word)
 │   ├── result-rows.ts   # folds sql_executed's preview + the rows frames
-│   ├── storage.ts       # localStorage with per-collection LRU index (max 50)
-│   │                    # + quota-exceeded eviction
+│   ├── storage.ts       # localStorage, per-collection recency index; soft cap 50,
+│   │                    # never evicts silently (see "Notebook sync")
+│   ├── sync-state.ts    # mq:sync:v1:<kind>:<id> records: owner, baseRevision, dirty
+│   ├── notebook-sync.ts # notebook sync engine (push, open, conflicts, import, Trash)
 │   ├── dataset-titles.ts # package_id → title cache + backfill hook
 │   ├── history.ts       # append helpers + 200-message wall
 │   ├── highlight.ts     # shiki singleton for SQL highlighting
@@ -803,7 +805,8 @@ update (or point preview builds at a local backend).
 
 Optional sign-in through **Neon Auth** (Managed Better Auth), email
 one-time codes only for now ([design](../design/accounts-postgres.md#2-auth)).
-Everything works signed out, and nothing syncs yet (rollout PRs 3–5).
+Everything works signed out. Signed in, notebooks sync (below); chats
+sync in a later PR.
 
 - **When it's on.** `lib/server/auth-settings.ts`: only when
   `NEON_AUTH_BASE_URL` and a 32+ char `NEON_AUTH_COOKIE_SECRET` are set,
@@ -884,6 +887,53 @@ mutating route. Database outages answer `503 {reason: db_unavailable |
 db_suspended}` with `Retry-After`; refusals log `notebook_rejected` /
 `conversation_rejected` with the owner id, document id, bytes and reason.
 
+## Notebook sync
+
+Signed in, `localStorage` stays the working copy and the account is the
+durable one ([design §4](../design/accounts-postgres.md#4-sync-model)).
+The engine is `lib/notebook-sync.ts` (pure, tested with a fake server in
+`tests/notebook-sync.test.ts`), wired to the browser by
+`lib/notebook-sync-client.ts` and started from the root layout
+(`components/sync/account-sync.tsx`).
+
+- **What syncs.** A notebook made while signed in, or added through the
+  import offer. Each has a record `mq:sync:v1:notebooks:<id>` =
+  `{owner, baseRevision, dirty, rejected?}`. An older local notebook
+  stays local until added.
+- **Push.** Every `notebooks.save` marks the notebook dirty; a `PUT`
+  goes 2 s after the last edit, and on page hide and page load. 409 →
+  conflict banner (Keep mine / Use theirs / Keep both; pushes pause until
+  then; Use theirs puts this device's copy on the undo stack). 409 on a
+  trashed copy with local edits → restore, then push. 422 → `Not synced
+  · <reason>`, kept, retried after the next edit. Network or 5xx →
+  retry after 2, 5, 15, 30, 60 s, at most 10 times per page.
+- **Open.** `GET` the account's copy: fetch it if missing here, take a
+  newer one silently when there are no local edits, conflict when
+  there are. In Trash: the page offers Restore.
+- **List and Trash.** The sidebar adds the account's notebooks that
+  aren't on this device ("in your account"), drops local copies trashed
+  elsewhere (unless edited here), and has a Trash section (Restore,
+  Delete forever). Deleting a synced notebook moves it to Trash; if the
+  account can't be reached it is not deleted.
+- **First sign-in.** `components/sync/import-offer.tsx`: "Add the N
+  notebooks on this device to your account?" Add all / Choose… / Not
+  now. Not now is remembered per account; the account menu keeps "Add N
+  notebooks from this device". Import is insert-if-absent, 20 per call.
+- **Sign-out.** Unsynced changes are pushed first; if that fails the
+  menu offers "Try syncing again" or "Sign out, keep them here". Then
+  this account's synced copies are removed from the browser; unsynced
+  ones stay as local notebooks.
+- **localStorage limits never drop anything silently.** `storage.ts`
+  evicts only an entry the account holds unchanged (`isEvictable`).
+  Over 50 entries otherwise, it keeps them and raises
+  `STORAGE_PRESSURE`; when the browser is full the write fails and does
+  the same. `components/sync/storage-notice.tsx` names the oldest
+  entries, offers a JSON download, and removes them only after that and
+  a click (`tests/storage-evict.test.ts`).
+- **Not yet.** Chats don't sync (next PR); a signed-out Trash in
+  localStorage isn't built (delete still removes at once when signed
+  out); `/notebook` opens the newest *local* notebook.
+
 ## Testing posture
 
 Tests are not exhaustive; the FE is a supporting surface and the loop is
@@ -912,10 +962,10 @@ regression protection.
 ## What this is not
 
 - Not a general BI tool. Charts are of what an answer read, not a free-form chart builder.
-- Not shared or collaborative. One user, one browser, one localStorage scope
-  (sync and share links are designed, not built).
-- Not synced. Sign-in is optional and, for now, only identifies the
-  user to agent-service; notebooks and chats stay in this browser.
+- Not shared or collaborative. One user per notebook; no live
+  co-editing (share links are designed, not built).
+- Chats are not synced yet. Signed-in notebooks are; signed out,
+  everything stays in this browser.
 - Not mobile-optimized for notebook. Landing and `/politicians` (list
   and profiles) are responsive; chat works on a phone (thread + composer,
   no rails); notebook is desktop-first.
