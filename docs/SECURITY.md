@@ -1,4 +1,4 @@
-Last updated: 2026-05-21
+Last updated: 2026-12-17
 
 # Security bars
 
@@ -24,12 +24,24 @@ Last updated: 2026-05-21
 - Secrets are never logged. Structured-logging setup must strip values
   for known sensitive field names.
 
+- Web app secrets live in Vercel's encrypted environment variables
+  (marked Sensitive), which is the web app's secret store. Database
+  credentials (`DATABASE_URL*`, `PG*`) are injected there by the Neon
+  integration. `web/next.config.js` fails the build if a `NEXT_PUBLIC_`
+  name looks like a secret or a database setting.
+
 ## Storage
 
 - Buckets are non-public. No `allUsers` bindings, no public objects.
 - Per-object ACLs are disabled in favour of bucket-level access.
 - IAM bindings are checked in (infrastructure-as-code); ad-hoc console
   grants are forbidden.
+- Postgres (Neon, accounts): reachable only with the credentials above.
+  Its settings are written down in [INFRA](INFRA.md#neon-postgres-web-accounts)
+  and its schema changes are checked-in migrations. All SQL on user data
+  goes through `web/lib/server/repo.ts`, and every statement is scoped to
+  the owner; a structural test enforces it
+  ([web](services/web.md#database-accounts)).
 
 ## Dependencies
 

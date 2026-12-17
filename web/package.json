@@ -8,10 +8,13 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --no-warnings --import ./tests/register.mjs --test tests/*.test.ts"
+    "test": "node --no-warnings --import ./tests/register.mjs --test tests/*.test.ts",
+    "db:migrate": "node --env-file-if-exists=.env.local scripts/db-migrate.mjs",
+    "test:db": "node --no-warnings --import ./tests/register.mjs --test tests/db/*.test.ts"
   },
   "dependencies": {
     "@microsoft/fetch-event-source": "^2.0.1",
+    "@neondatabase/serverless": "1.2.2",
     "@radix-ui/react-dialog": "^1.1.14",
     "@radix-ui/react-scroll-area": "^1.2.9",
     "@radix-ui/react-slot": "^1.2.3",
