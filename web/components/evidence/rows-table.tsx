@@ -87,7 +87,7 @@ export function RowsTable({
     return (
       <div
         className={cn(
-          "rounded-xl border border-dashed border-hairline bg-white/60 px-4 py-8 text-center text-sm text-muted",
+          "border border-dashed border-rule bg-white/60 px-4 py-8 text-center text-sm text-muted",
           className,
         )}
       >
@@ -126,13 +126,13 @@ export function RowsTable({
       )}
     >
       {caption && (
-        <div className="flex items-center justify-between border-b border-hairline bg-surface-soft px-4 py-2 font-mono text-[11px] text-muted">
+        <div className="flex items-center justify-between border-b border-hairline bg-white px-4 py-2 font-mono text-[11px] text-muted">
           {caption}
         </div>
       )}
       <div className="max-h-[420px] overflow-auto">
         <table className="w-full border-collapse text-left text-sm">
-          <thead className="sticky top-0 z-[1] bg-surface-soft">
+          <thead className="sticky top-0 z-[1] bg-surface-soft shadow-[inset_0_-1px_0_var(--rule)]">
             <tr>
               {columns.map((f) => {
                 const active = sort?.column === f.name;
@@ -142,7 +142,7 @@ export function RowsTable({
                     title={f.name}
                     aria-sort={active ? (sort?.desc ? "descending" : "ascending") : undefined}
                     className={cn(
-                      "border-b border-hairline px-3 py-2 text-[11px] font-semibold tracking-wide text-muted",
+                      "px-3 py-2 text-[11px] font-medium tracking-wide text-muted",
                       f.kind === "measure" && "text-right",
                     )}
                   >
@@ -171,7 +171,7 @@ export function RowsTable({
             {visible.map((row, i) => (
               <tr
                 key={i}
-                className="border-b border-hairline/60 last:border-0 hover:bg-surface-soft/60"
+                className="border-b border-hairline last:border-0 hover:bg-red-tint/40"
               >
                 {columns.map((f) => {
                   const text = formatCell(row[f.name], f);
@@ -198,7 +198,7 @@ export function RowsTable({
             ))}
           </tbody>
           {showTotals && (
-            <tfoot className="sticky bottom-0 bg-surface-soft text-[13px] font-semibold text-ink">
+            <tfoot className="sticky bottom-0 bg-white text-[13px] font-semibold text-ink shadow-[inset_0_1px_0_var(--ink)]">
               <tr>
                 {columns.map((f, i) => (
                   <td
