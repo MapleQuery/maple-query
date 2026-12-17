@@ -22,11 +22,13 @@ web/
 │   ├── chat/            # /chat and /chat/[conversationId]
 │   ├── notebook/        # /notebook and /notebook/[notebookId]
 │   ├── sign-in/         # optional sign-in (email one-time code)
+│   ├── account/         # Export all, privacy note, Delete my account
 │   ├── api/mq/          # relay to agent-service (Node runtime)
 │   ├── api/auth/        # Neon Auth proxy; 404 when sign-in is off
 │   ├── api/me/          # who is signed in, for the masthead
 │   ├── api/shares/      # share links: create, list, update copy, revoke
 │   ├── s/[token]/       # a shared notebook, read-only (see "Share links")
+│   ├── api/account/     # delete my account
 │   └── politicians/     # /politicians list + /politicians/[slug] profile
 ├── components/
 │   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …),
@@ -1008,6 +1010,34 @@ makes a read-only link ([design §5](../design/accounts-postgres.md#5-share-link
   stream, so `notFound()` in the page would answer 200. `proxy.ts`
   (matching `/s/*` only) asks `shareIsLive` first and rewrites a revoked,
   trashed or unknown token to the site's 404; all three look the same.
+
+## Account page
+
+`/account` (signed in; linked from the account menu): **Export all**,
+the privacy note (what's stored, where, Trash) and **Delete my
+account**.
+
+- **Export all** (`lib/export-all.ts`) builds one JSON file in the
+  browser from the account API, a document at a time (no single
+  response holds 100 MB): live items, then Trash, then items only on
+  this device; an item with unsynced changes is exported as this
+  device's copy. A failed request fails the export rather than leaving
+  items out.
+- **Delete my account** (type the email to confirm; `POST
+  /api/account/delete`, `lib/server/account-api.ts`):
+  1. mark `app_users.deleted_at`; every account request now answers
+     403 `account_deleting`;
+  2. delete every notebook, chat and share, Trash included;
+  3. delete the Neon Auth user through the Neon management API
+     (`lib/server/neon-admin.ts`; Neon Auth's own `delete-user` is
+     disabled), which needs `NEON_API_KEY`;
+  4. the page removes this account's synced copies (unsynced ones stay)
+     and signs out.
+  Each step is idempotent. If 2 or 3 fails, any later request from that
+  session (`requireUser` → `resolveOwner`) runs them again. The marked
+  `app_users` row stays as a tombstone, so a session the auth server
+  still honours can't start a fresh account under the old id; the daily
+  purge removes tombstones after a day.
 
 ---
 

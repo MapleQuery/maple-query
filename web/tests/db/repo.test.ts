@@ -172,6 +172,30 @@ describe("repo against Postgres", { skip: url ? false : "TEST_DATABASE_URL is no
     assert.equal(gone.length, 0);
   });
 
+  test("account deletion: marked, every row gone (trash and shares too), idempotent; the purge drops the tombstone", async () => {
+    const dave = (await repo.ensureAppUser(`${RUN}dave`)).id;
+    const [n1, n2, c1] = [randomUUID(), randomUUID(), randomUUID()];
+    await repo.put(dave, "notebooks", n1, notebook(n1), "create");
+    await repo.put(dave, "notebooks", n2, notebook(n2), "create");
+    await repo.trash(dave, "notebooks", n2, 1);
+    await repo.put(dave, "conversations", c1, chat(c1, 1), "create");
+    assert.equal((await repo.createShare(dave, n1, sha256Hex(`${RUN}dave-token`), "{}")).status, "ok");
+
+    await repo.beginAccountDeletion(dave);
+    await repo.beginAccountDeletion(dave);
+    const again = await repo.ensureAppUser(`${RUN}dave`);
+    assert.deepEqual(again, { id: dave, deleting: true }, "a session still in use finds the marked row, not a fresh account");
+    assert.deepEqual(await repo.deleteAccountData(dave), { notebooks: 2, conversations: 1, shares: 1 });
+    assert.deepEqual(await repo.deleteAccountData(dave), { notebooks: 0, conversations: 0, shares: 0 });
+    assert.equal(await repo.getSharedNotebook(sha256Hex(`${RUN}dave-token`)), null);
+
+    await db.query(`UPDATE app_users SET deleted_at = now() - interval '2 days' WHERE id = $1`, [dave]);
+    assert.ok((await repo.purgeTrash()).accounts >= 1);
+    assert.equal((await db.query(`SELECT 1 FROM app_users WHERE id = $1`, [dave])).length, 0);
+    // Alice is untouched.
+    assert.equal((await repo.ensureAppUser(`${RUN}alice`)).deleting, false);
+  });
+
   test("import twice gives the same outcome; a changed copy is a conflict", async () => {
     const a = randomUUID();
     const b = randomUUID();

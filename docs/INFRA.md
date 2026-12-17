@@ -80,7 +80,19 @@ the build if a public variable's name contains `DATABASE`, `PG`,
 | `DATABASE_URL_UNPOOLED` | `pnpm db:migrate` only (one direct session for the lock and transactions) |
 | `NEON_AUTH_BASE_URL` | Neon Auth (`web/lib/server/auth.ts`) |
 | `NEON_AUTH_JWKS_URL` | injected; unused (no JWT verification in the app) |
-| `NEON_PROJECT_ID`, `PG*`, `POSTGRES_*`, `NEON_DATA_API_URL`, `VITE_NEON_AUTH_URL` | injected but unused |
+| `NEON_PROJECT_ID` | account deletion (`web/lib/server/neon-admin.ts`), with `NEON_API_KEY` below |
+| `PG*`, `POSTGRES_*`, `NEON_DATA_API_URL`, `VITE_NEON_AUTH_URL` | injected but unused |
+
+**Not injected:** `NEON_API_KEY`, a **project-scoped** Neon API key
+(name `maplequery-account-delete`, project `red-sun-68353564` only),
+added 2026-12-17 to Vercel **Production** only, **Sensitive**. Used
+only by `web/lib/server/neon-admin.ts` to delete a Neon Auth user when
+an account is deleted (Neon Auth's session API won't). Optional
+`NEON_BRANCH_ID` (else the project's default branch). Previews and
+local dev don't have it: there, Delete my account removes all the data,
+then reports that removing the sign-in didn't finish, and each later
+request from that session retries. Rotate it in the Neon console
+(Project settings → API keys) and replace the Vercel value.
 
 ### Neon Auth settings (branch `main`)
 

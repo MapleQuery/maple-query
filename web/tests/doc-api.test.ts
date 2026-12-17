@@ -24,7 +24,7 @@ function fakeRepo(over: Partial<Record<keyof Repo, (...a: unknown[]) => unknown>
     deleteForever: async () => true,
     importDocs: async (_o: unknown, _k: unknown, items: unknown) =>
       (items as { id: string }[]).map((i) => ({ id: i.id, result: "imported", revision: 1 })),
-    purgeTrash: async () => ({ notebooks: 1, conversations: 0 }),
+    purgeTrash: async () => ({ notebooks: 1, conversations: 0, accounts: 0 }),
     ...over,
   };
   const repo = new Proxy(base, {
@@ -201,5 +201,5 @@ test("cron: refuses without the secret, with a wrong one, and when unset; purges
     { secret, repo: () => repo },
   );
   assert.equal(ok.status, 200);
-  assert.deepEqual(await ok.json(), { deleted: { notebooks: 1, conversations: 0 } });
+  assert.deepEqual(await ok.json(), { deleted: { notebooks: 1, conversations: 0, accounts: 0 } });
 });

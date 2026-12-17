@@ -449,17 +449,43 @@ export function createRepo(db: Db) {
     },
 
     /**
+     * Account deletion, step 1 (docs/design §6): mark the account. From
+     * here every request answers 403 `account_deleting` and finishes the
+     * deletion (lib/server/account-api.ts). Idempotent: keeps the first time.
+     */
+    async beginAccountDeletion(ownerId: string): Promise<void> {
+      await db.query(`UPDATE app_users SET deleted_at = coalesce(deleted_at, now()) WHERE id = $1`, [ownerId]);
+    },
+
+    /**
+     * Account deletion, step 2: every notebook, chat and share, trashed
+     * ones included (account deletion skips the Trash). The marked
+     * app_users row stays as a tombstone, so a session the auth server
+     * still honours can't start a fresh account under the same id before
+     * step 3; the purge removes it a day later. Idempotent.
+     */
+    async deleteAccountData(ownerId: string): Promise<{ notebooks: number; conversations: number; shares: number }> {
+      const sh = await db.query(`DELETE FROM shares WHERE owner_id = $1 RETURNING notebook_id`, [ownerId]);
+      const nb = await db.query(`DELETE FROM notebooks WHERE owner_id = $1 RETURNING id`, [ownerId]);
+      const cv = await db.query(`DELETE FROM conversations WHERE owner_id = $1 RETURNING id`, [ownerId]);
+      return { notebooks: nb.length, conversations: cv.length, shares: sh.length };
+    },
+
+    /**
      * ALLOWLISTED (no owner): the daily trash purge. Deletes only by age, so
      * a second run the same day deletes nothing.
      */
-    async purgeTrash(): Promise<{ notebooks: number; conversations: number }> {
+    async purgeTrash(): Promise<{ notebooks: number; conversations: number; accounts: number }> {
       const nb = await db.query(
         `DELETE FROM notebooks WHERE deleted_at < now() - interval '${TRASH_DAYS} days' RETURNING id`,
       );
       const cv = await db.query(
         `DELETE FROM conversations WHERE deleted_at < now() - interval '${TRASH_DAYS} days' RETURNING id`,
       );
-      return { notebooks: nb.length, conversations: cv.length };
+      // Tombstones of deleted accounts (deleteAccountData), after a day:
+      // long past the 5-minute session cookie cache.
+      const ac = await db.query(`DELETE FROM app_users WHERE deleted_at < now() - interval '1 day' RETURNING id`);
+      return { notebooks: nb.length, conversations: cv.length, accounts: ac.length };
     },
   };
 }
