@@ -296,3 +296,42 @@ test("exports draw the edited chart, and a ragged answer table stays square", ()
     if (n.kind === "table") for (const r of n.rows) assert.equal(r.length, n.columns.length);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Guards: the editor offers only what is honest for these numbers
+// ---------------------------------------------------------------------------
+
+test("% is offered only for percentages; a stored % on dollars draws as dollars", async () => {
+  const { numberFormatsFor } = await import("../lib/chart-editor");
+  const { chart, block } = edited("travel-ckan", {});
+  const opts = editorOptions(chart, block.overrides);
+  const pct = opts.numberFormats.find((f) => f.value === "percent")!;
+  assert.equal(chart.model.unit, "cad");
+  assert.equal(pct.enabled, false);
+  assert.match(pct.reason ?? "", /dollars/);
+  assert.equal(numberFormatsFor("percent").find((f) => f.value === "percent")?.enabled, true);
+  // A notebook saved with the old, unguarded "%" on dollars.
+  const forced = edited("travel-ckan", { numberFormat: "percent" });
+  assert.equal(forced.chart.model.numberFormat, "auto");
+  assert.doesNotMatch(renderChartSvg(forced.chart.model), /\d%/);
+});
+
+test("sorting a line by value is disabled, with the reason", () => {
+  const { chart, block } = edited("statcan", {});
+  assert.equal(chart.model.type, "line");
+  const opts = editorOptions(chart, block.overrides);
+  assert.equal(opts.sort.enabled, false);
+  assert.match(opts.sort.reason ?? "", /time order/);
+  const bars = edited("travel-ckan", {});
+  assert.equal(editorOptions(bars.chart, bars.block.overrides).sort.enabled, true);
+});
+
+test("Show offers 3, 5, 10 and All; smallest first reads First N", () => {
+  const big = edited("travel-ckan", { topN: 0 });
+  const opts = editorOptions(big.chart, big.block.overrides);
+  assert.deepEqual(opts.topOptions, [3, 5, 10].filter((n) => n < big.chart.model.totalGroups));
+  assert.equal(opts.topWord, "Top");
+  const asc = edited("travel-ckan", { sort: "asc", topN: 3 });
+  assert.equal(editorOptions(asc.chart, asc.block.overrides).topWord, "First");
+  assert.equal(asc.chart.model.categories.length, 3);
+});

@@ -40,13 +40,13 @@ import {
   toNumber,
   type FieldProfile,
 } from "./fields";
-import { CHART_THEME, seriesColor } from "./chart-theme";
+import { CHART_THEME, seriesColor, type PaletteName } from "./chart-theme";
 import {
-  formatAs,
   formatExact,
   formatPeriod,
   formatTicksAs,
   niceTicks,
+  valueFormatter,
   type NumberFormat,
   type Unit,
 } from "./number-format";
@@ -144,6 +144,11 @@ export interface ChartOverrides {
   /** Numbers drawn together, chosen by hand: lines, stacked parts or
    * side-by-side bars. Absent: the inferred series. */
   series?: string[];
+  /** Only rows whose `column` holds one of `values`: one record type
+   * ("travel") out of a table that mixes several (salary, travel). */
+  where?: { column: string; values: string[] };
+  /** Colour preset (`lib/chart-theme.ts`). Absent: the standard order. */
+  palette?: PaletteName;
 }
 
 // ---------------------------------------------------------------------------
@@ -153,13 +158,67 @@ export interface ChartOverrides {
 /** Bars past this stop being a comparison and start being a table. */
 const MAX_BARS = 12;
 const DEFAULT_TOP = 10;
-/** Years as columns: short labels, so more fit. */
-const MAX_TIME_BARS = 24;
-const MAX_LINE_POINTS = 60;
+/** Periods as columns or points. A period axis is never trimmed by
+ * switching form: a line of 35 months stays 35 columns. Past this, the
+ * chart says how many it shows and offers the rest. */
+const MAX_TIME_POINTS = 120;
+/** "All" on a chart of names: past this many bars it is a list. */
+const MAX_ALL_BARS = 60;
 /** More categories than this is a list, not something to chart. */
 const MAX_CATEGORY_DISTINCT = 40;
 /** Categorical slots; a seventh series is not drawn. */
 export const MAX_SERIES = 6;
+
+// ---------------------------------------------------------------------------
+// Record types: rows that must not be added together
+// ---------------------------------------------------------------------------
+
+/** Columns that say what kind of record a row is. Rows of different
+ * kinds (a salary beside a travel claim, kilograms beside dollars) do
+ * not add up, whatever the number column says. */
+const KIND_COLUMN = /^(record_type|record_kind|entry_type|expense_type|expenditure_type|transaction_type|measure|measure_type|uom|unit|units|unit_of_measure)$/i;
+
+export interface MixedKinds {
+  column: string;
+  /** Distinct values, most rows first. */
+  values: { value: string; rows: number }[];
+}
+
+/** The rows a chart may draw: the `where` filter applied. */
+export function filterRows(rows: Record<string, unknown>[], overrides?: ChartOverrides): Record<string, unknown>[] {
+  const w = overrides?.where;
+  if (!w || w.values.length === 0 || !rows.some((r) => w.column in r)) return rows;
+  const keep = new Set(w.values);
+  return rows.filter((r) => keep.has(cellText(r[w.column])));
+}
+
+/**
+ * The record types these rows mix, if they mix any, ignoring cumulative
+ * rows (they are left out of sums anyway). Null when every row is the
+ * same kind or the chart groups by the kind itself.
+ */
+export function mixedKinds(rows: Record<string, unknown>[], categoryColumn?: string): MixedKinds | null {
+  const first = rows[0];
+  if (!first) return null;
+  const column = Object.keys(first).find((k) => KIND_COLUMN.test(k) && k !== categoryColumn);
+  if (!column) return null;
+  const counts = new Map<string, number>();
+  for (const r of rows) {
+    if (r.is_cumulative === true) continue;
+    const v = cellText(r[column]);
+    if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  if (counts.size < 2) return null;
+  return {
+    column,
+    values: Array.from(counts, ([value, n]) => ({ value, rows: n })).sort((a, b) => b.rows - a.rows),
+  };
+}
+
+/** "travel_annual_total" → "travel annual total". */
+export function kindLabel(value: string): string {
+  return value.replace(/[_-]+/g, " ").trim();
+}
 
 // ---------------------------------------------------------------------------
 // Choosing what to plot
@@ -241,6 +300,7 @@ export function categoryOptions(
       const bucket = timeBucket(f);
       add(bucket, true);
       add(derivedKey(bucket.startsWith("fiscal") ? "year" : "fiscal_year", f.name), false);
+      add(derivedKey("quarter", f.name), false);
     } else {
       add(f.name, true);
     }
@@ -464,10 +524,11 @@ export function availableTypes(
  * over it. Shared by the on-screen block and every export.
  */
 export function resolveChartSpec(
-  rows: Record<string, unknown>[],
+  allRows: Record<string, unknown>[],
   overrides?: ChartOverrides,
   ctx?: ChartContext,
 ): ChartSpec | null {
+  const rows = filterRows(allRows, overrides);
   if (rows.length === 0) return null;
   // A stored override outlives the run that produced it: re-running a
   // block against a reworded question returns different columns, and a
@@ -607,6 +668,12 @@ export interface ChartModel {
   annotations: ChartAnnotation[];
   legendPosition: "top" | "bottom";
   categoryAxisLabel: string;
+  /** Set when different kinds of record would be added into one group. */
+  mixedKinds?: MixedKinds;
+  /** The record-type filter in force, for the notes. */
+  where?: { column: string; values: string[] };
+  /** True when "All" still cannot show every group (past the hard cap). */
+  capped: boolean;
 }
 
 /** "Contract value", "Total contract value", "Average salary", "Number of records". */
@@ -629,12 +696,13 @@ export function valueLabelFor(
 }
 
 export function buildChartModel(
-  rows: Record<string, unknown>[],
+  allRows: Record<string, unknown>[],
   spec: ChartSpec,
   overrides: ChartOverrides = {},
   ctx?: ChartContext,
 ): ChartModel {
   const counting = spec.aggregate === "count" || spec.valueColumn === COUNT_COLUMN;
+  const rows = filterRows(allRows, overrides);
   const deduped = latestAmendments(rows);
   // Cumulative records (a year-to-date total beside the monthly ones)
   // would double count in any sum.
@@ -647,7 +715,7 @@ export function buildChartModel(
   const allSeries = allKeys.map((key, i) => ({
     key,
     label: columnLabel(key, ctx),
-    color: seriesColor(i),
+    color: seriesColor(i, overrides.palette),
     hidden: allKeys.length > 1 && hidden.has(key),
   }));
   // At least one series stays: hiding the last would draw nothing.
@@ -730,12 +798,15 @@ export function buildChartModel(
     parsed.sort((a, b) => a.order - b.order);
   }
 
-  const cap =
-    spec.type === "line" ? MAX_LINE_POINTS : temporal ? MAX_TIME_BARS : MAX_BARS;
+  // The same cap whatever the form, so switching line → column never
+  // drops periods. Names default to a top ten past twelve bars; "All"
+  // draws up to MAX_ALL_BARS. Every cap is said on the chart, with the
+  // control that lifts it.
+  const cap = temporal ? MAX_TIME_POINTS : MAX_ALL_BARS;
   const requested = overrides.topN;
   const topN =
     requested === undefined
-      ? temporal || parsed.length <= cap
+      ? temporal || parsed.length <= MAX_BARS
         ? 0
         : DEFAULT_TOP
       : requested;
@@ -752,6 +823,14 @@ export function buildChartModel(
     partial ? "in progress" : ctx?.flags?.[key];
 
   const multi = visible.length > 1;
+  // One kind of record picked out of several: the title says which.
+  const kind = overrides.where?.values.length === 1 && rows !== allRows ? kindLabel(overrides.where.values[0]) : "";
+  const autoValueLabel = kind
+    ? `${kind.charAt(0).toUpperCase()}${kind.slice(1)}: ${valueLabelFor(spec, combined, ctx).toLowerCase()}`
+    : valueLabelFor(spec, combined, ctx);
+  // Kinds of record summed into one group: drawn nowhere (see
+  // `resolveChart`), offered as a choice instead.
+  const mixed = !counting && combinedKinds(kept, spec.categoryColumn);
   return {
     type: spec.type,
     orientation: overrides.orientation ?? (temporal ? "vertical" : "horizontal"),
@@ -769,14 +848,14 @@ export function buildChartModel(
     })),
     allSeries,
     unit,
-    valueLabel: overrides.valueLabel?.trim() || valueLabelFor(spec, combined, ctx),
+    valueLabel: overrides.valueLabel?.trim() || autoValueLabel,
     categoryLabel,
     // A unitless series named for itself needs no axis caption: the
     // title already says "Canada · Food".
     axisLabel:
       overrides.axisLabel ??
       (() => {
-        const vl = overrides.valueLabel?.trim() || valueLabelFor(spec, combined, ctx);
+        const vl = overrides.valueLabel?.trim() || autoValueLabel;
         return unit === "number" && allSeries.some((s) => s.label === vl) ? "" : defaultAxisLabel(unit, vl);
       })(),
     omitted: parsed.length - shown.length,
@@ -795,12 +874,42 @@ export function buildChartModel(
     totalGroups: parsed.length,
     filteredOut,
     aggregate: counting ? "count" : spec.aggregate,
-    numberFormat: overrides.numberFormat ?? "auto",
+    // "%" only on percentages: dollars read as percent printed
+    // "20471437366%". A stored "%" on other units falls back to auto.
+    numberFormat: overrides.numberFormat === "percent" && unit !== "percent" ? "auto" : (overrides.numberFormat ?? "auto"),
     highlight: overrides.highlight && shown.some((g) => g.key === overrides.highlight) ? overrides.highlight : undefined,
     annotations: (overrides.annotations ?? []).filter((a) => a.text.trim() && shown.some((g) => g.key === a.category)),
     legendPosition: overrides.legendPosition ?? "top",
     categoryAxisLabel: overrides.categoryAxisLabel?.trim() ?? "",
+    mixedKinds: mixed || undefined,
+    where: overrides.where && overrides.where.values.length > 0 && rows !== allRows ? overrides.where : undefined,
+    capped: shown.length < parsed.length && limit === cap && (topN === 0 || topN > cap),
   };
+}
+
+/** Record kinds that would be added together inside one group. */
+function combinedKinds(rows: Record<string, unknown>[], categoryColumn: string): MixedKinds | false {
+  const mixed = mixedKinds(rows, categoryColumn);
+  if (!mixed) return false;
+  const byGroup = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const g = englishPart(cellText(cellValue(r, categoryColumn)));
+    if (!g) continue;
+    const set = byGroup.get(g) ?? new Set<string>();
+    set.add(cellText(r[mixed.column]));
+    byGroup.set(g, set);
+  }
+  return Array.from(byGroup.values()).some((s) => s.size > 1) ? mixed : false;
+}
+
+/** Every value label in one chart written at one precision. Stacked
+ * totals count too: they are printed at the bar ends. */
+export function modelFormatter(model: ChartModel): (v: number) => string {
+  const values = model.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  if (model.type === "stacked") {
+    model.categories.forEach((_, i) => values.push(model.series.reduce((a, s) => a + (s.values[i] ?? 0), 0)));
+  }
+  return valueFormatter(values, model.unit, model.numberFormat);
 }
 
 /** "Canadian dollars", "Percent", or what the numbers are. */
@@ -823,6 +932,9 @@ export function defaultTitle(model: ChartModel): string {
  */
 export function modelNotes(model: ChartModel): string[] {
   const notes: string[] = [];
+  if (model.where) {
+    notes.push(`Only ${model.where.values.map(kindLabel).join(", ")} records (${fieldLabel(model.where.column).toLowerCase()}).`);
+  }
   if (model.omitted > 0) {
     notes.push(
       `Showing ${model.categories.length} of ${model.totalGroups} ${model.temporal ? "periods" : "groups"}.`,
@@ -1072,7 +1184,7 @@ export function renderChartSvg(model: ChartModel, options: RenderOptions = {}): 
   );
 }
 
-function altText(model: ChartModel, title?: string): string {
+export function altText(model: ChartModel, title?: string): string {
   const form =
     model.type === "line" ? "Line chart" : model.type === "stacked" ? "Stacked bar chart" : "Bar chart";
   const first = model.categories[0]?.label;
@@ -1165,10 +1277,11 @@ function horizontalBars(model: ChartModel, width: number): Part {
   const totals = categories.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
   const endValues = stacked ? totals : categories.map((_, i) => series[0].values[i] ?? 0);
 
+  const fmt = modelFormatter(model);
   const valueText = (i: number, s?: ChartSeries): string => {
     const v = s ? s.values[i] : endValues[i];
     if (v === null || v === undefined) return "";
-    return `${formatAs(v, unit, model.numberFormat)}${categories[i].flag ? "*" : ""}`;
+    return `${fmt(v)}${categories[i].flag ? "*" : ""}`;
   };
   const valueGutter = model.showValues
     ? Math.max(
@@ -1277,26 +1390,61 @@ function horizontalBars(model: ChartModel, width: number): Part {
   return { body: parts.join(""), height };
 }
 
-/** Category labels along a horizontal axis, thinned so they never collide. */
+/**
+ * Period labels along a horizontal axis, thinned to a regular step so
+ * they never collide. The highlighted period is always labelled; its
+ * neighbours give way.
+ */
 function xLabels(
   labels: string[],
   xAt: (i: number) => number,
   y: number,
   plotLeft: number,
   plotRight: number,
+  mark = -1,
 ): string[] {
   const widest = Math.max(...labels.map((l) => textWidth(l, 11))) + 10;
   const band = labels.length > 1 ? (xAt(labels.length - 1) - xAt(0)) / (labels.length - 1) : widest;
   const step = Math.max(1, Math.ceil(widest / Math.max(1, band)));
-  const out: string[] = [];
   const last = labels.length - 1;
-  labels.forEach((l, i) => {
-    // Always the last period; otherwise every `step`th counting back from it.
-    if ((last - i) % step !== 0) return;
+  // Always the last period; otherwise every `step`th counting back from it.
+  let shown = labels.map((_, i) => (last - i) % step === 0);
+  if (mark >= 0 && !shown[mark]) {
+    shown = shown.map((on, i) => on && Math.abs(i - mark) * band >= (textWidth(labels[i], 11) + textWidth(labels[mark], 11)) / 2 + 6);
+    shown[mark] = true;
+  }
+  // An edge label is anchored to stay inside the plot, which moves it
+  // toward its neighbour: drop any label that would then touch one
+  // already placed. The highlighted and the last period place first.
+  const placed: [number, number][] = [];
+  const out: string[] = [];
+  const order = labels.map((_, i) => i).filter((i) => shown[i]);
+  order.sort((a, b) => (b === mark ? 1 : 0) - (a === mark ? 1 : 0) || b - a);
+  for (const i of order) {
+    const l = labels[i];
     const x = xAt(i);
-    const anchor = x - textWidth(l, 11) / 2 < plotLeft - 4 ? "start" : x + textWidth(l, 11) / 2 > plotRight + 4 ? "end" : "middle";
-    out.push(text(x, y, l, { size: 11, anchor, numeric: true }));
-  });
+    const w = textWidth(l, 11);
+    const anchor = x - w / 2 < plotLeft - 4 ? "start" : x + w / 2 > plotRight + 4 ? "end" : "middle";
+    const left = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+    if (placed.some(([a, b]) => left < b + 6 && left + w > a - 6)) continue;
+    placed.push([left, left + w]);
+    out.push(text(x, y, l, { size: 11, anchor, numeric: true, ...(i === mark ? { fill: T.ink, weight: 600 } : {}) }));
+  }
+  return out;
+}
+
+/** Name labels under columns: each wrapped to at most two lines inside
+ * its own column, or null when one will not fit (the chart then draws
+ * bars across instead, where names have room). */
+function columnLabelLines(labels: string[], band: number): string[][] | null {
+  const room = band - 6;
+  if (room < 24) return null;
+  const out: string[][] = [];
+  for (const l of labels) {
+    const lines = wrapText(l, 11, room);
+    if (lines.length > 2 || lines.some((x) => textWidth(x, 11) > room)) return null;
+    out.push(lines);
+  }
   return out;
 }
 
@@ -1317,11 +1465,17 @@ function yAxis(
 
 function verticalBars(model: ChartModel, width: number): Part {
   const { categories, series, unit } = model;
+  const fmt = modelFormatter(model);
   // Value labels only when every one fits its column; on a narrow
   // screen they would run together, and the y axis already reads.
   const tickLeft = 56;
   const roughBand = (width - tickLeft) / Math.max(1, categories.length);
-  const labelW = (v: number | null, flag?: string) => (v === null ? 0 : textWidth(`${formatAs(v, unit, model.numberFormat)}${flag ? "*" : ""}`, 11));
+  // Names that do not fit under their columns are never dropped or
+  // overlapped: the chart turns to bars across, as on screen, in the
+  // PNG, the SVG and the documents alike.
+  const nameLines = model.temporal ? null : columnLabelLines(categories.map((c) => c.label), roughBand - 8);
+  if (!model.temporal && !nameLines) return horizontalBars({ ...model, orientation: "horizontal" }, width);
+  const labelW = (v: number | null, flag?: string) => (v === null ? 0 : textWidth(`${fmt(v)}${flag ? "*" : ""}`, 11));
   const fits = series.length === 1 || model.type === "stacked"
     ? categories.every((c, i) => labelW(model.type === "stacked" ? series.reduce((a, x) => a + (x.values[i] ?? 0), 0) : series[0].values[i], c.flag) <= roughBand - 6)
     : false;
@@ -1361,7 +1515,7 @@ function verticalBars(model: ChartModel, width: number): Part {
         parts.push(`<g>${tip(c.label, s, s.values[i], unit, true, c.flag)}${barRect(xMid(i) - groupW / 2, y0 + (j === last ? 0 : 2), groupW, h, fill, "up", j === last)}</g>`);
       });
       if (showValues) {
-        parts.push(text(xMid(i), yAt(acc) - 6, `${formatAs(totals[i], unit, model.numberFormat)}${c.flag ? "*" : ""}`, { size: 11, fill: T.ink, anchor: "middle", numeric: true }));
+        parts.push(text(xMid(i), yAt(acc) - 6, `${fmt(totals[i])}${c.flag ? "*" : ""}`, { size: 11, fill: T.ink, anchor: "middle", numeric: true }));
       }
       return;
     }
@@ -1377,7 +1531,7 @@ function verticalBars(model: ChartModel, width: number): Part {
       parts.push(`<g>${tip(c.label, s, v, unit, n > 1, c.flag)}${barRect(x, y0, each, h, fill, v < 0 ? "down" : "up")}</g>`);
       if (showValues && n === 1) {
         parts.push(
-          text(x + each / 2, v < 0 ? yAt(v) + 14 : y0 - 6, `${formatAs(v, unit, model.numberFormat)}${c.flag ? "*" : ""}`, {
+          text(x + each / 2, v < 0 ? yAt(v) + 14 : y0 - 6, `${fmt(v)}${c.flag ? "*" : ""}`, {
             size: 11,
             fill: T.ink,
             anchor: "middle",
@@ -1397,12 +1551,23 @@ function verticalBars(model: ChartModel, width: number): Part {
     const x = anchor === "start" ? xMid(i) - groupW / 2 : anchor === "end" ? xMid(i) + groupW / 2 : xMid(i);
     parts.push(text(x, y, truncateToWidth(note, 11, room), { ...NOTE_STYLE, anchor }));
   });
-  parts.push(...xLabels(categories.map((c) => c.label), xMid, top + plotH + 16, left, left + plotW));
+  const marked = model.highlight ? categories.findIndex((c) => c.key === model.highlight) : -1;
+  if (nameLines) {
+    nameLines.forEach((lines, i) =>
+      lines.forEach((line, k) =>
+        parts.push(text(xMid(i), top + plotH + 16 + k * 13, line, { size: 11, anchor: "middle", ...(i === marked ? { fill: T.ink, weight: 600 } : {}) })),
+      ),
+    );
+    const extra = nameLines.some((l) => l.length > 1) ? 13 : 0;
+    return withCategoryCaption(model, parts, top + plotH + 22 + extra, left + plotW / 2);
+  }
+  parts.push(...xLabels(categories.map((c) => c.label), xMid, top + plotH + 16, left, left + plotW, marked));
   return withCategoryCaption(model, parts, top + plotH + 22, left + plotW / 2);
 }
 
 function lineChart(model: ChartModel, width: number): Part {
   const { categories, series, unit } = model;
+  const fmt = modelFormatter(model);
   const plotH = PLOT_HEIGHT[model.size];
   const caption = model.axisLabel ? 18 : 0;
   const top = caption + 10 + (categories.some((c) => annotationFor(model, c)) ? 16 : 0);
@@ -1428,8 +1593,8 @@ function lineChart(model: ChartModel, width: number): Part {
     const v = i >= 0 ? (s.values[i] as number) : 0;
     const flag = i >= 0 && categories[i].flag ? "*" : "";
     return series.length === 1
-      ? `${formatAs(v, unit, model.numberFormat)}${flag}`
-      : `${truncateToWidth(s.label, 12, 150)} ${formatAs(v, unit, model.numberFormat)}${flag}`;
+      ? `${fmt(v)}${flag}`
+      : `${truncateToWidth(s.label, 12, 150)} ${fmt(v)}${flag}`;
   };
   const right = Math.max(...series.map((s) => textWidth(endLabel(s), 12))) + 14;
   const plotW = Math.max(60, width - left - right);
@@ -1463,7 +1628,7 @@ function lineChart(model: ChartModel, width: number): Part {
     series.forEach((s) => {
       s.values.forEach((v, i) => {
         if (v === null || i === lastIdx(s)) return;
-        parts.push(text(xAt(i), yAt(v) - 8, formatAs(v, unit, model.numberFormat), { size: 10, fill: T.body, anchor: "middle", numeric: true }));
+        parts.push(text(xAt(i), yAt(v) - 8, fmt(v), { size: 10, fill: T.body, anchor: "middle", numeric: true }));
       });
     });
   }
@@ -1512,7 +1677,7 @@ function lineChart(model: ChartModel, width: number): Part {
       text(x, yAt(v) - 18, truncateToWidth(note, 11, 180), { ...NOTE_STYLE, anchor }),
     );
   });
-  parts.push(...xLabels(categories.map((c) => c.label), xAt, top + plotH + 18, left, left + plotW));
+  parts.push(...xLabels(categories.map((c) => c.label), xAt, top + plotH + 18, left, left + plotW, marked));
   return withCategoryCaption(model, parts, top + plotH + 24, left + plotW / 2);
 }
 

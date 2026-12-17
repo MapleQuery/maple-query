@@ -1,26 +1,55 @@
 import { citedSources, sourceCitation } from "@/lib/turn-to-block";
-import { renderChartSvg, svgToDataUri } from "@/lib/chart";
-import { exportableBlocks, resolveChart } from "@/lib/notebook";
+import { altText } from "@/lib/chart";
+import { exportableBlocks, resolveChart, type ResolvedChart } from "@/lib/notebook";
 import { answerText, EDITED_NOTE, isAnswerEdited, originalAnswerText } from "@/lib/answer-edit";
+import { documentTitle, preparedLine, readableMoney, withoutArithmetic } from "@/lib/report";
 import type { StoredNotebook, StoredNotebookBlockChart } from "@/lib/storage";
 import type { DatasetTitleMap } from "@/lib/dataset-titles";
+import { slugify } from "./download";
+
+/** A chart the Markdown refers to, saved beside it as a PNG. */
+export interface MarkdownChart {
+  blockId: string;
+  file: string;
+  chart: ResolvedChart;
+}
+
+/**
+ * The charts a Markdown export refers to, in order, with the file name
+ * each is saved under: "<notebook>-chart-1.png". The export references
+ * these files; it carries no image data itself.
+ */
+export function markdownCharts(nb: StoredNotebook): MarkdownChart[] {
+  const base = slugify(documentTitle(nb));
+  const out: MarkdownChart[] = [];
+  for (const b of exportableBlocks(nb)) {
+    if (b.type !== "chart") continue;
+    const chart = resolveChart(b, nb.blocks);
+    if (!chart || chart.model.type === "table") continue;
+    out.push({ blockId: b.id, file: `${base}-chart-${out.length + 1}.png`, chart });
+  }
+  return out;
+}
 
 /**
  * Concatenate the notebook into a single Markdown document.
  *
  * Layout:
+ *   - Title, then "Prepared <date>"
  *   - Prose blocks → their markdown verbatim
  *   - Query blocks →
  *       ### <question>
- *       _Scoped to: <datasets>_   (only when the block is scoped)
- *       <assistant text>
+ *       <assistant text, without the agent's "Arithmetic:" working>
  *       ```sql
  *       <sql>
  *       ```
- *       | col1 | col2 |
- *       | ---- | ---- |
- *       | v1   | v2   |
  *       *Sources: <datasets>*
+ *   - Chart blocks → title, `![alt text](<notebook>-chart-N.png)`, notes
+ *
+ * The raw tool rows are not printed: the answer's own table and the
+ * charts carry the figures, and the rows live in the notebook's data
+ * view. Charts are PNG files saved next to the .md (see
+ * `markdownCharts`), not base64 data in the text.
  *
  * Datasets are named by title where one is known — a reader of the
  * exported report has no way to look a UUID up. `titles` is the shared
@@ -34,12 +63,12 @@ export function exportNotebookAsMarkdown(
   // not the document. They are left out entirely rather than dimmed or
   // appended — an export is the finished piece.
   const blocks = exportableBlocks(nb);
+  const chartFiles = new Map(markdownCharts(nb).map((c) => [c.blockId, c.file]));
 
-  // No "exported at" line: a timestamp is metadata about the act of
-  // exporting rather than part of the piece, and it dates a document
-  // that is about to be edited anyway.
   const parts: string[] = [];
-  parts.push(`# ${nb.title || "Untitled notebook"}`);
+  parts.push(`# ${documentTitle(nb)}`);
+  parts.push("");
+  parts.push(`_${preparedLine()}_`);
   parts.push("");
 
   for (const b of blocks) {
@@ -50,7 +79,7 @@ export function exportNotebookAsMarkdown(
       // Resolved against every block, not just the exported ones: a
       // chart of a hidden query still belongs in the document if the
       // author put it there. Hiding the working-out is the point.
-      const chart = chartMarkdown(b, nb);
+      const chart = chartMarkdown(b, nb, chartFiles.get(b.id));
       if (chart) {
         parts.push(chart);
         parts.push("");
@@ -59,7 +88,7 @@ export function exportNotebookAsMarkdown(
       const name = (id: string): string =>
         b.result?.packageTitles?.[id] ?? titles?.[id] ?? id;
       parts.push(`### ${b.question || "(empty query)"}`);
-      const answer = answerText(b).trim();
+      const answer = proseForExport(answerText(b)).trim();
       if (answer) {
         parts.push(answer);
         parts.push("");
@@ -68,10 +97,6 @@ export function exportNotebookAsMarkdown(
         parts.push("```sql");
         parts.push(b.result.sql.trim());
         parts.push("```");
-        parts.push("");
-      }
-      if (b.result?.rows && b.result.rows.length > 0) {
-        parts.push(rowsToMarkdownTable(b.result.rows.slice(0, 20)));
         parts.push("");
       }
       const cited = [
@@ -94,19 +119,34 @@ export function exportNotebookAsMarkdown(
 }
 
 /**
- * The block's chart as a Markdown image, or "" when it has none.
- *
- * An `![](data:image/svg+xml;base64,…)` image rather than inline SVG,
- * because the export is rendered by `react-markdown` with no raw-HTML
- * plugin: ordinary image syntax needs none. It draws from the same
- * `resolveChartSpec` the block does, so the report cannot show a
- * different chart from the screen.
- *
- * A viewer that refuses data URIs (GitHub strips them) shows no image
- * and still gets the table immediately below — the chart is an addition
- * to the export, never the only copy of the numbers.
+ * An answer as a document reads it: no "Arithmetic:" working, large
+ * dollar figures in words in running text (tables keep their figures),
+ * and a run of citations as "([A](…); [B](…))" rather than "[A][B]".
  */
-function chartMarkdown(block: StoredNotebookBlockChart, nb: StoredNotebook): string {
+export function proseForExport(markdown: string): string {
+  return withoutArithmetic(markdown)
+    .split("\n")
+    .map((line) => (/^\s*\|/.test(line) ? line : readableMoney(citationRuns(line))))
+    .join("\n");
+}
+
+const CITATION = /\[\[([^\]]+)\]\(([^)\s]+)\)\]/g;
+
+function citationRuns(line: string): string {
+  return line.replace(/(?:\s*\[\[[^\]]+\]\([^)\s]+\)\])+/g, (run, offset: number) => {
+    const links = Array.from(run.matchAll(CITATION)).map((m) => `[${m[1]}](${m[2]})`);
+    const lead = offset === 0 ? "" : " ";
+    return `${lead}(${links.join("; ")})`;
+  });
+}
+
+/**
+ * The block's chart in Markdown, or "" when it has none: its title, an
+ * image reference to the PNG saved beside the document (with alt text
+ * that says what the chart shows), and its notes and source line. A
+ * chart drawn as a table is a Markdown table.
+ */
+function chartMarkdown(block: StoredNotebookBlockChart, nb: StoredNotebook, file: string | undefined): string {
   const chart = resolveChart(block, nb.blocks);
   if (!chart) return "";
   const caption = [...chart.notes, chart.source].map((l) => `_${l}_`).join("  \n");
@@ -119,11 +159,10 @@ function chartMarkdown(block: StoredNotebookBlockChart, nb: StoredNotebook): str
     });
     return `${head}\n\n${rowsToMarkdownTable(rows)}\n\n${caption}`;
   }
-  const svg = renderChartSvg(chart.model, { width: 720 });
-  if (!svg) return "";
-  // Brackets and parens would terminate the image syntax early.
-  const alt = chart.title.replace(/[[\]()]/g, "");
-  return `${head}\n\n![${alt}](${svgToDataUri(svg)})\n\n${caption}`;
+  if (!file) return "";
+  // Brackets would end the alt text early.
+  const alt = altText(chart.model, chart.title).replace(/[[\]]/g, "");
+  return `${head}\n\n![${alt}](${file})\n\n${caption}`;
 }
 
 function rowsToMarkdownTable(rows: Record<string, unknown>[]): string {

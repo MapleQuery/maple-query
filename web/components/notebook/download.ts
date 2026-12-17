@@ -7,21 +7,28 @@ import { chartCsv, renderChartSvg } from "@/lib/chart";
 import type { ResolvedChart } from "@/lib/notebook";
 import { rasterizeSvg } from "@/lib/report";
 
+/**
+ * A file name from a title: lower case, hyphens, at most 100 characters,
+ * cut between words (never mid-word, never with "…").
+ */
 export function slugify(title: string, fallback = "notebook"): string {
-  const safe = (title || fallback)
+  let safe = (title || fallback)
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/…/g, "")
     .replace(/[^a-z0-9-]+/gi, "-")
     .replace(/^-+|-+$/g, "")
-    .toLowerCase()
-    .slice(0, 80);
+    .toLowerCase();
+  if (safe.length > 100) safe = safe.slice(0, 101).replace(/-[^-]*$/, "");
   return safe || fallback;
 }
 
-/** Save `blob` as `<slugified title>.<ext>`. */
-export function downloadBlob(blob: Blob, title: string, ext: string): void {
+/** Save `blob` as `<slugified title>.<ext>`, or under `name` as given. */
+export function downloadBlob(blob: Blob, title: string, ext: string, name?: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${slugify(title)}.${ext}`;
+  a.download = name ?? `${slugify(title)}.${ext}`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -67,5 +74,17 @@ export async function downloadChart(
   const raster = await rasterizeSvg(svg, Number(size[1]), Number(size[2]), 2);
   if (!raster) return false;
   downloadBlob(new Blob([raster.bytes as BlobPart], { type: "image/png" }), chart.title, "png");
+  return true;
+}
+
+/** A chart as a framed PNG under a given file name (the Markdown export
+ * refers to its charts by these names). */
+export async function downloadChartPng(chart: ResolvedChart, file: string): Promise<boolean> {
+  const svg = framedChartSvg(chart);
+  const size = SIZE_RE.exec(svg);
+  if (!svg || !size) return false;
+  const raster = await rasterizeSvg(svg, Number(size[1]), Number(size[2]), 2);
+  if (!raster) return false;
+  downloadBlob(new Blob([raster.bytes as BlobPart], { type: "image/png" }), "", "png", file);
   return true;
 }

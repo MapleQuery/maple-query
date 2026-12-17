@@ -151,6 +151,7 @@ export function chartBlocksFor(block: StoredNotebookBlockQuery): StoredNotebookB
       sourceBlockId: block.id,
       datasetId: p.datasetId,
       ...(p.overrides ? { overrides: p.overrides } : {}),
+      ...(p.answerTable !== undefined ? { answerTable: p.answerTable } : {}),
     }));
   }
   const rows = block.result?.rows ?? [];

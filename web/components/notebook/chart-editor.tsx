@@ -3,8 +3,8 @@
 import * as React from "react";
 import { Plus, RotateCcw, X } from "lucide-react";
 import type { ChartOverrides, SortOrder } from "@/lib/chart";
+import { PALETTES, type PaletteName } from "@/lib/chart-theme";
 import {
-  NUMBER_FORMATS,
   UNIT_LABEL,
   aggregateOverrides,
   annotationOverrides,
@@ -28,7 +28,11 @@ const SORTS: { value: SortOrder; label: string }[] = [
   { value: "source", label: "As in the table" },
 ];
 
-const FIELD = "w-full border border-hairline bg-white px-2 py-1.5 text-sm text-ink focus:border-navy focus:outline-none disabled:opacity-50";
+const FIELD = "w-full border border-hairline bg-white px-2 py-1.5 text-sm text-ink focus:border-navy focus:outline-none disabled:opacity-50 [@media(pointer:coarse)]:min-h-11";
+/** A checklist row: 44px tall under a finger, with a box to match. */
+const CHECK_ROW = "flex min-w-0 items-center gap-2 text-sm [@media(pointer:coarse)]:min-h-11";
+const CHECKBOX = "h-3.5 w-3.5 shrink-0 [@media(pointer:coarse)]:h-5 [@media(pointer:coarse)]:w-5";
+const REASON = "mt-1 text-xs text-muted";
 const LABEL = "label-caps mb-1 block text-[10px] text-muted";
 const BUTTON =
   "inline-flex h-8 items-center gap-1.5 border border-hairline bg-white px-2.5 font-mono text-[11px] uppercase tracking-[0.08em] text-ink transition-colors hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:cursor-not-allowed disabled:opacity-40";
@@ -36,7 +40,10 @@ const BUTTON =
 /**
  * One editor for every chart, made by hand or automatically.
  *
- * Inline under the chart on a wide screen, a bottom sheet on a phone.
+ * Where it sits keeps the chart in view while it changes: a side panel
+ * beside the chart at 1280px and wider; inline under it below that (the
+ * chart block pins the chart above it); a half-height bottom sheet on a
+ * phone, with a live mini-preview pinned at its top.
  * Every control writes the block's overrides through `onChange`, so the
  * chart above redraws as you go, ⌘Z undoes any step, and the edit is
  * saved with the notebook and carried into every export. The source line
@@ -50,6 +57,7 @@ export function ChartEditor({
   onChange,
   onChangeSource,
   onClose,
+  preview,
 }: {
   chart: ResolvedChart;
   block: StoredNotebookBlockChart;
@@ -57,6 +65,8 @@ export function ChartEditor({
   onChange: (overrides: ChartOverrides, opts?: { coalesce?: string }) => void;
   onChangeSource: (sourceBlockId: string, datasetId?: string) => void;
   onClose: () => void;
+  /** The chart as SVG, small: pinned at the top of the phone sheet. */
+  preview?: string;
 }) {
   const o = React.useMemo(() => block.overrides ?? {}, [block.overrides]);
   const opts = React.useMemo(() => editorOptions(chart, o), [chart, o]);
@@ -66,8 +76,35 @@ export function ChartEditor({
   const write = (next: ChartOverrides, coalesce?: string) => onChange(compactOverrides(next), coalesce ? { coalesce } : undefined);
   const set = (patch: Partial<ChartOverrides>, coalesce?: string) => write({ ...o, ...patch }, coalesce);
 
+  // Focus lands on the chart type, never on Reset: one stray Space
+  // must not wipe the edits.
   React.useEffect(() => {
-    panelRef.current?.querySelector<HTMLElement>("button, select, input")?.focus({ preventScroll: true });
+    // A selector list matches in document order, so ask for the pressed
+    // button first and fall back to the first one.
+    const panel = panelRef.current;
+    (
+      panel?.querySelector<HTMLElement>('[data-chart-type][aria-pressed="true"]') ??
+      panel?.querySelector<HTMLElement>("[data-chart-type]")
+    )?.focus({ preventScroll: true });
+  }, []);
+  // Esc closes the editor wherever focus is, unless another control
+  // (a menu, a text box outside the editor) is using it.
+  const closeRef = React.useRef(onClose);
+  React.useEffect(() => {
+    closeRef.current = onClose;
+  });
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const t = e.target as HTMLElement | null;
+      const inside = !!t && !!panelRef.current?.contains(t);
+      const editable = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+      if (!inside && editable) return;
+      e.preventDefault();
+      closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
   const tableKey = `${block.sourceBlockId}|${block.datasetId ?? chart.dataset.id}`;
@@ -76,27 +113,35 @@ export function ChartEditor({
   const groupKeys = opts.groups.map((g) => g.key);
   const included = opts.groups.filter((g) => g.included).map((g) => g.key);
   const notes = o.annotations ?? [];
+  const byQuestion = React.useMemo(() => {
+    const groups: { question: string; tables: typeof tables }[] = [];
+    for (const t of tables) {
+      const g = groups.find((x) => x.question === t.question && x.tables[0]?.sourceBlockId === t.sourceBlockId);
+      if (g) g.tables.push(t);
+      else groups.push({ question: t.question, tables: [t] });
+    }
+    return groups;
+  }, [tables]);
+  const [customTop, setCustomTop] = React.useState(false);
+  const topValue = model.topN > 0 && !opts.topOptions.includes(model.topN) ? "custom" : String(model.topN);
 
   return (
     <>
-      {/* Phone: the sheet sits over the page; tapping outside closes it. */}
-      <div className="fixed inset-0 z-40 bg-ink/20 sm:hidden" aria-hidden onClick={onClose} />
+      {/* Phone: the sheet covers the lower half; tapping above it closes it. */}
+      <div className="fixed inset-0 z-40 bg-ink/10 sm:hidden" aria-hidden onClick={onClose} />
       <div
         ref={panelRef}
         role="region"
         aria-label="Edit chart"
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            e.stopPropagation();
-            onClose();
-          }
-        }}
         className={cn(
           "border border-ink bg-white text-sm",
-          "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-50 max-sm:max-h-[68vh] max-sm:overflow-y-auto max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[env(safe-area-inset-bottom)]",
+          "max-sm:fixed max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-50 max-sm:h-[52vh] max-sm:overflow-y-auto max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[env(safe-area-inset-bottom)]",
+          // Side panel: its own scroll, pinned beside the chart.
+          "xl:sticky xl:top-20 xl:max-h-[calc(100vh-10rem)] xl:overflow-y-auto",
         )}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-hairline bg-white px-4 py-2.5">
+        <div className="sticky top-0 z-10 border-b border-hairline bg-white">
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
           <span className="label-caps text-[10px] text-ink">Edit chart</span>
           <div className="flex items-center gap-1.5">
             <button
@@ -113,21 +158,30 @@ export function ChartEditor({
             </button>
           </div>
         </div>
+        {/* Phone: the chart as it changes, pinned above the controls. */}
+        {preview && (
+          <div
+            aria-hidden
+            className="border-t border-hairline px-4 py-2 sm:hidden [&>svg]:mx-auto [&>svg]:block [&>svg]:h-auto [&>svg]:max-h-32 [&>svg]:w-auto [&>svg]:max-w-full"
+            dangerouslySetInnerHTML={{ __html: preview }}
+          />
+        )}
+        </div>
 
-        <div className="grid grid-cols-1 gap-x-8 gap-y-6 px-4 py-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-8 gap-y-6 px-4 py-4 md:grid-cols-2 xl:grid-cols-1">
           {/* ---- Form ---- */}
           <Section title="Chart">
-            <div role="radiogroup" aria-label="Chart type" className="flex flex-wrap gap-1">
+            <div role="group" aria-label="Chart type" className="flex flex-wrap gap-1">
               {opts.types.map((t) => (
                 <button
                   key={t.type}
                   type="button"
-                  role="radio"
-                  aria-checked={opts.type === t.type}
+                  data-chart-type
+                  aria-pressed={opts.type === t.type}
                   disabled={!t.enabled}
                   title={t.reason ?? t.label}
                   onClick={() => write(typeOverrides(t.type, o))}
-                  className={cn(BUTTON, opts.type === t.type && "border-ink bg-ink text-white hover:bg-ink")}
+                  className={cn(BUTTON, "[@media(pointer:coarse)]:h-11", opts.type === t.type && "border-ink bg-ink text-white hover:bg-ink")}
                 >
                   {t.label}
                 </button>
@@ -152,10 +206,14 @@ export function ChartEditor({
                   {!tables.some((t) => `${t.sourceBlockId}|${t.datasetId}` === tableKey) && (
                     <option value={tableKey}>{truncate(chart.dataset.title, 60)}</option>
                   )}
-                  {tables.map((t) => (
-                    <option key={`${t.sourceBlockId}|${t.datasetId}`} value={`${t.sourceBlockId}|${t.datasetId}`}>
-                      {truncate(`${t.kind === "answer" ? "Answer table" : "Data"}: ${t.label}`, 70)}
-                    </option>
+                  {byQuestion.map((g, gi) => (
+                    <optgroup key={`${gi}:${g.question}`} label={truncate(g.question, 80)}>
+                      {g.tables.map((t) => (
+                        <option key={`${t.sourceBlockId}|${t.datasetId}`} value={`${t.sourceBlockId}|${t.datasetId}`}>
+                          {truncate(t.kind === "answer" ? t.label : `Data: ${t.label}`, 70)}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </Field>
@@ -188,16 +246,17 @@ export function ChartEditor({
             </div>
             {opts.aggregate !== "count" &&
               (lineOrStack || (opts.multiSeries && opts.series.length > 1) ? (
-                <fieldset className="mt-3">
+                <fieldset className="mt-3 min-w-0">
                   <legend className={LABEL}>{opts.type === "stacked" ? "Parts (stacked)" : "Series"}</legend>
                   <div className="max-h-40 space-y-1 overflow-y-auto border border-hairline p-2">
                     {opts.valueFields.map((f) => {
                       const on = opts.series.includes(f.column);
                       const sameUnit = opts.valueFields.find((v) => v.column === opts.series[0])?.unit === f.unit;
                       return (
-                        <label key={f.column} className={cn("flex items-center gap-2 text-sm", !sameUnit && !on && "opacity-40")}>
+                        <label key={f.column} className={cn(CHECK_ROW, !sameUnit && !on && "opacity-40")}>
                           <input
                             type="checkbox"
+                            className={CHECKBOX}
                             checked={on}
                             disabled={!sameUnit && !on}
                             onChange={() =>
@@ -262,7 +321,7 @@ export function ChartEditor({
                 </Field>
               </div>
             ) : (
-              <fieldset>
+              <fieldset className="min-w-0">
                 <legend className={cn(LABEL, "flex w-full items-center justify-between")}>
                   <span>
                     Include · {included.length} of {groupKeys.length}
@@ -276,11 +335,12 @@ export function ChartEditor({
                     </button>
                   </span>
                 </legend>
-                <div className="max-h-44 space-y-1 overflow-y-auto border border-hairline p-2">
+                <div className="max-h-44 space-y-1 overflow-y-auto border border-hairline p-2 [@media(pointer:coarse)]:max-h-64">
                   {opts.groups.map((g) => (
-                    <label key={g.key} className="flex min-w-0 items-center gap-2 text-sm">
+                    <label key={g.key} className={CHECK_ROW}>
                       <input
                         type="checkbox"
+                        className={CHECKBOX}
                         checked={g.included}
                         onChange={() => {
                           const next = g.included ? included.filter((k) => k !== g.key) : [...included, g.key];
@@ -298,7 +358,9 @@ export function ChartEditor({
                 <select
                   className={FIELD}
                   value={model.sort}
-                  disabled={opts.temporal && opts.type !== "bar" && opts.type !== "column"}
+                  disabled={!opts.sort.enabled}
+                  title={opts.sort.reason}
+                  aria-describedby={opts.sort.reason ? `${block.id}-sort-why` : undefined}
                   onChange={(e) => set({ sort: e.target.value as SortOrder })}
                 >
                   {SORTS.map((s) => (
@@ -307,18 +369,50 @@ export function ChartEditor({
                     </option>
                   ))}
                 </select>
+                {opts.sort.reason && (
+                  <p id={`${block.id}-sort-why`} className={REASON}>
+                    {opts.sort.reason}
+                  </p>
+                )}
               </Field>
               <Field label="Show">
-                <select className={FIELD} value={String(model.topN)} onChange={(e) => set({ topN: Number(e.target.value) })}>
+                <select
+                  className={FIELD}
+                  value={customTop ? "custom" : topValue}
+                  onChange={(e) => {
+                    if (e.target.value === "custom") {
+                      setCustomTop(true);
+                      return;
+                    }
+                    setCustomTop(false);
+                    set({ topN: Number(e.target.value) });
+                  }}
+                >
                   <option value="0">All {model.totalGroups}</option>
-                  {[5, 10, 15, 20, 25]
-                    .filter((n) => n < model.totalGroups)
-                    .map((n) => (
-                      <option key={n} value={n}>
-                        {opts.temporal ? `Latest ${n}` : `Top ${n}`}
-                      </option>
-                    ))}
+                  {opts.topOptions.map((n) => (
+                    <option key={n} value={n}>
+                      {opts.topWord} {n}
+                    </option>
+                  ))}
+                  <option value="custom">{topValue === "custom" ? `${opts.topWord} ${model.topN}` : "Custom…"}</option>
                 </select>
+                {(customTop || topValue === "custom") && (
+                  <input
+                    key={model.topN}
+                    type="number"
+                    min={1}
+                    max={Math.max(1, model.totalGroups)}
+                    aria-label={`${opts.topWord} how many`}
+                    className={cn(FIELD, "mt-1.5")}
+                    defaultValue={model.topN > 0 ? model.topN : ""}
+                    placeholder={`${opts.topWord} …`}
+                    onBlur={(e) => {
+                      const n = Math.round(Number(e.target.value));
+                      if (Number.isFinite(n) && n > 0) set({ topN: n >= model.totalGroups ? 0 : n });
+                    }}
+                    onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                  />
+                )}
               </Field>
             </div>
           </Section>
@@ -350,12 +444,16 @@ export function ChartEditor({
             <div className="mt-3 grid grid-cols-2 gap-3">
               <Field label="Numbers">
                 <select className={FIELD} value={model.numberFormat} onChange={(e) => set({ numberFormat: e.target.value as NumberFormat })}>
-                  {NUMBER_FORMATS.map((f) => (
-                    <option key={f.value} value={f.value}>
+                  {opts.numberFormats.map((f) => (
+                    <option key={f.value} value={f.value} disabled={!f.enabled} title={f.reason}>
                       {f.label}
+                      {!f.enabled ? " (not for these numbers)" : ""}
                     </option>
                   ))}
                 </select>
+                {opts.numberFormats.some((f) => !f.enabled) && (
+                  <p className={REASON}>{opts.numberFormats.filter((f) => !f.enabled).map((f) => f.reason).join(" ")}</p>
+                )}
               </Field>
               {model.allSeries.length > 1 && model.type !== "table" ? (
                 <Field label="Legend">
@@ -378,16 +476,31 @@ export function ChartEditor({
               )}
             </div>
             {model.type !== "table" && (
-              <label className="mt-3 flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={model.showValues} onChange={() => set({ showValues: !model.showValues })} />
-                Value labels on the marks
-              </label>
+              <>
+                <Field label="Colours" className="mt-3">
+                  <select
+                    className={FIELD}
+                    value={o.palette ?? "standard"}
+                    onChange={(e) => set({ palette: e.target.value === "standard" ? undefined : (e.target.value as PaletteName) })}
+                  >
+                    {(Object.keys(PALETTES) as PaletteName[]).map((k) => (
+                      <option key={k} value={k}>
+                        {PALETTES[k].label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <label className={cn(CHECK_ROW, "mt-3")}>
+                  <input type="checkbox" className={CHECKBOX} checked={model.showValues} onChange={() => set({ showValues: !model.showValues })} />
+                  Value labels on the marks
+                </label>
+              </>
             )}
           </Section>
 
           {model.type !== "table" && (
-            <Section title="Emphasis" className="md:col-span-2">
-              <div className="grid gap-3 md:grid-cols-2">
+            <Section title="Emphasis" className="md:col-span-2 xl:col-span-1">
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-1">
                 <Field label="Highlight in red">
                   <select
                     className={FIELD}

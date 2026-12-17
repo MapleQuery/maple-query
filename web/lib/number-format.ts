@@ -136,9 +136,15 @@ const FISCAL_RE = /^(\d{4})\s*[-–/]\s*(\d{2}|\d{4})$/;
  * years with an en dash and a two-digit end year (`2024–25`), calendar
  * years and ISO months as they are.
  */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
 export function formatPeriod(label: string): string {
   const s = label.trim();
   const m = FISCAL_RE.exec(s);
+  // "2024-01" is January 2024, not a fiscal year "2024–01".
+  if (m && m[2].length === 2 && Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[2]) !== (Number(m[1]) + 1) % 100) {
+    return `${MONTHS[Number(m[2]) - 1]} ${m[1]}`;
+  }
   if (m) {
     const start = Number(m[1]);
     const endRaw = m[2];
@@ -192,4 +198,31 @@ export function formatTicksAs(values: number[], unit: Unit, format: NumberFormat
   if (format === "percent") return formatTicks(values, "percent");
   if (format === "full") return values.map((v) => formatAs(v, unit, "full"));
   return formatTicks(values, unit);
+}
+
+/**
+ * One way of writing every value in a set, so a chart never prints
+ * "10.9" beside "9.74" or "3%" beside "2.9%": plain numbers and
+ * percentages share one count of decimals. Dollars and anything
+ * abbreviated keep `formatAs`, which already holds one precision per
+ * suffix.
+ */
+export function valueFormatter(values: number[], unit: Unit, format: NumberFormat = "auto"): (v: number) => string {
+  const u: Unit = format === "percent" ? "percent" : unit;
+  if (format !== "auto" && format !== "percent") return (v) => formatAs(v, unit, format);
+  const finite = values.filter((v) => Number.isFinite(v));
+  const fixed = (digits: number, suffix: string) => (v: number) => {
+    if (!Number.isFinite(v)) return "";
+    const body = Math.abs(v).toLocaleString("en-CA", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return `${v < 0 && Number(Math.abs(v).toFixed(digits)) !== 0 ? "-" : ""}${body}${suffix}`;
+  };
+  if (u === "percent") {
+    const whole = finite.every((v) => Math.abs(v) >= 100 || Math.abs(Math.round(v * 10) / 10 - Math.round(v)) < 1e-9);
+    return fixed(whole ? 0 : 1, "%");
+  }
+  if (u === "number" && finite.length > 0 && finite.every((v) => Math.abs(v) < 1e3)) {
+    if (finite.every((v) => Number.isInteger(v))) return (v) => formatValue(v, u);
+    return fixed(finite.some((v) => Math.abs(v) >= 10) ? 1 : 2, "");
+  }
+  return (v) => formatAs(v, unit, format);
 }

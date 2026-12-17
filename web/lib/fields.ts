@@ -120,11 +120,35 @@ export function temporalKey(label: string): number | null {
   const year = YEAR_RE.exec(s);
   if (year) return Number(year[1]);
   const fiscal = FISCAL_RE.exec(s);
-  if (fiscal) return Number(fiscal[1]);
+  // "2024-25" is a fiscal year; "2024-01" is January (an ISO month),
+  // which read as a fiscal year gave every month of 2024 the same key.
+  if (fiscal && isFiscalEnd(Number(fiscal[1]), fiscal[2])) return Number(fiscal[1]);
   if (ISO_RE.test(s)) {
     const t = Date.parse(s.length === 7 ? `${s}-01` : s);
     if (Number.isFinite(t)) return t;
   }
+  return quarterKey(s);
+}
+
+/** Whether "2024-25" / "2024-2025" names consecutive years (a fiscal year). */
+function isFiscalEnd(start: number, endRaw: string): boolean {
+  const end = endRaw.length === 4 ? Number(endRaw) : Number(String(start).slice(0, 2) + endRaw);
+  return end === start + 1;
+}
+
+const QUARTER_YEAR_FIRST_RE = /^(1[89]\d{2}|2[01]\d{2})(?:\s*[-–/]\s*\d{2,4})?\s*[-–/ ]?\s*Q([1-4])\b/i;
+const QUARTER_FIRST_RE = /^Q([1-4])\b(?:\s*(?:FY\s*)?[-–/ ]?\s*(1[89]\d{2}|2[01]\d{2}))?/i;
+
+/**
+ * Quarters as time: "2025 Q3", "2025-Q3", "2025-26 Q1", "Q3 2025",
+ * "Q1 (Jan–Mar)". A quarter in a year sorts as year + (q − 1) / 4, in
+ * step with plain years; a bare quarter sorts by its number.
+ */
+function quarterKey(s: string): number | null {
+  const a = QUARTER_YEAR_FIRST_RE.exec(s);
+  if (a) return Number(a[1]) + (Number(a[2]) - 1) / 4;
+  const b = QUARTER_FIRST_RE.exec(s);
+  if (b) return b[2] ? Number(b[2]) + (Number(b[1]) - 1) / 4 : Number(b[1]);
   return null;
 }
 
@@ -141,8 +165,8 @@ export function englishPart(text: string): string {
 // Derived time buckets ("fiscal_year:agreement_start_date")
 // ---------------------------------------------------------------------------
 
-export type Bucket = "year" | "fiscal_year";
-const DERIVED_RE = /^(year|fiscal_year|month):(.+)$/;
+export type Bucket = "year" | "fiscal_year" | "quarter";
+const DERIVED_RE = /^(year|fiscal_year|quarter|month):(.+)$/;
 
 export function derivedKey(bucket: Bucket, column: string): string {
   return `${bucket}:${column}`;
@@ -150,10 +174,10 @@ export function derivedKey(bucket: Bucket, column: string): string {
 
 export function parseDerived(
   key: string,
-): { bucket: "year" | "fiscal_year" | "month"; column: string } | null {
+): { bucket: Bucket | "month"; column: string } | null {
   const m = DERIVED_RE.exec(key);
   return m
-    ? { bucket: m[1] as "year" | "fiscal_year" | "month", column: m[2] }
+    ? { bucket: m[1] as Bucket | "month", column: m[2] }
     : null;
 }
 
@@ -168,6 +192,8 @@ export function cellValue(row: Record<string, unknown>, key: string): unknown {
   const month = Number(m[2]);
   if (d.bucket === "year") return String(year);
   if (d.bucket === "month") return `${m[1]}-${m[2]}`;
+  // Calendar quarters: "2025 Q3".
+  if (d.bucket === "quarter") return `${year} Q${Math.floor((month - 1) / 3) + 1}`;
   // The federal fiscal year starts on April 1.
   const start = month >= 4 ? year : year - 1;
   return `${start}-${String(start + 1).slice(2)}`;

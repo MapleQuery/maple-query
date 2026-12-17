@@ -8,7 +8,7 @@
 
 import { humanSeriesTitle } from "./datasets";
 import { answerTableDataset, parseMarkdownTables } from "./answer-tables";
-import { columnMagnitude } from "./fields";
+import { columnMagnitude, fieldLabel } from "./fields";
 import { citedSources } from "./turn-to-block";
 import { answerTableEdited, CHART_FROM_ORIGINAL_NOTE } from "./answer-edit";
 import type { Unit } from "./number-format";
@@ -22,12 +22,16 @@ import type {
 import {
   buildChartModel,
   defaultTitle,
+  kindLabel,
   modelNotes,
   resolveChartSpec,
   type ChartContext,
   type ChartModel,
   type ChartSpec,
+  type MixedKinds,
 } from "./chart";
+import { matchDerivedTable } from "./answer-check";
+import { matchAnswerTable } from "./chart-plan";
 import {
   coverageNote,
   datasetCitation,
@@ -255,6 +259,16 @@ export function resolveChart(
   block: StoredNotebookBlockChart,
   blocks: StoredNotebookBlock[],
 ): ResolvedChart | null {
+  const r = resolveChartModel(block, blocks);
+  // Different kinds of record added into one bar (a salary plus travel
+  // claims, "Total amount $134K" under a travel question) are drawn
+  // nowhere: not on screen, not in a download, not in a document. The
+  // block says why and offers one kind at a time (`chartRefusal`).
+  if (!r || r.model.mixedKinds) return null;
+  return finishChart(block, blocks, r);
+}
+
+function resolveChartModel(block: StoredNotebookBlockChart, blocks: StoredNotebookBlock[]) {
   const source = chartSource(blocks, block.sourceBlockId);
   const dataset = chartDataset(source, block.datasetId);
   if (!dataset) return null;
@@ -263,6 +277,63 @@ export function resolveChart(
   if (!spec) return null;
   const model = buildChartModel(dataset.rows, spec, block.overrides, ctx);
   if (model.categories.length === 0) return null;
+  return { source, dataset, ctx, spec, model };
+}
+
+/** Why a chart is not drawn, when the reason is that its rows mix kinds
+ * of record: the kinds, so the block can offer one at a time. */
+export interface ChartRefusal {
+  column: string;
+  /** "Record type". */
+  columnLabel: string;
+  kinds: { value: string; label: string; rows: number }[];
+}
+
+export function chartRefusal(block: StoredNotebookBlockChart, blocks: StoredNotebookBlock[]): ChartRefusal | null {
+  const r = resolveChartModel(block, blocks);
+  const mixed: MixedKinds | undefined = r?.model.mixedKinds;
+  if (!mixed) return null;
+  return {
+    column: mixed.column,
+    columnLabel: fieldLabel(mixed.column),
+    kinds: mixed.values.map((v) => ({ value: v.value, label: kindLabel(v.value), rows: v.rows })),
+  };
+}
+
+/**
+ * The chart already drawn from answer table `n` of a question, if any:
+ * one made with "Chart this table", or an auto chart planned from that
+ * table (marked when planned; for older notebooks, recognised by
+ * matching the table to the tool rows the chart draws).
+ */
+export function chartOfAnswerTable(
+  blocks: StoredNotebookBlock[],
+  sourceBlockId: string,
+  n: number,
+): StoredNotebookBlockChart | null {
+  const charts = blocks.filter((b): b is StoredNotebookBlockChart => b.type === "chart" && b.sourceBlockId === sourceBlockId);
+  const direct = charts.find((c) => c.datasetId === `answer:${n}` || c.answerTable === n);
+  if (direct) return direct;
+  const source = chartSource(blocks, sourceBlockId);
+  const table = parseMarkdownTables(source?.result?.assistantText ?? "")[n];
+  const datasets = source?.result?.datasets ?? [];
+  if (!table || datasets.length === 0) return null;
+  const m = matchAnswerTable(table, datasets);
+  if (!m) return null;
+  return (
+    charts.find((c) => {
+      if (c.datasetId !== m.dataset.id || c.answerTable !== undefined) return false;
+      const resolved = resolveChart(c, blocks);
+      return resolved?.spec.categoryColumn === m.categoryColumn;
+    }) ?? null
+  );
+}
+
+function finishChart(
+  block: StoredNotebookBlockChart,
+  blocks: StoredNotebookBlock[],
+  { source, dataset, ctx, spec, model }: NonNullable<ReturnType<typeof resolveChartModel>>,
+): ResolvedChart {
   const coverage = coverageNote(dataset);
   // The subtitle says what slice of the table this is, without
   // repeating the title: a StatCan series names its table, a facts
@@ -280,8 +351,11 @@ export function resolveChart(
           .filter(Boolean)
           .join(", ");
   // Units ride on the value axis (columns, lines) or on every label
-  // (bars, where "$703M" says it), not in the subtitle.
-  const autoSubtitle = capitalize(slice);
+  // (bars, where "$703M" says it), not in the subtitle. A table from
+  // the answer is not "Table 1 in the answer": it says where its
+  // figures come from.
+  const autoSubtitle = dataset.source === "answer" ? answerSubtitle(dataset) : capitalize(slice);
+  const derived = dataset.source === "answer" ? derivedCheck(source, dataset) : null;
   const sourceLine = `Source: ${datasetCitation(dataset)}${coverage ? ` · ${coverage}` : ""}`;
   return {
     dataset,
@@ -302,6 +376,7 @@ export function resolveChart(
       ...(dataset.notes ?? []).map((n) =>
         sentenceCase(n.replace(/^showing (\d+) of the groups; totals cover all of them\.?$/i, "the source query returned the top $1 groups")),
       ),
+      ...(derived ? [derived] : []),
       // A table in the answer edited by hand: the chart keeps the
       // figures as returned, and says so.
       ...(source && dataset.id.startsWith("answer:") && answerTableEdited(source, Number(dataset.id.slice(7)))
@@ -311,6 +386,23 @@ export function resolveChart(
   };
 }
 
+/** "Consumer Price Index, monthly…" for a table quoted from an answer
+ * that cites one source; nothing when it cites none. */
+function answerSubtitle(d: ResultDataset): string {
+  return d.title && d.title !== "Table in the answer" ? `As printed in the answer, from ${d.title}` : "As printed in the answer";
+}
+
+/** A note when every rate in an answer table was re-derived from the
+ * tool's rows and agrees. */
+function derivedCheck(source: StoredNotebookBlockQuery | null, d: ResultDataset): string | null {
+  const n = Number(d.id.slice("answer:".length));
+  const table = parseMarkdownTables(source?.result?.assistantText ?? "")[n];
+  if (!table) return null;
+  const m = matchDerivedTable(table, source?.result?.datasets ?? [], chartContext);
+  if (!m) return null;
+  return `Checked: each value is the ${m.change} change in ${m.dataset.title}${m.dataset.label ? ` (${m.dataset.label})` : ""}, recomputed from the source rows.`;
+}
+
 /** The default title, with the period a time chart covers:
  * "Food prices (CPI), Canada, 2015–2025". */
 function autoTitle(model: ResolvedChart["model"]): string {
@@ -318,6 +410,9 @@ function autoTitle(model: ResolvedChart["model"]): string {
   if (!model.temporal || model.categories.length < 2) return base;
   const first = model.categories[0].label;
   const last = model.categories[model.categories.length - 1].label;
+  // Quarters with no year in them ("Q1 (Jan–Mar)"): the year is in the
+  // column's name ("2025 quarter"), so the title names the grouping.
+  if (!/\d{4}/.test(first)) return `${model.valueLabel} by ${model.categoryLabel.charAt(0).toLowerCase()}${model.categoryLabel.slice(1)}`;
   if (base.includes(first) || /\d{4}/.test(base)) return base;
   // Fiscal years already read as ranges ("2024–25"), so they join with "to".
   const span = /–/.test(first) ? `${first} to ${last}` : `${first}–${last}`;
