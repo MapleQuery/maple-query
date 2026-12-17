@@ -1,30 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerText, sourceFrames } from "./fixtures";
-import { datasetsFromFrames, humanSeriesTitle } from "../lib/datasets";
-import { chartBlocksFor, citedSources } from "../lib/turn-to-block";
+import { landed } from "./fixtures";
+import { humanSeriesTitle } from "../lib/datasets";
+import { citedSources } from "../lib/turn-to-block";
 import { resolveChart, type ResolvedChart } from "../lib/notebook";
 import { availableTypes, buildChartModel, chartCsv, inferChartSpec, renderChartSvg } from "../lib/chart";
-import type { StoredNotebookBlock, StoredNotebookBlockChart, StoredNotebookBlockQuery } from "../lib/storage";
+import type { StoredNotebookBlockChart } from "../lib/storage";
 
-/** The notebook a fixture answer lands as: its question block and auto charts. */
-function landed(name: string): { blocks: StoredNotebookBlock[]; charts: ResolvedChart[] } {
-  const datasets = datasetsFromFrames(sourceFrames(name), []);
-  const q: StoredNotebookBlockQuery = {
-    type: "query",
-    id: "q",
-    question: name,
-    conversationId: "c",
-    state: "done",
-    result: { assistantText: answerText(name), sql: "", rows: datasets.at(-1)?.rows ?? [], packageIds: [], datasets },
-  };
-  const blocks: StoredNotebookBlock[] = [q, ...chartBlocksFor(q)];
-  const charts = blocks
-    .filter((b): b is StoredNotebookBlockChart => b.type === "chart")
-    .map((b) => resolveChart(b, blocks))
-    .filter((c): c is ResolvedChart => c !== null);
-  return { blocks, charts };
-}
 
 test("rankings become sorted horizontal bars, top 10, in dollars", () => {
   const { charts } = landed("spending");

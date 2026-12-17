@@ -56,6 +56,16 @@ export interface ResultDataset {
   flags?: Record<string, string>;
   /** Display names for coded category values (`S` → "Services"). */
   categoryNames?: Record<string, string>;
+  /**
+   * The column the tool ranked these rows by, largest first, when it
+   * said so (`sort: "value"`, `"operational_activities_kdollars desc"`).
+   * A ranking chart is honest only of rows that were ranked by the
+   * number it draws: the first five of 77 departments *alphabetically*
+   * are not "the top five" of anything.
+   */
+  rankedBy?: string;
+  /** Every group the query matched is here (no limit cut, no cap). */
+  allGroups?: boolean;
 }
 
 /** A `source_data` frame, from the live stream or a stored chat card. */
@@ -307,6 +317,21 @@ function datasetFromSource(f: SourceFrame, n: number): ResultDataset | null {
     for (const c of columns) if (/_cad$/.test(c)) units[c] = "cad";
     if (columns.includes("amount_cad")) labels.amount_cad = "Amount";
   }
+  // How the rows were chosen, so a ranking is drawn only from a ranking.
+  const sortSpec = /^([A-Za-z0-9_]+)(?:\s+(asc|desc))?$/i.exec(str(request.sort) ?? "");
+  let rankedBy: string | undefined;
+  if (sortSpec && (sortSpec[2] ?? "desc").toLowerCase() === "desc") {
+    rankedBy = [sortSpec[1], `sum_${sortSpec[1]}`].find((c) => columns.includes(c));
+  }
+  const groupBy = Array.isArray(request.group_by) && request.group_by.length > 0;
+  const limit = typeof request.limit === "number" ? request.limit : undefined;
+  const cov = coverageFrom(coverageRaw);
+  const allGroups =
+    groupBy &&
+    cov?.complete === true &&
+    !cov.capHit &&
+    !notes.some((n) => /showing \d+ of the groups/i.test(n)) &&
+    (limit === undefined || f.rows.length < limit);
   const periodFlags = flaggedPeriods(notes);
   const flags = { ...periodFlags, ...inProgressFlags(f.rows) };
   // A caveat that became a flag is said once, by the chart's footnote.
@@ -320,6 +345,8 @@ function datasetFromSource(f: SourceFrame, n: number): ResultDataset | null {
     labels: Object.keys(labels).length > 0 ? labels : undefined,
     flags: Object.keys(flags).length > 0 ? flags : undefined,
     categoryNames,
+    rankedBy,
+    allGroups,
   };
 }
 
@@ -494,6 +521,9 @@ export function datasetCitation(d: ResultDataset): string {
   const title = d.title.replace(/\s*\(\d{2}-\d{2}-\d{4}-\d{2}\)\s*$/, "");
   if (d.source === "statcan" && d.tableId) return `${publisher}, ${title} (table ${d.tableId})`;
   if (d.source === "curated") return title;
+  // A table read out of the answer: the figures are the answer's, the
+  // provenance is whatever the answer cites.
+  if (d.source === "answer") return `${title} (figures as printed in the answer)`;
   return `${publisher}, ${title}`;
 }
 

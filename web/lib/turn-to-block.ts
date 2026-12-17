@@ -10,11 +10,10 @@
  */
 
 import { inferChartSpec } from "./chart";
-import { cellText, cellValue } from "./fields";
+import { planCharts } from "./chart-plan";
 import {
   datasetsFromFrames,
   pivotSourceRows,
-  type ResultDataset,
   type SourceFrame,
   type SqlFrame,
 } from "./datasets";
@@ -24,6 +23,7 @@ import {
   type StoredConversation,
   type StoredNotebook,
   type StoredNotebookBlock,
+  type StoredNotebookBlockChart,
   type StoredNotebookBlockQuery,
   type StoredSource,
 } from "./storage";
@@ -133,55 +133,24 @@ export function blockFromTurn(turn: TurnSnapshot): StoredNotebookBlockQuery {
   };
 }
 
-/** Most charts one answer brings with it. More is a dashboard nobody asked for. */
-const MAX_AUTO_CHARTS = 3;
-
 /**
- * The datasets worth a chart, best first: the one the answer was built
- * from (the last the model fetched) leads; anything with fewer than three
- * groups is left as a table unless it is all there is; the same table
- * sliced the same way twice is charted once.
+ * Chart blocks for a finished query block: the ones that answer its
+ * question, best first, at most three (see `lib/chart-plan.ts`). Blocks
+ * from before datasets existed get one chart of their rows, if any.
  */
-export function chartableDatasets(datasets: ResultDataset[]): ResultDataset[] {
-  const scored = datasets
-    .map((d, i) => {
-      const spec = inferChartSpec(d.rows, {
-        source: d.source,
-        units: d.units,
-        labels: d.labels,
-        flags: d.flags,
-        categoryNames: d.categoryNames,
-      });
-      if (!spec) return null;
-      const groups = new Set(d.rows.map((r) => cellText(cellValue(r, spec.categoryColumn)))).size;
-      return { d, i, spec, groups };
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null);
-  const rich = scored.filter((x) => x.groups >= 3);
-  const pool = rich.length > 0 ? rich : scored.slice(-1);
-  // Of two reads of one table by the same grouping, the one with a row
-  // per group is the plainer chart (no breakdown silently summed).
-  const exact = (x: (typeof pool)[number]) => x.groups === x.d.rows.length;
-  const picked = new Map<string, (typeof pool)[number]>();
-  for (const x of [...pool].reverse()) {
-    const key = `${x.d.source}|${x.d.tableId}|${x.spec.categoryColumn}|${x.spec.seriesColumns.join(",")}`;
-    const prev = picked.get(key);
-    if (!prev) picked.set(key, x);
-    else if (!exact(prev) && exact(x)) picked.set(key, x);
-  }
-  const out = [...picked.values()].map((x) => x.d).slice(0, MAX_AUTO_CHARTS);
-  return out;
-}
-
-/** Chart blocks for a finished query block's datasets. */
-export function chartBlocksFor(block: StoredNotebookBlockQuery): StoredNotebookBlock[] {
+export function chartBlocksFor(block: StoredNotebookBlockQuery): StoredNotebookBlockChart[] {
   const sets = block.result?.datasets ?? [];
   if (sets.length > 0) {
-    return chartableDatasets(sets).map((d) => ({
+    return planCharts({
+      question: block.question,
+      answerText: block.result?.assistantText ?? "",
+      datasets: sets,
+    }).map((p) => ({
       type: "chart" as const,
       id: uuid(),
       sourceBlockId: block.id,
-      datasetId: d.id,
+      datasetId: p.datasetId,
+      ...(p.overrides ? { overrides: p.overrides } : {}),
     }));
   }
   const rows = block.result?.rows ?? [];

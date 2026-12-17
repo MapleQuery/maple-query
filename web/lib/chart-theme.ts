@@ -26,6 +26,10 @@ export const CHART_THEME = {
    * the gaps between stacked segments. On screen the chart has no
    * background of its own and sits on the sheet. */
   surface: "#FFFCF5",
+  /** "Highlight one category": that bar in maple red, every other bar in
+   * ink, so the eye lands on one comparison. */
+  highlight: "#C1271B",
+  rest: "#34302A",
   ink: "#1B1A17",
   body: "#34302A",
   muted: "#675F53",

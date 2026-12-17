@@ -13,23 +13,20 @@ import {
   LineChart,
   ListOrdered,
   RotateCcw,
+  SlidersHorizontal,
   Table2,
 } from "lucide-react";
+import { ChartEditor } from "./chart-editor";
 import {
-  COUNT_COLUMN,
   MAX_SERIES,
   availableTypes,
-  categoryOptions,
   renderChartSvg,
-  valueOptions,
-  type Aggregate,
   type ChartOverrides,
   type ChartSize,
   type ChartType,
   type SortOrder,
 } from "@/lib/chart";
-import { formatExact, formatValue } from "@/lib/number-format";
-import { profileFields } from "@/lib/fields";
+import { formatAs, formatExact } from "@/lib/number-format";
 import { chartSource, chartableSources, resolveChart, type ResolvedChart } from "@/lib/notebook";
 import { truncate } from "@/lib/utils";
 import { cn } from "@/lib/utils";
@@ -45,6 +42,8 @@ export interface ChartBlockProps {
   blocks: StoredNotebookBlock[];
   onChangeSource: (sourceBlockId: string, datasetId?: string) => void;
   onChangeOverrides: (overrides: ChartOverrides, opts?: { coalesce?: string }) => void;
+  /** Open the editor on mount: a chart someone just added. */
+  startEditing?: boolean;
 }
 
 /**
@@ -57,13 +56,23 @@ export interface ChartBlockProps {
  * in on hover or keyboard focus, so a finished notebook reads as a
  * document rather than a dashboard of knobs.
  */
-export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }: ChartBlockProps) {
+export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides, startEditing }: ChartBlockProps) {
   const toast = useToast();
   const chart = React.useMemo(() => resolveChart(block, blocks), [block, blocks]);
   const source = chartSource(blocks, block.sourceBlockId);
   const sources = React.useMemo(() => chartableSources(blocks), [blocks]);
   const [ref, width] = useWidth<HTMLDivElement>();
   const [addingSubtitle, setAddingSubtitle] = React.useState(false);
+  const [editing, setEditing] = React.useState(!!startEditing);
+  const editButton = React.useRef<HTMLButtonElement>(null);
+  const figureRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (startEditing) figureRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [startEditing]);
+  const closeEditor = () => {
+    setEditing(false);
+    requestAnimationFrame(() => editButton.current?.focus());
+  };
 
   const sourceIndex = blocks.findIndex((b) => b.id === block.sourceBlockId);
   const selfIndex = blocks.findIndex((b) => b.id === block.id);
@@ -106,7 +115,7 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
   };
 
   return (
-    <figure className="relative space-y-3" aria-label={chart.title}>
+    <figure ref={figureRef} className="relative scroll-mt-24 space-y-3" aria-label={chart.title}>
       <Toolbar
         chart={chart}
         block={block}
@@ -114,6 +123,9 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
         reset={() => onChangeOverrides({})}
         onDownload={download}
         onAddSubtitle={chart.subtitle ? undefined : () => setAddingSubtitle(true)}
+        editing={editing}
+        editRef={editButton}
+        onEdit={() => (editing ? closeEditor() : setEditing(true))}
       />
 
       <header className="space-y-0.5 [@media(hover:hover)]:!mt-0">
@@ -177,7 +189,16 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
         </p>
       </figcaption>
 
-      <DataLine chart={chart} block={block} blocks={blocks} set={set} onChangeSource={onChangeSource} />
+      {editing ? (
+        <ChartEditor
+          chart={chart}
+          block={block}
+          blocks={blocks}
+          onChange={onChangeOverrides}
+          onChangeSource={onChangeSource}
+          onClose={closeEditor}
+        />
+      ) : null}
     </figure>
   );
 }
@@ -207,6 +228,9 @@ function Toolbar({
   reset,
   onDownload,
   onAddSubtitle,
+  editing,
+  editRef,
+  onEdit,
 }: {
   chart: ResolvedChart;
   block: StoredNotebookBlockChart;
@@ -214,6 +238,9 @@ function Toolbar({
   reset: () => void;
   onDownload: (format: "png" | "svg" | "csv") => void;
   onAddSubtitle?: () => void;
+  editing: boolean;
+  editRef: React.Ref<HTMLButtonElement>;
+  onEdit: () => void;
 }) {
   const { model } = chart;
   const types = availableTypes(chart.dataset.rows, chart.spec, chart.ctx);
@@ -303,6 +330,16 @@ function Toolbar({
       )}
 
       <div className="flex items-center gap-1.5 [@media(hover:none)]:ml-auto">
+        <button
+          ref={editRef}
+          type="button"
+          onClick={onEdit}
+          aria-expanded={editing}
+          className={cn(GHOST, "uppercase tracking-[0.08em] text-ink", editing && "border-ink bg-ink text-white hover:text-white")}
+          title="Edit this chart: data, filter, labels, highlight, notes"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" /> Edit
+        </button>
         {onAddSubtitle && (
           <button type="button" onClick={onAddSubtitle} className={GHOST} title="Add a subtitle">
             <Plus className="h-3.5 w-3.5" />
@@ -331,144 +368,6 @@ function Toolbar({
           ]}
         />
       </div>
-    </div>
-  );
-}
-
-/** "Show [Contract value] by [Department] from [dataset]" and the axis caption. */
-function DataLine({
-  chart,
-  block,
-  blocks,
-  set,
-  onChangeSource,
-}: {
-  chart: ResolvedChart;
-  block: StoredNotebookBlockChart;
-  blocks: StoredNotebookBlock[];
-  set: (patch: Partial<ChartOverrides>, coalesce?: string) => void;
-  onChangeSource: (sourceBlockId: string, datasetId?: string) => void;
-}) {
-  const { model, spec, dataset } = chart;
-  const fields = React.useMemo(() => profileFields(dataset.rows), [dataset.rows]);
-  const groupings = React.useMemo(() => categoryOptions(dataset.rows, fields, chart.ctx), [dataset.rows, fields, chart.ctx]);
-  const measures = React.useMemo(() => {
-    const out: { value: string; label: string }[] = [];
-    if (spec.seriesColumns.length > 1) out.push({ value: "multi|", label: `All ${spec.seriesColumns.length} series` });
-    for (const m of valueOptions(fields, chart.ctx)) {
-      if (m.column === COUNT_COLUMN) {
-        out.push({ value: `count|${COUNT_COLUMN}`, label: m.label });
-      } else if (!model.combined || /^total\b/i.test(m.label)) {
-        out.push({ value: `sum|${m.column}`, label: m.label });
-      } else {
-        out.push({ value: `sum|${m.column}`, label: `Total ${m.label.toLowerCase()}` });
-        out.push({ value: `avg|${m.column}`, label: `Average ${m.label.toLowerCase()}` });
-      }
-    }
-    return out;
-  }, [fields, chart.ctx, model.combined, spec.seriesColumns.length]);
-  const current =
-    spec.seriesColumns.length > 1
-      ? "multi|"
-      : `${spec.valueColumn === COUNT_COLUMN ? "count" : model.combined ? spec.aggregate : "sum"}|${spec.valueColumn}`;
-
-  const datasets = React.useMemo(() => {
-    const out: { key: string; label: string }[] = [];
-    blocks.forEach((b, i) => {
-      if (b.type !== "query" || !b.result) return;
-      const q = truncate(b.question.trim() || `Question ${i + 1}`, 48);
-      const sets = b.result.datasets ?? [];
-      if (sets.length === 0 && (b.result.rows?.length ?? 0) > 0) out.push({ key: `${b.id}|`, label: q });
-      for (const d of sets) {
-        out.push({ key: `${b.id}|${d.id}`, label: `${q} — ${truncate(d.label || d.title, 48)}` });
-      }
-    });
-    return out;
-  }, [blocks]);
-  const currentKey = `${block.sourceBlockId}|${block.datasetId ?? (dataset.id === "rows" ? "" : dataset.id)}`;
-  const axisApplies = model.type !== "table" && (model.orientation === "vertical" || model.type === "line");
-
-  return (
-    // Below the chart, so showing it on hover pushes nothing the reader
-    // is looking at; on touch screens it is always there.
-    <div className="hidden flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted group-focus-within:flex group-[.is-active]:flex [@media(hover:hover)]:group-hover:flex">
-      <label className="inline-flex items-center gap-1">
-        Show
-        <select
-          value={current}
-          onChange={(e) => {
-            const [aggregate, valueColumn] = e.target.value.split("|");
-            if (aggregate === "multi") set({ valueColumn: undefined, aggregate: undefined, type: undefined });
-            else set({ valueColumn, aggregate: aggregate as Aggregate });
-          }}
-          className={SELECT}
-        >
-          {measures.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="inline-flex items-center gap-1">
-        by
-        <select value={spec.categoryColumn} onChange={(e) => set({ categoryColumn: e.target.value })} className={SELECT}>
-          {!groupings.some((g) => g.key === spec.categoryColumn) && (
-            <option value={spec.categoryColumn}>{model.categoryLabel}</option>
-          )}
-          {groupings.filter((g) => g.suggested).map((g) => (
-            <option key={g.key} value={g.key}>
-              {g.label}
-            </option>
-          ))}
-          {groupings.some((g) => !g.suggested) && (
-            <optgroup label="Other columns">
-              {groupings.filter((g) => !g.suggested).map((g) => (
-                <option key={g.key} value={g.key}>
-                  {g.label}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-      </label>
-      {datasets.length > 1 && (
-        <label className="inline-flex min-w-0 items-center gap-1">
-          from
-          <select
-            value={currentKey}
-            onChange={(e) => {
-              const [id, ds] = e.target.value.split("|");
-              onChangeSource(id, ds || undefined);
-            }}
-            className={cn(SELECT, "max-w-[280px]")}
-          >
-            {!datasets.some((d) => d.key === currentKey) && <option value={currentKey}>{dataset.title}</option>}
-            {datasets.map((d) => (
-              <option key={d.key} value={d.key}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {axisApplies && (
-        <label className="inline-flex items-center gap-1">
-          Axis label
-          <input
-            key={model.axisLabel}
-            defaultValue={model.axisLabel}
-            onBlur={(e) => {
-              if (e.target.value !== model.axisLabel) set({ axisLabel: e.target.value });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-            className={cn(SELECT, "w-40")}
-            aria-label="Value axis label"
-          />
-        </label>
-      )}
     </div>
   );
 }
@@ -604,7 +503,7 @@ function ChartTable({ chart }: { chart: ResolvedChart }) {
                 const v = s.values[i];
                 return (
                   <td key={s.key} className="py-1.5 pl-4 text-right tabular-nums text-ink" title={v === null ? undefined : formatExact(v, model.unit)}>
-                    {v === null ? "—" : formatValue(v, model.unit)}
+                    {v === null ? "—" : formatAs(v, model.unit, model.numberFormat)}
                   </td>
                 );
               })}
