@@ -66,7 +66,7 @@ checked-in migrations in `web/db/migrations/`.
 | Compute | autoscaling 0.25–0.25 CU, scale to zero after 5 min (Free default) |
 | Restore history | 6 hours |
 | Connected to | Vercel project `maple-query`: **Production** and **Development** only. Preview is not connected, so previews have no database and no sign-in |
-| Neon Auth | on (Managed Better Auth), schema `neon_auth` on `main` |
+| Neon Auth | on (Managed Better Auth), schema `neon_auth` on `main`. Settings below |
 
 ### Environment variables (injected by the integration)
 
@@ -78,8 +78,24 @@ the build if a public variable's name contains `DATABASE`, `PG`,
 |---|---|
 | `DATABASE_URL` | the app (`web/lib/server/db.ts`), pooled, HTTP driver |
 | `DATABASE_URL_UNPOOLED` | `pnpm db:migrate` only (one direct session for the lock and transactions) |
-| `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` | Neon Auth |
+| `NEON_AUTH_BASE_URL` | Neon Auth (`web/lib/server/auth.ts`) |
+| `NEON_AUTH_JWKS_URL` | injected; unused (no JWT verification in the app) |
 | `NEON_PROJECT_ID`, `PG*`, `POSTGRES_*`, `NEON_DATA_API_URL`, `VITE_NEON_AUTH_URL` | injected but unused |
+
+### Neon Auth settings (branch `main`)
+
+Changed with the Neon CLI (`neon neon-auth … --project-id red-sun-68353564 --branch main`):
+
+| Setting | Value | Why |
+|---|---|---|
+| Trusted domains | `https://maple-query.vercel.app`; localhost allowed (default) | No preview URLs: sign-in is off on previews |
+| Email + password | **disabled** (`config email-password update --enabled false`) | Email one-time codes only; stops password pre-registration of someone else's address |
+| Email OTP | on, shared sender `auth@mail.myneon.app` | A custom sender needs a domain we own (later) |
+| Google | Neon's **shared** dev client is still listed; our UI doesn't offer Google (`AUTH_GOOGLE_ENABLED` unset). Remove it, then add our own client: design §9 step 8 | |
+
+`NEON_AUTH_COOKIE_SECRET` is in Vercel **Production** (Sensitive). It
+isn't injected by Neon. For local dev, put your own
+(`openssl rand -base64 32`) in `web/.env.local`.
 
 ### Migrations runbook
 

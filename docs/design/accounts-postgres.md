@@ -1,7 +1,8 @@
 # Accounts and Postgres: optional sign-in, synced notebooks and chats, share links
 
 Status: **being built** (2026-12-17). The Neon project is provisioned
-and rollout PR 1 (schema, migrations, repository) is applied to `main`;
+rollout PR 1 (schema, migrations, repository) is applied to `main`, and
+PR 2 adds optional email-code sign-in;
 see [INFRA](../INFRA.md#neon-postgres-web-accounts) for what exists.
 The provisioning steps in [Rollout](#9-rollout) record how it was set up. Every question
 for the user has been answered; see [section 10](#10-questions-for-the-user-all-resolved).

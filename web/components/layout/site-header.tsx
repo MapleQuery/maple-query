@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight, Menu, X } from "lucide-react";
 import { Wordmark } from "@/components/ui/logo";
+import { AccountMenu } from "@/components/auth/account-menu";
 import { cn } from "@/lib/utils";
 
 const nav = [
@@ -66,6 +67,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="ml-auto flex items-center gap-2">
+          <AccountMenu />
           <Link
             href="/chat"
             className="label-caps hidden h-9 items-center gap-1.5 bg-coral px-3.5 text-white transition-colors hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 focus-visible:ring-offset-canvas sm:inline-flex"
