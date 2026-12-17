@@ -49,3 +49,73 @@ and update the `.tf` to match.
 |---|---|---|
 | `facts-load-nightly` → `facts-load` | daily 06:00 | `facts.*` |
 | `curate-politicians-weekly` → `curate-politicians` | Mondays 10:00 | `curated.politicians` … `source_coverage` |
+
+## Neon Postgres (web accounts)
+
+Optional accounts store notebooks, chats and share links in Postgres
+([design](design/accounts-postgres.md)). Nothing here is in Terraform:
+the database is a Vercel Marketplace resource, and its schema is the
+checked-in migrations in `web/db/migrations/`.
+
+| | |
+|---|---|
+| Resource | Neon project `maplequery-db` (`red-sun-68353564`), created through the Vercel Marketplace and billed there |
+| Plan | **Free** ($0, no card). Limits and what happens at them: [design §1](design/accounts-postgres.md#1-neon-free-plan-limits-and-what-happens-at-them) |
+| Region | `aws-us-east-1` (no Canadian region exists) |
+| Branches | `main` (production and development share it). Test branches are created and deleted per session; see the runbook |
+| Compute | autoscaling 0.25–0.25 CU, scale to zero after 5 min (Free default) |
+| Restore history | 6 hours |
+| Connected to | Vercel project `maple-query`: **Production** and **Development** only. Preview is not connected, so previews have no database and no sign-in |
+| Neon Auth | on (Managed Better Auth), schema `neon_auth` on `main` |
+
+### Environment variables (injected by the integration)
+
+All server-only. None may be `NEXT_PUBLIC_`; `web/next.config.js` fails
+the build if a public variable's name contains `DATABASE`, `PG`,
+`POSTGRES` or reads like a secret.
+
+| Variable | Used by |
+|---|---|
+| `DATABASE_URL` | the app (`web/lib/server/db.ts`), pooled, HTTP driver |
+| `DATABASE_URL_UNPOOLED` | `pnpm db:migrate` only (one direct session for the lock and transactions) |
+| `NEON_AUTH_BASE_URL`, `NEON_AUTH_JWKS_URL` | Neon Auth |
+| `NEON_PROJECT_ID`, `PG*`, `POSTGRES_*`, `NEON_DATA_API_URL`, `VITE_NEON_AUTH_URL` | injected but unused |
+
+### Migrations runbook
+
+Numbered plain-SQL files, `web/db/migrations/NNNN_name.sql`, applied by
+`web/scripts/db-migrate.mjs`. Each file is idempotent (`IF NOT EXISTS`;
+a structural test enforces it), runs in its own transaction, and is
+recorded in `schema_migrations` with its SHA-256. A file that changed
+after it was applied **fails the run**; write a new file instead.
+Migrations are additive, so the deployed code keeps working.
+
+An operator runs it by hand, **before** merging the PR that needs it.
+It never runs in the Vercel build (a preview build would migrate
+production from an unmerged branch).
+
+```
+cd web
+vercel env pull .env.local          # development values; same database as production
+pnpm db:migrate                     # applies pending files
+pnpm db:migrate                     # again: "nothing to apply"
+```
+
+Testing a migration or the repository against a throwaway branch first
+(the Neon CLI, already logged in, needs no new credentials):
+
+```
+neon branches create --project-id red-sun-68353564 --name test-<topic> --parent main
+URL=$(neon connection-string test-<topic> --project-id red-sun-68353564)
+DATABASE_URL_UNPOOLED="$URL" pnpm db:migrate
+TEST_DATABASE_URL="$URL" pnpm test:db
+neon branches delete test-<topic> --project-id red-sun-68353564
+```
+
+The Free plan allows 10 branches; delete test branches when done.
+
+Applied so far (to `main`):
+
+| File | Applied | Creates |
+|---|---|---|
+| `0001_accounts.sql` | 2026-12-17 | `app_users`, `notebooks`, `conversations`, `shares`, `schema_migrations` and their indexes |

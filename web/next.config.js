@@ -1,7 +1,8 @@
 // Any NEXT_PUBLIC_ variable is inlined into the browser bundle. The API
 // token once shipped that way and had to be rotated; a public variable
-// whose name reads like a secret now fails the build instead.
-const SECRET_LIKE = /(TOKEN|SECRET|PASSWORD|PRIVATE|API_KEY)/;
+// whose name reads like a secret now fails the build instead. Database
+// names are included: a connection string carries its password.
+const SECRET_LIKE = /(TOKEN|SECRET|PASSWORD|PRIVATE|API_KEY|DATABASE|POSTGRES|^NEXT_PUBLIC_PG)/;
 const exposed = Object.keys(process.env).filter(
   (name) =>
     name.startsWith("NEXT_PUBLIC_") &&

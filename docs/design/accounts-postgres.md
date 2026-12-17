@@ -1,8 +1,9 @@
 # Accounts and Postgres: optional sign-in, synced notebooks and chats, share links
 
-Status: **design only** (2026-12-17). Nothing in this document has been
-provisioned or built. The provisioning steps in
-[Rollout](#9-rollout) are for the lead to run later. Every question
+Status: **being built** (2026-12-17). The Neon project is provisioned
+and rollout PR 1 (schema, migrations, repository) is applied to `main`;
+see [INFRA](../INFRA.md#neon-postgres-web-accounts) for what exists.
+The provisioning steps in [Rollout](#9-rollout) record how it was set up. Every question
 for the user has been answered; see [section 10](#10-questions-for-the-user-all-resolved).
 
 Decided before this design:

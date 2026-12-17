@@ -62,7 +62,13 @@ web/
 │   ├── history.ts       # append helpers + 200-message wall
 │   ├── highlight.ts     # shiki singleton for SQL highlighting
 │   ├── config.ts        # NEXT_PUBLIC_* env reading + bearer header builder
-│   └── utils.ts         # cn, uuid, formatters
+│   ├── utils.ts         # cn, uuid, formatters
+│   └── server/          # server-only; the only code that touches Postgres
+│       ├── db.ts        # Neon HTTP driver (DATABASE_URL) + outage classifier
+│       ├── envelope.ts  # the stored-document envelope check and size caps
+│       └── repo.ts      # ALL SQL on user data; owner_id in every statement
+├── db/migrations/       # NNNN_name.sql, idempotent, applied by pnpm db:migrate
+├── scripts/             # db-migrate.mjs (CLI) + migrate-core.mjs (logic)
 └── styles/globals.css   # Tailwind base, paper grain, type helpers
                          # (.label-caps, .folio, .stamp, …), prose + shiki
 ```
@@ -686,6 +692,36 @@ update (or point preview builds at a local backend).
 
 ---
 
+## Database (accounts)
+
+Optional accounts keep notebooks, chats and share links in Neon
+Postgres ([design](../design/accounts-postgres.md); resource, env vars
+and the migrations runbook in [INFRA](../INFRA.md#neon-postgres-web-accounts)).
+Anonymous use never touches the database.
+
+- **One door.** All SQL is in `lib/server/repo.ts` (`createRepo(db)`).
+  Functions on notebooks, chats and shares take `ownerId`
+  (`app_users.id`, from the session, never from the request) first, and
+  every statement filters `owner_id = $1`. Keys are `(owner_id, id)`.
+  `getSharedNotebook` (by token hash) and `purgeTrash` (cron) are the
+  two allowlisted exceptions.
+- **Mechanical.** `tests/db-structure.test.ts` parses `repo.ts` and fails
+  on a statement without `owner_id = $1`, on a driver import outside
+  `lib/server/` and `scripts/`, and on a `"use client"` module importing
+  `lib/server/`. `tests/migrate.test.ts` checks the runner and that every
+  migration's `CREATE`/`DROP` is guarded.
+- **Documents are opaque.** The server checks only the envelope (`id`,
+  `title`, `blocks` or `history`, integer `schemaVersion`, size) in
+  `lib/server/envelope.ts`, and stores `doc` as sent. Caps: 2 MB per
+  document, 200 live notebooks and 200 live chats, 100 MB per account
+  (trash and share snapshots included), 20 per import call, 50 active
+  share links. A refusal is a named `RejectReason`, never a silent drop.
+- **Idempotent writes.** A write whose bytes hash the same as the stored
+  copy is a no-op; creates and imports are insert-if-absent; trash,
+  restore, revoke and delete-forever are no-ops the second time.
+
+No HTTP routes use the repository yet (rollout PR 3).
+
 ## Testing posture
 
 Tests are not exhaustive; the FE is a supporting surface and the loop is
@@ -696,6 +732,12 @@ verified independently. What ships:
   CSV and SVG output, run against captured `/chat` SSE responses in
   `web/tests/fixtures/`. Plain `node --test`; `tests/register.mjs` lets
   Node run the TypeScript directly, so no test framework is installed.
+- `pnpm test` also runs the database structural tests and the migration
+  runner against a fake executor (no network).
+- `pnpm test:db`: `lib/server/repo.ts` against a real Postgres at
+  `TEST_DATABASE_URL` (a throwaway Neon branch, see INFRA). Skipped when
+  the variable is unset. Rows are scoped to `test:<run id>:` users and
+  deleted at the end.
 - Build validation via `pnpm build`.
 - Manual smoke of chat, notebook, landing and `/politicians` against a
   live agent-service.
