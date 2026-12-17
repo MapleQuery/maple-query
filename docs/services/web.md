@@ -158,8 +158,11 @@ restores the earlier add-and-stay behaviour.
   to "running" would strand the block). Inside a text field the browser's
   own undo applies.
 - A question block shows the question as a heading, the answer with
-  links and tables rendered, source chips, and its data and SQL behind
-  **Data** (every dataset when there are several).
+  links and tables rendered, chips for the sources the answer cites
+  (`citedSources`; a tool it called but did not draw on stays in the
+  data panel), and its data and SQL behind **Data**.
+- On a touch screen a block's controls (move, hide, chart toolbar,
+  "Show … by …") appear when the block is tapped, not all at once.
 - Any block can be marked **hidden**: still in the editor, left out of
   the export. Hidden blocks are dimmed and tagged, and the header counts
   them. A chart of a hidden question still exports: the chart is the
@@ -327,6 +330,11 @@ full under $10K, `6.3%`, fiscal years as `2024–25`, one tick scale per
 axis on 1/2/2.5/5 steps. Values are never recomputed beyond summing rows
 the publisher already reports per group; amendments collapse to the
 latest per contract and cumulative rows are excluded, both noted.
+
+**Titles read like a person wrote them**: measure, qualifiers, place,
+period ("Unemployment rate, age 15+, Canada, 2015–2024", "Ontario health
+spending, 2016–2025"; `humanSeriesTitle`). The StatCan table's full name
+is in the source line only.
 
 **Every chart says where it came from.** `resolveChart` in
 `lib/notebook.ts` gives the title, a subtitle (filters, period), notes

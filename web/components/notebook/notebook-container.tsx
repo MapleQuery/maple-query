@@ -44,7 +44,6 @@ import { datasetsFromFrames, type SourceFrame, type SqlFrame } from "@/lib/datas
 import { MarkdownLink } from "@/components/evidence/markdown-link";
 import { streamChat } from "@/lib/sse";
 import { EMPTY_RESULT_ROWS, mergeRowsFrame, seedPreviewRows } from "@/lib/result-rows";
-import type { SuggestionT } from "@/lib/types";
 import { getCachedDatasetTitles, rememberDatasetTitles, useDatasetTitles } from "@/lib/dataset-titles";
 import { cn, uuid } from "@/lib/utils";
 import { SqlBlock } from "@/components/evidence/sql-block";
@@ -69,7 +68,7 @@ import { ChartBlock, ChartIcon } from "./chart-block";
 import { chartableSources, hiddenBlockCount, migrateInlineCharts } from "@/lib/notebook";
 import { NOTEBOOK_FIRST } from "@/lib/workspace";
 import { downloadBlob } from "./download";
-import { sourceCitation } from "@/lib/turn-to-block";
+import { citedSources, sourceCitation } from "@/lib/turn-to-block";
 
 export interface NotebookContainerProps {
   notebookId: string;
@@ -276,18 +275,6 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     if (idx === -1) return;
     const blocks = [...cur.blocks];
     blocks.splice(idx + 1, 0, { type: "chart", id: uuid(), sourceBlockId });
-    setBlocks(blocks);
-  };
-
-  // An offer inserts a *draft*, not a result: the user can reword
-  // before spending a turn.
-  const insertFollowUp = (afterBlockId: string, s: SuggestionT) => {
-    const cur = nbRef.current;
-    if (!cur) return;
-    const idx = cur.blocks.findIndex((b) => b.id === afterBlockId);
-    if (idx === -1) return;
-    const blocks = [...cur.blocks];
-    blocks.splice(idx + 1, 0, { type: "query", id: uuid(), question: s.question, conversationId: uuid(), state: "idle" });
     setBlocks(blocks);
   };
 
@@ -500,7 +487,6 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                       onRemove={() => removeBlock(b.id)}
                       onToggleHidden={() => updateBlock(b.id, (x) => ({ ...x, hidden: !x.hidden }))}
                       onUpdate={updateBlock}
-                      onInsertFollowUp={insertFollowUp}
                       onInsertChart={insertChart}
                       onRunFinished={onRunFinished}
                       onDragStart={() => setDragId(b.id)}
@@ -701,7 +687,7 @@ function BlockInsert({
     </button>
   );
   return (
-    <div ref={ref} className="group/insert relative h-8" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
+    <div ref={ref} className="group/insert relative h-6 sm:h-8" onKeyDown={(e) => e.key === "Escape" && setOpen(false)}>
       <div className={cn("absolute inset-x-0 top-1/2 h-px transition-colors", active ? "h-0.5 bg-navy" : "bg-transparent group-hover/insert:bg-hairline")} />
       <div className="relative flex h-full items-center justify-center">
         <button
@@ -738,7 +724,6 @@ function NotebookBlock({
   onRemove,
   onToggleHidden,
   onUpdate,
-  onInsertFollowUp,
   onInsertChart,
   onRunFinished,
   onDragStart,
@@ -754,7 +739,6 @@ function NotebookBlock({
   onRemove: () => void;
   onToggleHidden: () => void;
   onUpdate: UpdateBlock;
-  onInsertFollowUp: (afterBlockId: string, s: SuggestionT) => void;
   onInsertChart: (sourceBlockId: string) => void;
   onRunFinished: (blockId: string) => void;
   onDragStart: () => void;
@@ -762,8 +746,23 @@ function NotebookBlock({
   onDragOverHalf: (after: boolean) => void;
 }) {
   const label = block.type === "chart" ? "Chart" : block.type === "prose" ? "Text" : "Question";
+  // On a touch screen there is no hover, so a block's controls appear
+  // when it is tapped and go away when something else is. Showing every
+  // block's controls at once made a phone notebook mostly knobs and gaps.
+  const ref = React.useRef<HTMLElement>(null);
+  const [active, setActive] = React.useState(false);
+  React.useEffect(() => {
+    if (!active) return;
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setActive(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [active]);
   return (
     <section
+      ref={ref}
+      onPointerDown={() => setActive(true)}
       id={`block-${block.id}`}
       tabIndex={-1}
       aria-label={`${label} block ${index + 1} of ${count}`}
@@ -788,9 +787,10 @@ function NotebookBlock({
         "hover:bg-surface-soft/30 focus-within:bg-surface-soft/30",
         block.hidden && "border border-dashed border-hairline",
         dragging && "opacity-40",
+        active && "is-active",
       )}
     >
-      <div className="absolute -top-3 right-2 z-10 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+      <div className="absolute -top-3 right-2 z-10 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-[.is-active]:opacity-100">
         <div className="flex items-center gap-0.5 rounded-md border border-hairline bg-white p-0.5 shadow-sm">
           <span
             draggable
@@ -845,7 +845,6 @@ function NotebookBlock({
             block={block}
             hasChart={blocks.some((b) => b.type === "chart" && b.sourceBlockId === block.id)}
             onUpdate={onUpdate}
-            onInsertFollowUp={onInsertFollowUp}
             onInsertChart={onInsertChart}
             onRunFinished={onRunFinished}
           />
@@ -963,14 +962,12 @@ function QueryBlock({
   block,
   hasChart,
   onUpdate,
-  onInsertFollowUp,
   onInsertChart,
   onRunFinished,
 }: {
   block: StoredNotebookBlockQuery;
   hasChart: boolean;
   onUpdate: UpdateBlock;
-  onInsertFollowUp: (afterBlockId: string, s: SuggestionT) => void;
   onInsertChart: (sourceBlockId: string) => void;
   onRunFinished: (blockId: string) => void;
 }) {
@@ -999,7 +996,6 @@ function QueryBlock({
     let result = EMPTY_RESULT_ROWS;
     const pkgTitles: Record<string, string> = {};
     let localAssistantText = "";
-    let offers: SuggestionT[] = [];
     const sources: StoredSource[] = [];
     const frames: SourceFrame[] = [];
     const sqlFrames: SqlFrame[] = [];
@@ -1078,9 +1074,6 @@ function QueryBlock({
                 localAssistantText += event.payload.delta;
                 setAssistantText(localAssistantText);
                 break;
-              case "suggestions":
-                offers = event.payload.items;
-                break;
             }
           },
           onDone: () => {
@@ -1101,7 +1094,6 @@ function QueryBlock({
                   ? {
                       ...b,
                       state: "done",
-                      suggestions: offers,
                       result: {
                         assistantText: localAssistantText,
                         sql,
@@ -1145,7 +1137,7 @@ function QueryBlock({
   const running = block.state === "running";
   const datasets = block.result?.datasets ?? [];
   const cited = [
-    ...(block.result?.sources ?? []).map((s) => ({ key: s.tableId, label: sourceCitation(s), url: s.url })),
+    ...citedSources(block.result?.assistantText ?? "", block.result?.sources ?? []).map((s) => ({ key: s.tableId, label: sourceCitation(s), url: s.url })),
   ];
 
   return (
@@ -1191,7 +1183,7 @@ function QueryBlock({
             {block.question || "Untitled question"}
           </h2>
           {!running && (
-            <div className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+            <div className="flex shrink-0 gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-[.is-active]:opacity-100">
               <ActionButton label="Edit question" onClick={() => setEditing(true)}>
                 <Pencil className="h-3.5 w-3.5" />
               </ActionButton>
@@ -1281,27 +1273,6 @@ function QueryBlock({
               {block.result.sql && <SqlBlock sql={block.result.sql} status="accepted" />}
             </div>
           )}
-        </div>
-      )}
-
-      {block.state === "done" && block.suggestions && block.suggestions.length > 0 && (
-        <div className="space-y-2 border-t border-hairline pt-3">
-          <p className="text-xs text-muted">Next questions</p>
-          <ul className="flex flex-wrap gap-2">
-            {block.suggestions.slice(0, 3).map((s, i) => (
-              <li key={`${s.kind}-${i}`}>
-                <button
-                  type="button"
-                  onClick={() => onInsertFollowUp(block.id, s)}
-                  aria-label={`Insert follow-up question: ${s.question}`}
-                  className="flex max-w-full items-center gap-1.5 rounded-md border border-hairline px-3 py-1.5 text-left text-sm text-ink transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
-                >
-                  <Plus className="h-3.5 w-3.5 shrink-0 text-muted" />
-                  {s.label}
-                </button>
-              </li>
-            ))}
-          </ul>
         </div>
       )}
 

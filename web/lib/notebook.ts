@@ -6,6 +6,7 @@
  * nothing about what a block means.
  */
 
+import { humanSeriesTitle } from "./datasets";
 import { uuid } from "./utils";
 import type {
   StoredNotebook,
@@ -147,7 +148,13 @@ export function chartDataset(
 
 export function chartContext(d: ResultDataset | null): ChartContext | undefined {
   if (!d) return undefined;
-  return { source: d.source, units: d.units, labels: d.labels, flags: d.flags, categoryNames: d.categoryNames };
+  // StatCan names are recomputed rather than read back, so notebooks
+  // saved before human titles existed get them too.
+  const labels =
+    d.source === "statcan" && d.labels?.value && !/^\d+ series$/.test(d.label)
+      ? { ...d.labels, value: humanSeriesTitle(d.label, d.title) }
+      : d.labels;
+  return { source: d.source, units: d.units, labels, flags: d.flags, categoryNames: d.categoryNames };
 }
 
 export interface ResolvedChart {
@@ -186,9 +193,11 @@ export function resolveChart(
   // The subtitle says what slice of the table this is, without
   // repeating the title: a StatCan series names its table, a facts
   // query its filters and period.
+  // A StatCan chart's title already names the measure, place and
+  // period; the table's full name is in the source line.
   const slice =
     dataset.source === "statcan"
-      ? dataset.title.replace(/\s*\(\d{2}-\d{2}-\d{4}-\d{2}\)\s*$/, "")
+      ? ""
       : dataset.label
           .split(", ")
           // "by X" describes the query; the chart may group by less
@@ -205,11 +214,24 @@ export function resolveChart(
     ctx,
     spec,
     model,
-    title: block.overrides?.title?.trim() || defaultTitle(model),
+    title: block.overrides?.title?.trim() || autoTitle(model),
     subtitle: block.overrides?.subtitle ?? autoSubtitle,
     source: sourceLine,
     notes: [...modelNotes(model), ...(dataset.notes ?? []).map(sentenceCase)],
   };
+}
+
+/** The default title, with the period a time chart covers:
+ * "Food prices (CPI), Canada, 2015–2025". */
+function autoTitle(model: ResolvedChart["model"]): string {
+  const base = defaultTitle(model);
+  if (!model.temporal || model.categories.length < 2) return base;
+  const first = model.categories[0].label;
+  const last = model.categories[model.categories.length - 1].label;
+  if (base.includes(first) || /\d{4}/.test(base)) return base;
+  // Fiscal years already read as ranges ("2024–25"), so they join with "to".
+  const span = /–/.test(first) ? `${first} to ${last}` : `${first}–${last}`;
+  return `${base}, ${span}`;
 }
 
 function capitalize(s: string): string {

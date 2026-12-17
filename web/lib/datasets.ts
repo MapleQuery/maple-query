@@ -270,7 +270,7 @@ function datasetFromSource(f: SourceFrame, n: number): ResultDataset | null {
       if (unit) units[s.column] = unit;
       // The one-series case is stored as "value"; its full StatCan
       // label is what it is called.
-      labels[s.column] = s.column === "value" ? seriesTitle(s.label) : s.column;
+      labels[s.column] = s.column === "value" ? humanSeriesTitle(s.label, f.title) : s.column;
     }
     return {
       ...base,
@@ -349,6 +349,89 @@ function statcanUnit(unit: string | undefined, label: string): Unit | undefined 
  * and over": the "Total…" members say what was *not* filtered, which a
  * chart title does not need.
  */
+const GEOGRAPHIES = new Set([
+  "Canada",
+  "Canada (excluding territories)",
+  "Newfoundland and Labrador",
+  "Prince Edward Island",
+  "Nova Scotia",
+  "New Brunswick",
+  "Quebec",
+  "Ontario",
+  "Manitoba",
+  "Saskatchewan",
+  "Alberta",
+  "British Columbia",
+  "Yukon",
+  "Northwest Territories",
+  "Nunavut",
+]);
+
+function isGeography(member: string): boolean {
+  if (GEOGRAPHIES.has(member)) return true;
+  // Census metropolitan areas: "Toronto, Ontario", "Ottawa-Gatineau, Ontario/Quebec".
+  const province = member.split(", ").at(-1) ?? "";
+  return member.includes(", ") && province.split("/").every((p) => GEOGRAPHIES.has(p.trim()));
+}
+
+/** "15 years and over" → "age 15+"; "25 to 54 years" → "age 25–54". */
+function ageWords(member: string): string | null {
+  const over = /^(\d+) years and (?:over|older)$/i.exec(member);
+  if (over) return `age ${over[1]}+`;
+  const range = /^(\d+) to (\d+) years$/i.exec(member);
+  if (range) return `age ${range[1]}–${range[2]}`;
+  return null;
+}
+
+/**
+ * A StatCan series named the way a person would: measure first, then
+ * qualifiers, then geography. The coordinate's members come as
+ * "Canada; Food" or "Canada; Unemployment rate; Total, all …; 15 years
+ * and over"; the table's own name says how to read the measure (CPI
+ * members are prices, government-function members are spending).
+ *
+ *   "Canada; Food" (CPI)                              → "Food prices (CPI), Canada"
+ *   "Ontario; Provincial and territorial…; Health"    → "Ontario health spending"
+ *   "Canada; Unemployment rate; …; 15 years and over" → "Unemployment rate, age 15+, Canada"
+ *
+ * Words only: nothing here touches a value. The full table name stays
+ * in the source line.
+ */
+export function humanSeriesTitle(label: string, tableTitle = ""): string {
+  const members = label
+    .split("; ")
+    .map((m) => m.trim())
+    .filter((m) => m && !/^total\b/i.test(m));
+  const geo = members.find(isGeography);
+  let rest = members.filter((m) => m !== geo);
+  const table = tableTitle.toLowerCase();
+  const qualifiers: string[] = [];
+  rest = rest.filter((m) => {
+    const age = ageWords(m);
+    if (age) qualifiers.push(age);
+    return !age;
+  });
+
+  if (/functions of government/.test(table)) {
+    // The government component ("Provincial and territorial
+    // governments") is who spends; the function is what on.
+    const fn = rest.filter((m) => !/government/i.test(m));
+    const what = (fn.at(-1) ?? "government").toLowerCase();
+    return capitalizeFirst([`${geo ? `${geo} ` : ""}${what} spending`, ...qualifiers].join(", "));
+  }
+  let measure = rest[0] ?? "";
+  const more = rest.slice(1);
+  if (/consumer price index/.test(table)) {
+    measure = /^all-items$/i.test(measure) || !measure ? "Consumer prices (CPI)" : `${measure} prices (CPI)`;
+  }
+  const parts = [measure, ...more, ...qualifiers, geo].filter((p): p is string => Boolean(p));
+  return capitalizeFirst(parts.join(", ")) || seriesTitle(label);
+}
+
+function capitalizeFirst(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
 export function seriesTitle(label: string): string {
   const parts = label.split("; ").filter((p) => !/^total\b/i.test(p.trim()));
   return (parts.length > 0 ? parts : label.split("; ")).join(" · ");

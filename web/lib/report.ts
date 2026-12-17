@@ -16,7 +16,7 @@
  * building the document.
  */
 
-import { sourceCitation } from "./turn-to-block";
+import { citedSources, sourceCitation } from "./turn-to-block";
 import { renderChartSvg } from "./chart";
 import { withEmbeddedFonts } from "./export-fonts";
 import { exportableBlocks, resolveChart } from "./notebook";
@@ -227,7 +227,7 @@ export function buildReport(
     if (rows.length > 0 && !charted.has(b.id) && !answerHasTable) push(rowsTable(rows));
     if (b.result?.sql) push({ kind: "code", lines: b.result.sql.trim().split("\n") });
     const cited = [
-      ...(b.result?.sources ?? []).map((src) => `${sourceCitation(src)}, ${src.url}`),
+      ...citedSources(b.result?.assistantText ?? "", b.result?.sources ?? []).map((src) => `${sourceCitation(src)}, ${src.url}`),
       ...(b.result?.packageIds ?? []).map(name),
     ];
     if (cited.length > 0) push({ kind: "note", text: `Sources: ${cited.join("; ")}` });

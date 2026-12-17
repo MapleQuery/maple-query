@@ -1,4 +1,4 @@
-import { sourceCitation } from "@/lib/turn-to-block";
+import { citedSources, sourceCitation } from "@/lib/turn-to-block";
 import { renderChartSvg, svgToDataUri } from "@/lib/chart";
 import { exportableBlocks, resolveChart } from "@/lib/notebook";
 import type { StoredNotebook, StoredNotebookBlockChart } from "@/lib/storage";
@@ -74,7 +74,7 @@ export function exportNotebookAsMarkdown(
       }
       const cited = [
         ...(b.result?.packageIds ?? []).map(name),
-        ...(b.result?.sources ?? []).map((s) => `[${sourceCitation(s)}](${s.url})`),
+        ...citedSources(b.result?.assistantText ?? "", b.result?.sources ?? []).map((s) => `[${sourceCitation(s)}](${s.url})`),
       ];
       if (cited.length > 0) {
         parts.push(`_Sources: ${cited.join("; ")}_`);

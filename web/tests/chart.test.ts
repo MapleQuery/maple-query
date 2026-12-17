@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerText, sourceFrames } from "./fixtures";
-import { datasetsFromFrames } from "../lib/datasets";
-import { chartBlocksFor } from "../lib/turn-to-block";
+import { datasetsFromFrames, humanSeriesTitle } from "../lib/datasets";
+import { chartBlocksFor, citedSources } from "../lib/turn-to-block";
 import { resolveChart, type ResolvedChart } from "../lib/notebook";
 import { availableTypes, buildChartModel, chartCsv, inferChartSpec, renderChartSvg } from "../lib/chart";
 import type { StoredNotebookBlock, StoredNotebookBlockChart, StoredNotebookBlockQuery } from "../lib/storage";
@@ -125,4 +125,27 @@ test("rendered SVG is standalone and sized", () => {
   assert.match(svg, /^<svg[^>]+xmlns="http:\/\/www\.w3\.org\/2000\/svg"[^>]+width="640"/);
   assert.ok(!/NaN|undefined/.test(svg));
   assert.equal(buildChartModel(charts[0].dataset.rows, charts[0].spec, {}, charts[0].ctx).type, "line");
+});
+
+test("StatCan titles read measure, qualifiers, place, period", () => {
+  assert.equal(landed("statcan").charts[0].title, "Unemployment rate, age 15+, Canada, 2015–2024");
+  assert.equal(landed("provincial").charts[0].title, "Ontario health spending, 2016–2025");
+  assert.equal(
+    humanSeriesTitle("Canada; Food", "Consumer Price Index, annual average, not seasonally adjusted"),
+    "Food prices (CPI), Canada",
+  );
+  // The table's name is in the source line, not the subtitle.
+  const c = landed("statcan").charts[0];
+  assert.equal(c.subtitle, "");
+  assert.match(c.source, /Employment and unemployment rate, annual/);
+});
+
+test("sources shown are the ones the answer cites", () => {
+  const sources = [
+    { tableId: "facts.grants", title: "Grants and Contributions", url: "https://open.canada.ca/data/en/dataset/432527ab", source: "facts" },
+    { tableId: "14-10-0375-01", title: "Employment rate", url: "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410037501", source: "statcan" },
+  ];
+  const text = "Health Canada paid $4.5B [Grants and Contributions (open.canada.ca)](https://open.canada.ca/data/en/dataset/432527ab).";
+  assert.deepEqual(citedSources(text, sources).map((s) => s.tableId), ["facts.grants"]);
+  assert.equal(citedSources("No links here.", sources).length, 2, "nothing matched: keep the list");
 });

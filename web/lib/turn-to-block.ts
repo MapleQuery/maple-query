@@ -270,6 +270,34 @@ export function turnsFromConversation(
 }
 
 /** "Statistics Canada, <title> (table 18-10-0004-01)" or "open.canada.ca, <title>". */
+/**
+ * The sources an answer actually used: the ones its text links to (by
+ * URL, or by StatCan table number). A tool the agent called and then did
+ * not draw on is evidence of the search, not a source of the answer; it
+ * stays in the data panel. With no text to check, or no link that
+ * matches any of them, every source is shown.
+ */
+export function citedSources(text: string, sources: StoredSource[]): StoredSource[] {
+  if (!text.trim()) return sources;
+  const norm = (u: string) => u.replace(/^https?:\/\//, "").replace(/\/$/, "").toLowerCase();
+  const body = text.toLowerCase();
+  const linked = new Set(
+    Array.from(text.matchAll(/\]\((https?:\/\/[^)\s]+)\)/g), (m) => norm(m[1])),
+  );
+  const used = sources.filter((s) => {
+    if (s.url && (linked.has(norm(s.url)) || body.includes(norm(s.url)))) return true;
+    // StatCan answers cite "(18-10-0005-01)" or a table link with the pid.
+    if (s.source === "statcan" || !s.source) {
+      const id = s.tableId.replace(/-/g, "");
+      return body.includes(s.tableId.toLowerCase()) || body.includes(`pid=${id.slice(0, 8)}`) || body.includes(`pid=${id}`);
+    }
+    return false;
+  });
+  // An answer whose links match none of them (a reworded URL) keeps the
+  // list rather than showing no sources at all.
+  return used.length > 0 ? used : sources;
+}
+
 export function sourceCitation(s: StoredSource): string {
   if (s.source === "open.canada.ca" || s.source === "facts") return `open.canada.ca, ${s.title}`;
   if (s.source === "parliament") return `openparliament.ca, ${s.title}`;

@@ -787,7 +787,10 @@ export function textWidth(text: string, size: number): number {
     else if (ch === " ") w += 0.3;
     else w += 0.54;
   }
-  return w * size;
+  // Tuned for IBM Plex Sans, which runs a little wider than the system
+  // sans these weights came from; erring wide keeps labels inside the
+  // gutter on a phone.
+  return w * size * 1.08;
 }
 
 function truncateToWidth(text: string, size: number, max: number): string {

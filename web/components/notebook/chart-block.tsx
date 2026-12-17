@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Download,
   Hash,
+  Plus,
   Layers,
   LineChart,
   ListOrdered,
@@ -62,6 +63,7 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
   const source = chartSource(blocks, block.sourceBlockId);
   const sources = React.useMemo(() => chartableSources(blocks), [blocks]);
   const [ref, width] = useWidth<HTMLDivElement>();
+  const [addingSubtitle, setAddingSubtitle] = React.useState(false);
 
   const sourceIndex = blocks.findIndex((b) => b.id === block.sourceBlockId);
   const selfIndex = blocks.findIndex((b) => b.id === block.id);
@@ -105,7 +107,14 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
 
   return (
     <figure className="space-y-3" aria-label={chart.title}>
-      <Toolbar chart={chart} block={block} set={set} reset={() => onChangeOverrides({})} onDownload={download} />
+      <Toolbar
+        chart={chart}
+        block={block}
+        set={set}
+        reset={() => onChangeOverrides({})}
+        onDownload={download}
+        onAddSubtitle={chart.subtitle ? undefined : () => setAddingSubtitle(true)}
+      />
 
       <header className="space-y-0.5">
         <InlineText
@@ -116,15 +125,22 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
           onCommit={(title) => set({ title: title || undefined })}
           className="font-sans text-xl font-semibold leading-snug tracking-tight text-ink md:text-[22px]"
         />
-        <InlineText
-          key={`s:${o.subtitle ?? ""}`}
-          value={o.subtitle ?? ""}
-          placeholder={chart.subtitle || "Add a subtitle"}
-          dimPlaceholder={!chart.subtitle}
-          ariaLabel="Chart subtitle"
-          onCommit={(subtitle) => set({ subtitle: subtitle || undefined })}
-          className="text-sm text-muted"
-        />
+        {/* No subtitle, no empty line: "Subtitle" in the toolbar adds one. */}
+        {(chart.subtitle || addingSubtitle) && (
+          <InlineText
+            key={`s:${o.subtitle ?? ""}`}
+            value={o.subtitle ?? ""}
+            placeholder={chart.subtitle || "Subtitle"}
+            dimPlaceholder={!chart.subtitle}
+            autoFocus={addingSubtitle && !chart.subtitle}
+            ariaLabel="Chart subtitle"
+            onCommit={(subtitle) => {
+              setAddingSubtitle(false);
+              set({ subtitle: subtitle || undefined });
+            }}
+            className="text-sm text-muted"
+          />
+        )}
       </header>
 
       {chart.model.allSeries.length > 1 && (
@@ -190,12 +206,14 @@ function Toolbar({
   set,
   reset,
   onDownload,
+  onAddSubtitle,
 }: {
   chart: ResolvedChart;
   block: StoredNotebookBlockChart;
   set: (patch: Partial<ChartOverrides>) => void;
   reset: () => void;
   onDownload: (format: "png" | "svg" | "csv") => void;
+  onAddSubtitle?: () => void;
 }) {
   const { model } = chart;
   const types = availableTypes(chart.dataset.rows, chart.spec, chart.ctx);
@@ -209,7 +227,9 @@ function Toolbar({
     <div
       role="toolbar"
       aria-label="Chart controls"
-      className="flex flex-wrap items-center gap-1.5 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100"
+      // Pointer: fades in on hover/focus, holding its space so nothing
+      // jumps. Touch: absent until the chart is tapped.
+      className="flex flex-wrap items-center gap-1.5 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:none)]:hidden [@media(hover:none)]:group-focus-within:flex [@media(hover:none)]:group-[.is-active]:flex"
     >
       <Segmented label="Chart type">
         {types.map((t) => {
@@ -282,6 +302,12 @@ function Toolbar({
       )}
 
       <div className="ml-auto flex items-center gap-1.5">
+        {onAddSubtitle && (
+          <button type="button" onClick={onAddSubtitle} className={GHOST} title="Add a subtitle">
+            <Plus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Subtitle</span>
+          </button>
+        )}
         {touched && (
           <button type="button" onClick={reset} className={GHOST} title="Back to the automatic chart">
             <RotateCcw className="h-3.5 w-3.5" />
@@ -364,7 +390,7 @@ function DataLine({
   return (
     // Below the chart, so showing it on hover pushes nothing the reader
     // is looking at; on touch screens it is always there.
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted [@media(hover:hover)]:hidden [@media(hover:hover)]:group-focus-within:flex [@media(hover:hover)]:group-hover:flex">
+    <div className="hidden flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted group-focus-within:flex group-[.is-active]:flex [@media(hover:hover)]:group-hover:flex">
       <label className="inline-flex items-center gap-1">
         Show
         <select
@@ -462,6 +488,7 @@ function InlineText({
   className,
   ariaLabel,
   dimPlaceholder,
+  autoFocus,
 }: {
   value: string;
   placeholder: string;
@@ -469,6 +496,7 @@ function InlineText({
   className?: string;
   ariaLabel: string;
   dimPlaceholder?: boolean;
+  autoFocus?: boolean;
 }) {
   // Reset from outside (undo, reset) by remounting: callers key this
   // on `value`.
@@ -481,6 +509,7 @@ function InlineText({
     <textarea
       value={draft}
       rows={1}
+      autoFocus={autoFocus}
       placeholder={placeholder}
       aria-label={ariaLabel}
       onChange={(e) => setDraft(e.target.value.replace(/\n/g, " "))}
@@ -498,7 +527,11 @@ function InlineText({
       className={cn(
         // Grows to its text (wraps on a phone instead of clipping).
         "-mx-1 block w-[calc(100%+0.5rem)] resize-none overflow-hidden [field-sizing:content] rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-hairline focus:border-navy focus:outline-none",
-        dimPlaceholder ? "placeholder:text-muted/50" : "placeholder:text-inherit placeholder:opacity-100",
+        // An empty optional field says so only when you reach for it:
+        // a finished notebook shows no "Add a subtitle" prompts.
+        dimPlaceholder
+          ? "placeholder:text-muted/60"
+          : "placeholder:text-inherit placeholder:opacity-100",
         className,
       )}
     />
