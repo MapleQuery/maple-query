@@ -7,7 +7,6 @@ jitter, per-attempt logging. The predicate matches OpenAI's
 4xx errors (auth failures, malformed requests) propagate immediately:
 retrying an unauthorised call just burns time.
 """
-
 from __future__ import annotations
 
 import logging
@@ -36,6 +35,8 @@ def openai_retry_policy(*, max_attempts: int = 3) -> Retrying:
         stop=stop_after_attempt(max_attempts),
         wait=wait_exponential_jitter(initial=2.0, max=16.0, jitter=0.25),
         retry=retry_if_exception(_is_retryable),
-        before_sleep=before_sleep_log(logging.getLogger("semantic_enrich.openai_retry"), logging.WARNING),
+        before_sleep=before_sleep_log(
+            logging.getLogger("semantic_enrich.openai_retry"), logging.WARNING
+        ),
         reraise=True,
     )

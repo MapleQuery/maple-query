@@ -11,7 +11,6 @@ execution with per-job stats). Both bypass the retry policy — the
 harness's contract is that every guard-passing SQL either succeeds or
 grades as a terminal state; a silent retry would mask the report signal.
 """
-
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator
@@ -54,7 +53,9 @@ class BqClient(Protocol):
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
     ) -> None:
         """Run parameter-bound DML to completion."""
 
@@ -62,7 +63,9 @@ class BqClient(Protocol):
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
     ) -> Iterator[dict[str, Any]]:
         """Run a SELECT and yield rows as dicts."""
 
@@ -90,7 +93,9 @@ class BqClient(Protocol):
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
         timeout_ms: int,
     ) -> int:
         """Dry-run the SQL; return total_bytes_processed.
@@ -104,7 +109,9 @@ class BqClient(Protocol):
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
         timeout_ms: int,
         max_bytes_billed: int,
         row_limit: int,
@@ -130,7 +137,9 @@ class RealBqClient:
     unit-of-work stays testable behind the `BqClient` Protocol.
     """
 
-    def __init__(self, client: bigquery.Client, *, retry: Retrying | None = None) -> None:
+    def __init__(
+        self, client: bigquery.Client, *, retry: Retrying | None = None
+    ) -> None:
         self._client = client
         # tenacity Retrying.__iter__ calls begin() to reset state, so a
         # single instance is safe to reuse across calls.
@@ -149,7 +158,9 @@ class RealBqClient:
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
     ) -> None:
         job_config = bigquery.QueryJobConfig(query_parameters=list(params))
         for attempt in self._retry:
@@ -160,7 +171,9 @@ class RealBqClient:
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
     ) -> Iterator[dict[str, Any]]:
         job_config = bigquery.QueryJobConfig(query_parameters=list(params))
         # Materialise outside the retry attempt: streaming the iterator
@@ -227,7 +240,9 @@ class RealBqClient:
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
         timeout_ms: int,
     ) -> int:
         # No retry — the harness surfaces every failure verbatim in the
@@ -248,7 +263,9 @@ class RealBqClient:
         self,
         sql: str,
         *,
-        params: Iterable[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = (),
+        params: Iterable[
+            bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+        ] = (),
         timeout_ms: int,
         max_bytes_billed: int,
         row_limit: int,

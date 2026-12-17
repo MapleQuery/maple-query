@@ -4,7 +4,6 @@ One generation round-trip, drop generation model from VRAM, one
 embedding round-trip. Asserts shape + content on both halves; returns
 a `SmokeResult` whose fields the CLI translates to exit codes.
 """
-
 from __future__ import annotations
 
 import json

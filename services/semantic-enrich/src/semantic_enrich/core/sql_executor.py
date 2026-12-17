@@ -8,7 +8,6 @@ Thin wrapper around `BqClient.run_bounded_query`. Enforces:
 No retry — the guard has already accepted the SQL, so the executor's
 job is to report the outcome verbatim.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -32,7 +31,9 @@ class ExecutionResult:
     error: str | None
 
 
-def execute(*, sql: str, bq: BqClient, settings: Settings) -> ExecutionResult:
+def execute(
+    *, sql: str, bq: BqClient, settings: Settings
+) -> ExecutionResult:
     result = bq.run_bounded_query(
         sql,
         timeout_ms=settings.eval_query_timeout_ms,

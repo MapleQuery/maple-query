@@ -4,7 +4,6 @@ Returns L2-normalised 1024-dim vectors so downstream cosine similarity
 reduces to dot product — the `semantic.*.embedding` columns commit to
 that contract.
 """
-
 from __future__ import annotations
 
 from semantic_enrich.types import EmbeddingModel

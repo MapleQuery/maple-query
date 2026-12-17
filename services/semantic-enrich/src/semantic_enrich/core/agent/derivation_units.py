@@ -12,7 +12,6 @@ silent dollars assumption is exactly the 1000x error class the
 numeric-trust work exists to expose, so the honest fallback routes the
 figure to a caveat downstream rather than vouching for it.
 """
-
 from __future__ import annotations
 
 import re
@@ -44,7 +43,9 @@ _MONEY_CUE_RE = re.compile(r"\$|\bdollar|\bamount|\bexpenditure|\bspending|\bfun
 # Explicit scale phrases in a free-text description (highest signal).
 _DESC_BILLIONS_RE = re.compile(r"billions?\s+of\s+dollars|\bin\s+billions\b|\$\s*b\b")
 _DESC_MILLIONS_RE = re.compile(r"millions?\s+of\s+dollars|\bin\s+millions\b|\$\s*m\b")
-_DESC_THOUSANDS_RE = re.compile(r"thousands?\s+of\s+dollars|\bin\s+thousands\b|\$\s*000s?\b|\$000")
+_DESC_THOUSANDS_RE = re.compile(
+    r"thousands?\s+of\s+dollars|\bin\s+thousands\b|\$\s*000s?\b|\$000"
+)
 
 # Scale cues embedded in a column name.
 _NAME_THOUSANDS_RE = re.compile(r"_000\b|_?thousands?\b|_k\b")

@@ -10,7 +10,6 @@ policy) is all sync. Parallel tool calls fan out via a bounded
 `ThreadPoolExecutor` rather than `asyncio.gather` so we don't split
 the codebase's execution model.
 """
-
 from __future__ import annotations
 
 import contextvars
@@ -117,11 +116,15 @@ def load_system_prompt(path: Path, settings: Settings) -> tuple[str, str]:
         warehouse_enabled=warehouse,
     )
     tool_defs = json.dumps(agent_tools.responses_tool_schemas(settings), sort_keys=True)
-    digest = hashlib.sha256((canonical + "\n---\n" + tool_defs).encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(
+        (canonical + "\n---\n" + tool_defs).encode("utf-8")
+    ).hexdigest()
     return rendered, digest
 
 
-def make_snapshot_hash_provider(bq: BqClient, settings: Settings) -> Callable[[], str]:
+def make_snapshot_hash_provider(
+    bq: BqClient, settings: Settings
+) -> Callable[[], str]:
     """Return a callable that emits the current warehouse snapshot hash.
 
     Refreshed by the caller on `agent_snapshot_refresh_seconds`; the
@@ -262,7 +265,9 @@ def run_turn(
         elapsed_ms = int((time.monotonic() - turn_started) * 1000)
         cap_ms = deps.settings.agent_turn_timeout_seconds * 1000
         if elapsed_ms > cap_ms:
-            timeout_event = agent_events.TurnTimeout(elapsed_ms=elapsed_ms, cap_ms=cap_ms)
+            timeout_event = agent_events.TurnTimeout(
+                elapsed_ms=elapsed_ms, cap_ms=cap_ms
+            )
             events.append(timeout_event)
             yield timeout_event
             error_event = agent_events.ErrorEvent(
@@ -282,7 +287,9 @@ def run_turn(
                 model=deps.settings.openai_generation_model,
                 temperature=deps.settings.openai_generation_temperature,
                 max_tokens=deps.settings.openai_generation_max_tokens,
-                parallel_tool_calls=(deps.settings.agent_parallel_tool_calls > 1),
+                parallel_tool_calls=(
+                    deps.settings.agent_parallel_tool_calls > 1
+                ),
             )
         except Exception as exc:
             log.error("chat_with_tools_failed", error=str(exc))
@@ -356,7 +363,9 @@ def run_turn(
         # and the OpenAI API rejects the whole conversation unless each
         # one gets a tool response — so refused calls still receive a
         # `budget_exceeded` tool message, never silence.
-        remaining_calls = deps.settings.agent_max_tool_calls - state.tool_call_count
+        remaining_calls = (
+            deps.settings.agent_max_tool_calls - state.tool_call_count
+        )
         if remaining_calls <= 0 and not budget_forced:
             over_event = agent_events.BudgetExceeded(
                 which="tool_calls",
@@ -396,7 +405,9 @@ def run_turn(
             )
             events.append(over_event)
             yield over_event
-        for tool_msg, tool_events in _execute_batch(batch=batch, ctx=ctx):
+        for tool_msg, tool_events in _execute_batch(
+            batch=batch, ctx=ctx
+        ):
             for te in tool_events:
                 events.append(te)
                 yield te
@@ -411,7 +422,9 @@ def run_turn(
             continue
 
 
-def run_turn_collected(*, request: ChatRequest, deps: LoopDeps) -> TurnOutcome:
+def run_turn_collected(
+    *, request: ChatRequest, deps: LoopDeps
+) -> TurnOutcome:
     """Convenience helper — drain `run_turn` into a `TurnOutcome`.
 
     Not what the CLI uses (it streams events), but the harness (5.4)
@@ -447,7 +460,9 @@ def _execute_batch(
     *,
     batch: list[ChatToolCall],
     ctx: agent_tools.ToolContext,
-) -> Iterable[tuple[dict[str, Any], list[agent_events.AgentEvent]]]:
+) -> Iterable[
+    tuple[dict[str, Any], list[agent_events.AgentEvent]]
+]:
     """Run a batch of tool calls concurrently. Returns each
     `(tool-result-message, events-captured-during-that-call)` pair in
     the same order the model requested them.
@@ -461,8 +476,12 @@ def _execute_batch(
     # Two run_sql calls in the same batch → serialize the whole batch.
     # Anything else runs concurrently up to the cap.
     run_sql_count = sum(1 for tc in batch if tc.name == "run_sql")
-    max_workers = 1 if run_sql_count > 1 else max(1, ctx.settings.agent_parallel_tool_calls)
-    results: list[tuple[dict[str, Any], list[agent_events.AgentEvent]]] = []
+    max_workers = 1 if run_sql_count > 1 else max(
+        1, ctx.settings.agent_parallel_tool_calls
+    )
+    results: list[
+        tuple[dict[str, Any], list[agent_events.AgentEvent]]
+    ] = []
     if max_workers == 1 or len(batch) == 1:
         for tc in batch:
             results.append(_run_one(tc=tc, ctx=ctx))
@@ -529,7 +548,9 @@ def _run_one(
         trace_parent=ctx.trace_parent,
     )
     try:
-        result = agent_tools.dispatch(ctx=scoped_ctx, tool_name=tc.name, args=tc.arguments)
+        result = agent_tools.dispatch(
+            ctx=scoped_ctx, tool_name=tc.name, args=tc.arguments
+        )
         tool_msg: dict[str, Any] = {
             "role": "tool",
             "tool_call_id": tc.id,
@@ -542,16 +563,22 @@ def _run_one(
         tool_msg = {
             "role": "tool",
             "tool_call_id": tc.id,
-            "content": json.dumps({"status": "tool_error", "message": str(exc)}),
+            "content": json.dumps(
+                {"status": "tool_error", "message": str(exc)}
+            ),
         }
         return tool_msg, captured
     except Exception as exc:  # pragma: no cover - defensive
-        err_event = agent_events.ToolError(tool=tc.name, message=f"internal_error: {exc}")
+        err_event = agent_events.ToolError(
+            tool=tc.name, message=f"internal_error: {exc}"
+        )
         captured.append(err_event)
         tool_msg = {
             "role": "tool",
             "tool_call_id": tc.id,
-            "content": json.dumps({"status": "tool_error", "message": str(exc)}),
+            "content": json.dumps(
+                {"status": "tool_error", "message": str(exc)}
+            ),
         }
         return tool_msg, captured
 

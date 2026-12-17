@@ -17,7 +17,6 @@ Departures from PRD §5.4 for runtime cost:
   dotted form would silently miss values for any non-identifier
   column name.
 """
-
 from __future__ import annotations
 
 import re
@@ -86,7 +85,9 @@ def preflight(*, settings: Settings, bq: BqClient) -> None:
         log.error("bq_auth_failed", error=str(exc))
         raise RuntimeError(f"bq_auth_failed: {exc}") from exc
     if not settings.staging_dir.parent.exists():
-        raise RuntimeError(f"staging dir parent does not exist: {settings.staging_dir.parent}")
+        raise RuntimeError(
+            f"staging dir parent does not exist: {settings.staging_dir.parent}"
+        )
 
 
 def run_extract(
@@ -179,7 +180,9 @@ def run_extract(
     )
 
     workers = max(1, settings.extract_concurrency)
-    log.info("columns_extract_pool_started", run_id=request.run_id, workers=workers)
+    log.info(
+        "columns_extract_pool_started", run_id=request.run_id, workers=workers
+    )
 
     try:
         with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -225,9 +228,13 @@ def run_extract(
     summary = ColumnsExtractRunSummary(
         run_id=request.run_id,
         dry_run=request.dry_run,
-        candidate_count=(len(candidate_rows) + counters.extras["skipped_already_extracted"]),
+        candidate_count=(
+            len(candidate_rows) + counters.extras["skipped_already_extracted"]
+        ),
         packages_extracted=counters.generated,
-        packages_skipped_already_extracted=counters.extras["skipped_already_extracted"],
+        packages_skipped_already_extracted=counters.extras[
+            "skipped_already_extracted"
+        ],
         packages_empty=counters.extras["empty"],
         packages_summary_hit=counters.extras["summary_hit"],
         packages_summary_miss=counters.extras["summary_miss"],
@@ -293,7 +300,10 @@ def _extract_one_package(
         "representative_picked",
         resource_count=len(resources),
         dictionary_candidates=sum(
-            1 for r in resources if looks_like_dictionary(columns_by_doc.get(str(r["document_id"]), []))
+            1 for r in resources
+            if looks_like_dictionary(
+                columns_by_doc.get(str(r["document_id"]), [])
+            )
         ),
         chosen_document_id=rep_doc_id,
         chosen_row_count=rep.get("row_count"),
@@ -329,7 +339,9 @@ def _extract_one_package(
     if not kept:
         plog.warning(
             "package_columns_inputs_empty",
-            reason="json_keys_empty" if not raw_columns else "all_dropped_by_allowlist",
+            reason="json_keys_empty"
+            if not raw_columns
+            else "all_dropped_by_allowlist",
             dropped_count=len(dropped),
         )
         return _PackageOutcome(
@@ -350,7 +362,9 @@ def _extract_one_package(
         per_column_cap=settings.column_sample_values_cap,
     )
 
-    sample_values = {name: tuple(sample_values_by_col.get(name, ())) for name in kept}
+    sample_values = {
+        name: tuple(sample_values_by_col.get(name, ())) for name in kept
+    }
 
     inputs = ColumnInputs(
         package_id=package_id,
@@ -401,9 +415,10 @@ def _pick_representative(
     pool = resources
     if columns_by_doc:
         non_dict = [
-            r
-            for r in resources
-            if not looks_like_dictionary(columns_by_doc.get(str(r.get("document_id", "")), []))
+            r for r in resources
+            if not looks_like_dictionary(
+                columns_by_doc.get(str(r.get("document_id", "")), [])
+            )
         ]
         pool = non_dict or resources
 
@@ -420,7 +435,9 @@ def _pick_representative(
     return pool[len(pool) // 2]
 
 
-def _first_non_null(resources: list[dict[str, object]], field: str) -> str | None:
+def _first_non_null(
+    resources: list[dict[str, object]], field: str
+) -> str | None:
     for r in resources:
         v = r.get(field)
         if v is None:
@@ -476,13 +493,25 @@ def _build_candidate_params(
     already_extracted: Iterable[str],
     limit_packages: int | None,
 ) -> list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter]:
-    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
-        bigquery.ArrayQueryParameter("limit_orgs", "STRING", list(limit_orgs or [])),
-        bigquery.ArrayQueryParameter("limit_package_ids", "STRING", list(limit_package_ids or [])),
-        bigquery.ArrayQueryParameter("already_extracted", "STRING", sorted(already_extracted)),
+    params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
+        bigquery.ArrayQueryParameter(
+            "limit_orgs", "STRING", list(limit_orgs or [])
+        ),
+        bigquery.ArrayQueryParameter(
+            "limit_package_ids", "STRING", list(limit_package_ids or [])
+        ),
+        bigquery.ArrayQueryParameter(
+            "already_extracted", "STRING", sorted(already_extracted)
+        ),
     ]
     if limit_packages is not None:
-        params.append(bigquery.ScalarQueryParameter("limit_packages", "INT64", limit_packages))
+        params.append(
+            bigquery.ScalarQueryParameter(
+                "limit_packages", "INT64", limit_packages
+            )
+        )
     return params
 
 
@@ -510,7 +539,9 @@ SELECT package_id, summary
 FROM {fq}
 WHERE package_id IN UNNEST(@package_ids);
 """.strip()
-    params = [bigquery.ArrayQueryParameter("package_ids", "STRING", package_ids)]
+    params = [
+        bigquery.ArrayQueryParameter("package_ids", "STRING", package_ids)
+    ]
     out: dict[str, str] = {}
     try:
         for row in bq.query_rows(sql, params=params):
@@ -582,7 +613,9 @@ FROM ranked
 WHERE rn <= @cap
 ORDER BY col_name, rn;
 """.strip()
-    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+    params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
         bigquery.ArrayQueryParameter("names", "STRING", column_names),
         bigquery.ScalarQueryParameter("document_id", "STRING", document_id),
         bigquery.ScalarQueryParameter("cap", "INT64", per_column_cap),
@@ -596,12 +629,20 @@ ORDER BY col_name, rn;
     return out
 
 
-def _assert_invariant(summary: ColumnsExtractRunSummary, log: structlog.BoundLogger) -> None:
-    total = summary.packages_extracted + summary.packages_skipped_already_extracted + summary.packages_empty
+def _assert_invariant(
+    summary: ColumnsExtractRunSummary, log: structlog.BoundLogger
+) -> None:
+    total = (
+        summary.packages_extracted
+        + summary.packages_skipped_already_extracted
+        + summary.packages_empty
+    )
     if total != summary.candidate_count:
         log.error(
             "run_invariant_violated",
             subcommand="columns-extract",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"columns-extract candidates accounted-for mismatch: {summary}")
+        raise RuntimeError(
+            f"columns-extract candidates accounted-for mismatch: {summary}"
+        )

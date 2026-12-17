@@ -18,7 +18,6 @@ most daily, and the service scales to zero, so a cold start pays one
 catalogue fetch. Transport errors and 5xx retry; anything else raises
 `StatCanError` so the tool turns it into a named error the model sees.
 """
-
 from __future__ import annotations
 
 import gzip
@@ -64,7 +63,9 @@ class StatCanClient(Protocol):
     def cube_metadata(self, product_id: int) -> dict[str, Any]:
         """`getCubeMetadata` object for one table."""
 
-    def series_latest_n(self, product_id: int, coordinates: list[str], latest_n: int) -> list[dict[str, Any]]:
+    def series_latest_n(
+        self, product_id: int, coordinates: list[str], latest_n: int
+    ) -> list[dict[str, Any]]:
         """One `getDataFromCubePidCoordAndLatestNPeriods` object per
         coordinate, in request order."""
 
@@ -145,8 +146,13 @@ class RealStatCanClient:
                 self._meta.popitem(last=False)
         return obj
 
-    def series_latest_n(self, product_id: int, coordinates: list[str], latest_n: int) -> list[dict[str, Any]]:
-        payload = [{"productId": product_id, "coordinate": c, "latestN": latest_n} for c in coordinates]
+    def series_latest_n(
+        self, product_id: int, coordinates: list[str], latest_n: int
+    ) -> list[dict[str, Any]]:
+        payload = [
+            {"productId": product_id, "coordinate": c, "latestN": latest_n}
+            for c in coordinates
+        ]
         body = self._post("getDataFromCubePidCoordAndLatestNPeriods", payload)
         if not isinstance(body, list):
             raise StatCanError("series request: unexpected response shape")
@@ -160,7 +166,10 @@ class RealStatCanClient:
             obj = item.get("object")
             if isinstance(obj, dict) and obj.get("coordinate"):
                 by_coord[_norm_coord(str(obj["coordinate"]))] = obj
-        return [by_coord.get(_norm_coord(c)) or {"coordinate": c, "missing": True} for c in coordinates]
+        return [
+            by_coord.get(_norm_coord(c)) or {"coordinate": c, "missing": True}
+            for c in coordinates
+        ]
 
     def code_sets(self) -> dict[str, Any]:
         with self._lock:
@@ -190,7 +199,9 @@ class RealStatCanClient:
         )
         return self._request(req)
 
-    def _request(self, req: urllib.request.Request, *, timeout: float | None = None) -> Any:
+    def _request(
+        self, req: urllib.request.Request, *, timeout: float | None = None
+    ) -> Any:
         try:
             for attempt in Retrying(
                 stop=stop_after_attempt(2),

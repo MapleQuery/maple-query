@@ -38,7 +38,6 @@ Exit codes (datasets-* / columns-* subcommands):
        model load error, dry-run-placeholder fed to load).
   - 1  unexpected internal error.
 """
-
 from __future__ import annotations
 
 import json
@@ -151,7 +150,10 @@ def smoke_test(
     write_lock: bool = typer.Option(
         False,
         "--write-lock/--no-write-lock",
-        help=("On success, write MODELS.lock with resolved package versions and HF commit SHAs."),
+        help=(
+            "On success, write MODELS.lock with resolved package "
+            "versions and HF commit SHAs."
+        ),
     ),
     lock_path: Path = typer.Option(
         Path("MODELS.lock"),
@@ -217,7 +219,9 @@ def smoke_test(
 
 @app.command("datasets-extract")
 def datasets_extract(
-    run_id: str | None = typer.Option(None, "--run-id", help="Override WHENRICH_RUN_ID. Reuse to resume."),
+    run_id: str | None = typer.Option(
+        None, "--run-id", help="Override WHENRICH_RUN_ID. Reuse to resume."
+    ),
     limit_packages: int | None = typer.Option(
         None, "--limit-packages", help="Cap candidates to N for smoke runs."
     ),
@@ -230,11 +234,12 @@ def datasets_extract(
         None, "--limit-orgs", help="Repeatable; restrict to these org codes."
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Emits would_have_extracted events alongside the JSONL.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """Laptop-side. Read raw.documents + raw.rows; write
     stage/<run_id>/inputs/*.jsonl."""
@@ -267,16 +272,17 @@ def datasets_extract(
 @app.command("datasets-generate")
 def datasets_generate(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
-        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior datasets-extract run.",
+        None, "--run-id",
+        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior "
+             "datasets-extract run.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Skips model loads; writes placeholder JSONL.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """GPU-side. Read stage/<run_id>/inputs/*.jsonl; write
     stage/<run_id>/datasets/*.jsonl."""
@@ -297,21 +303,21 @@ def datasets_generate(
 @app.command("datasets-embed")
 def datasets_embed(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
-        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior datasets-generate run.",
+        None, "--run-id",
+        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior "
+             "datasets-generate run.",
     ),
     batch_size: int | None = typer.Option(
-        None,
-        "--batch-size",
+        None, "--batch-size",
         help="Override WHENRICH_OPENAI_EMBEDDING_BATCH_SIZE.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Skips embed calls; emits would_have_embedded events.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """Augment stage/<run_id>/datasets/*.jsonl with OpenAI embeddings."""
     configure_logging()
@@ -323,7 +329,11 @@ def datasets_embed(
         dry_run=dry_run or settings.dry_run,
         batch_size=batch_size,
     )
-    _dispatch(lambda: run_embed(request=request, settings=settings, openai_client=client))
+    _dispatch(
+        lambda: run_embed(
+            request=request, settings=settings, openai_client=client
+        )
+    )
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -334,16 +344,17 @@ def datasets_embed(
 @app.command("datasets-load")
 def datasets_load(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
-        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior datasets-embed run.",
+        None, "--run-id",
+        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior "
+             "datasets-embed run.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Skips the MERGE; emits would_have_loaded per row.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """Laptop-side. Coalesce + MERGE into semantic.datasets."""
     configure_logging()
@@ -371,19 +382,22 @@ def datasets_load(
 
 @app.command("datasets-backfill-representative")
 def datasets_backfill_representative(
-    run_id: str | None = typer.Option(None, "--run-id", help="Override WHENRICH_RUN_ID."),
+    run_id: str | None = typer.Option(
+        None, "--run-id", help="Override WHENRICH_RUN_ID."
+    ),
     limit_package_ids: list[str] | None = typer.Option(
         None,
         "--limit-package-ids",
         help="Repeatable; restrict to these package_ids.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Logs picks (incl. representative_pick_changed) without "
-        "writing; use to size the re-enrichment scope.",
+             "writing; use to size the re-enrichment scope.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """Laptop-side. Re-run the representative picker for packages in
     semantic.datasets; MERGE representative_document_id back."""
@@ -406,7 +420,11 @@ def datasets_backfill_representative(
         dry_run=dry_run or settings.dry_run,
         limit_package_ids=limit_package_ids,
     )
-    _dispatch(lambda: run_representative_backfill(request=request, settings=settings, bq=bq))
+    _dispatch(
+        lambda: run_representative_backfill(
+            request=request, settings=settings, bq=bq
+        )
+    )
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -416,7 +434,9 @@ def datasets_backfill_representative(
 
 @app.command("columns-extract")
 def columns_extract(
-    run_id: str | None = typer.Option(None, "--run-id", help="Override WHENRICH_RUN_ID. Reuse to resume."),
+    run_id: str | None = typer.Option(
+        None, "--run-id", help="Override WHENRICH_RUN_ID. Reuse to resume."
+    ),
     limit_packages: int | None = typer.Option(
         None, "--limit-packages", help="Cap candidates to N for smoke runs."
     ),
@@ -429,11 +449,12 @@ def columns_extract(
         None, "--limit-orgs", help="Repeatable; restrict to these org codes."
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Emits would_have_extracted_columns events alongside the JSONL.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """Laptop-side. Read raw.documents + raw.rows + semantic.datasets;
     write stage/<run_id>/column_inputs/*.jsonl."""
@@ -466,17 +487,20 @@ def columns_extract(
 @app.command("columns-generate")
 def columns_generate(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
-        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior columns-extract run.",
+        None, "--run-id",
+        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior "
+             "columns-extract run.",
     ),
-    chunk_size: int | None = typer.Option(None, "--chunk-size", help="Override WHENRICH_COLUMN_CHUNK_SIZE."),
+    chunk_size: int | None = typer.Option(
+        None, "--chunk-size", help="Override WHENRICH_COLUMN_CHUNK_SIZE."
+    ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Skips model loads; writes placeholder JSONL.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """GPU-side. Read stage/<run_id>/column_inputs/*.jsonl; chunk; generate;
     write stage/<run_id>/columns/*.jsonl."""
@@ -498,21 +522,21 @@ def columns_generate(
 @app.command("columns-embed")
 def columns_embed(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
-        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior columns-generate run.",
+        None, "--run-id",
+        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior "
+             "columns-generate run.",
     ),
     batch_size: int | None = typer.Option(
-        None,
-        "--batch-size",
+        None, "--batch-size",
         help="Override WHENRICH_OPENAI_EMBEDDING_BATCH_SIZE.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Skips embed calls; emits would_have_embedded_columns events.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """Augment stage/<run_id>/columns/*.jsonl with OpenAI embeddings."""
     configure_logging()
@@ -524,7 +548,11 @@ def columns_embed(
         dry_run=dry_run or settings.dry_run,
         batch_size=batch_size,
     )
-    _dispatch(lambda: run_columns_embed(request=request, settings=settings, openai_client=client))
+    _dispatch(
+        lambda: run_columns_embed(
+            request=request, settings=settings, openai_client=client
+        )
+    )
 
 
 # ──────────────────────────────────────────────────────────────────
@@ -535,19 +563,17 @@ def columns_embed(
 @app.command("datasets-reembed")
 def datasets_reembed(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
+        None, "--run-id",
         help="REQUIRED unless WHENRICH_RUN_ID is set. Names the staging table.",
     ),
     batch_size: int | None = typer.Option(
-        None,
-        "--batch-size",
+        None, "--batch-size",
         help="Override WHENRICH_OPENAI_EMBEDDING_BATCH_SIZE.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
-        help="Skips OpenAI calls and the MERGE; emits one would_have_reembedded event per row.",
+        False, "--dry-run/--no-dry-run",
+        help="Skips OpenAI calls and the MERGE; emits one "
+             "would_have_reembedded event per row.",
     ),
 ) -> None:
     """Overwrite `semantic.datasets.embedding` with OpenAI vectors."""
@@ -583,19 +609,17 @@ def datasets_reembed(
 @app.command("columns-reembed")
 def columns_reembed(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
+        None, "--run-id",
         help="REQUIRED unless WHENRICH_RUN_ID is set. Names the staging table.",
     ),
     batch_size: int | None = typer.Option(
-        None,
-        "--batch-size",
+        None, "--batch-size",
         help="Override WHENRICH_OPENAI_EMBEDDING_BATCH_SIZE.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
-        help="Skips OpenAI calls and the MERGE; emits one would_have_reembedded event per row.",
+        False, "--dry-run/--no-dry-run",
+        help="Skips OpenAI calls and the MERGE; emits one "
+             "would_have_reembedded event per row.",
     ),
 ) -> None:
     """Overwrite `semantic.columns.embedding` with OpenAI vectors."""
@@ -636,16 +660,17 @@ def columns_reembed(
 @app.command("columns-load")
 def columns_load(
     run_id: str | None = typer.Option(
-        None,
-        "--run-id",
-        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior columns-embed run.",
+        None, "--run-id",
+        help="REQUIRED unless WHENRICH_RUN_ID is set. Must match a prior "
+             "columns-embed run.",
     ),
     dry_run: bool = typer.Option(
-        False,
-        "--dry-run/--no-dry-run",
+        False, "--dry-run/--no-dry-run",
         help="Skips the MERGE; emits would_have_loaded per row.",
     ),
-    staging_dir: Path | None = typer.Option(None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."),
+    staging_dir: Path | None = typer.Option(
+        None, "--staging-dir", help="Override WHENRICH_STAGING_DIR."
+    ),
 ) -> None:
     """Laptop-side. Coalesce + MERGE into semantic.columns."""
     configure_logging()
@@ -678,7 +703,9 @@ def eval_run(
         "--questions",
         help="Path to questions YAML. Default services/semantic-enrich/eval/questions.yaml.",
     ),
-    limit: int | None = typer.Option(None, "--limit", help="Run only the first N questions."),
+    limit: int | None = typer.Option(
+        None, "--limit", help="Run only the first N questions."
+    ),
     question_ids: list[str] | None = typer.Option(
         None,
         "--question-ids",
@@ -697,7 +724,9 @@ def eval_run(
     max_bytes_billed: int | None = typer.Option(
         None,
         "--max-bytes-billed",
-        help=("Cost cap. Default 50 GB. Env WHENRICH_EVAL_MAX_BYTES_BILLED."),
+        help=(
+            "Cost cap. Default 50 GB. Env WHENRICH_EVAL_MAX_BYTES_BILLED."
+        ),
     ),
     no_execute: bool = typer.Option(
         False,
@@ -772,7 +801,9 @@ def eval_run(
         except Exception as exc:
             log.error("bq_auth_failed", error=str(exc))
             raise typer.Exit(3) from exc
-        openai_client = _build_openai_client(settings=settings, log=log, dry_run=False)
+        openai_client = _build_openai_client(
+            settings=settings, log=log, dry_run=False
+        )
     else:
         # Dry-run touches neither client; the runner short-circuits
         # before either is dereferenced. Pass stubs at the Protocol
@@ -817,7 +848,9 @@ def eval_run(
         raise typer.Exit(3) from exc
     except RuntimeError as exc:
         log.error("eval_run_failed", error=str(exc))
-        typer.echo(json.dumps({"ok": False, "error": str(exc)}, indent=2), err=True)
+        typer.echo(
+            json.dumps({"ok": False, "error": str(exc)}, indent=2), err=True
+        )
         raise typer.Exit(2) from exc
     except Exception as exc:
         log.error("eval_internal_error", error=str(exc), exc_info=True)
@@ -830,7 +863,9 @@ def eval_run(
     typer.echo(json.dumps(asdict(summary), indent=2, default=str))
 
 
-def _validated_loop_impl(loop_impl: str | None, *, log: Any) -> Any:
+def _validated_loop_impl(
+    loop_impl: str | None, *, log: Any
+) -> Any:
     if loop_impl is None:
         return None
     if loop_impl not in ("v1", "v2"):
@@ -918,7 +953,9 @@ def _build_loop_handle_cli(
         except Exception as exc:
             log.error("bq_auth_failed", error=str(exc))
             raise typer.Exit(3) from exc
-        openai_client = _build_openai_client(settings=settings, log=log, dry_run=False)
+        openai_client = _build_openai_client(
+            settings=settings, log=log, dry_run=False
+        )
     try:
         return build_loop_handle(
             settings=settings,
@@ -937,7 +974,10 @@ def header_recovery_report(
     output: Path | None = typer.Option(
         None,
         "--output",
-        help=("Report path. Default eval/reports/header-recovery-<date>.json."),
+        help=(
+            "Report path. Default "
+            "eval/reports/header-recovery-<date>.json."
+        ),
     ),
     max_bytes: int = typer.Option(
         10 * 1024**3,
@@ -948,7 +988,9 @@ def header_recovery_report(
             "halves the document list until it fits."
         ),
     ),
-    limit: int | None = typer.Option(None, "--limit", help="Cap the document population before sampling."),
+    limit: int | None = typer.Option(
+        None, "--limit", help="Cap the document population before sampling."
+    ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run/--no-dry-run",
@@ -974,9 +1016,13 @@ def header_recovery_report(
     else:
         project_id = settings.gcp_project_id
         if not project_id:
-            raise typer.BadParameter("WHENRICH_GCP_PROJECT_ID must be set to run the report")
+            raise typer.BadParameter(
+                "WHENRICH_GCP_PROJECT_ID must be set to run the report"
+            )
         bq = RealBqClient.for_project(project_id)
-        scan = scan_affected_documents(bq=bq, settings=settings, max_bytes=max_bytes, limit=limit)
+        scan = scan_affected_documents(
+            bq=bq, settings=settings, max_bytes=max_bytes, limit=limit
+        )
 
     report = build_report(
         scan.documents,
@@ -1010,7 +1056,9 @@ def header_recovery_report(
 
 @app.command("parity")
 def parity(
-    runs: int = typer.Option(3, "--runs", help="Runs per impl per suite; metrics are medians."),
+    runs: int = typer.Option(
+        3, "--runs", help="Runs per impl per suite; metrics are medians."
+    ),
     output: Path | None = typer.Option(
         None,
         "--output",
@@ -1064,17 +1112,27 @@ def parity(
             prompt_tokens[impl] = handle.system_prompt_tokens
             tag = f"{impl}-r{run_no}"
 
-            def run_turn(request: ChatRequest, _handle: LoopHandle = handle) -> Any:
+            def run_turn(
+                request: ChatRequest, _handle: LoopHandle = handle
+            ) -> Any:
                 return _handle.run_turn(
                     request,
-                    session_parent=session_spans.get_or_create(request.conversation_id),
+                    session_parent=session_spans.get_or_create(
+                        request.conversation_id
+                    ),
                 )
 
             impl_runs.append(
                 {
-                    "fixture": run_fixture_suite(fixture_pairs, run_turn=run_turn, run_tag=tag),
-                    "traces": run_traces_suite(traces_path, run_turn=run_turn, run_tag=tag),
-                    "scenarios": run_scenario_suite(scenarios, run_turn=run_turn, run_tag=tag),
+                    "fixture": run_fixture_suite(
+                        fixture_pairs, run_turn=run_turn, run_tag=tag
+                    ),
+                    "traces": run_traces_suite(
+                        traces_path, run_turn=run_turn, run_tag=tag
+                    ),
+                    "scenarios": run_scenario_suite(
+                        scenarios, run_turn=run_turn, run_tag=tag
+                    ),
                 }
             )
             log.info("parity_run_finished", impl=impl, run=run_no)
@@ -1091,10 +1149,13 @@ def parity(
     report["finished_at"] = datetime.now(UTC).isoformat()
 
     output_path = output or (
-        settings.eval_reports_dir / f"m5-parity-{datetime.now(UTC).date().isoformat()}.json"
+        settings.eval_reports_dir
+        / f"m5-parity-{datetime.now(UTC).date().isoformat()}.json"
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
+    output_path.write_text(
+        json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8"
+    )
     typer.echo(json.dumps(report["gates"], indent=2))
     typer.echo(f"report: {output_path}")
     if not all(g["pass"] for g in report["gates"].values()):
@@ -1111,7 +1172,8 @@ def chat(
     history_file: Path | None = typer.Option(
         None,
         "--history-file",
-        help="Load prior transcript from this JSONL path. History is persisted here on each turn.",
+        help="Load prior transcript from this JSONL path. History is "
+        "persisted here on each turn.",
     ),
     dry_run: bool = typer.Option(
         False,
@@ -1152,7 +1214,10 @@ def chat(
     if history_file is not None and history_file.exists():
         history, turn_records = _read_history(history_file)
 
-    typer.echo(f"# MapleQuery chat (conversation_id={cid}, dry_run={dry_run}, loop_impl={handle.loop_impl})")
+    typer.echo(
+        f"# MapleQuery chat (conversation_id={cid}, dry_run={dry_run}, "
+        f"loop_impl={handle.loop_impl})"
+    )
     typer.echo("# Type an empty line to exit.")
     while True:
         try:
@@ -1313,7 +1378,9 @@ class _CannedChatClient:
 # ──────────────────────────────────────────────────────────────────
 
 
-def _build_settings(*, run_id: str | None, staging_dir: Path | None) -> Settings:
+def _build_settings(
+    *, run_id: str | None, staging_dir: Path | None
+) -> Settings:
     """Settings with per-invocation overrides applied.
 
     pydantic-settings re-reads env on each `Settings()` call; we apply
@@ -1330,7 +1397,9 @@ def _build_settings(*, run_id: str | None, staging_dir: Path | None) -> Settings
     return settings
 
 
-def _build_openai_client(*, settings: Settings, log: Any, dry_run: bool) -> OpenAIClient:
+def _build_openai_client(
+    *, settings: Settings, log: Any, dry_run: bool
+) -> OpenAIClient:
     """Build the shared OpenAI client from Settings.
 
     Dry-run still requires a key for `datasets-embed` / `columns-embed`
@@ -1350,7 +1419,9 @@ def _build_openai_client(*, settings: Settings, log: Any, dry_run: bool) -> Open
     # Flip Braintrust on before building the real client so the client's
     # __init__ picks up the wrapper. No-op when no Braintrust key is set.
     braintrust_key = (
-        settings.braintrust_api_key.get_secret_value() if settings.braintrust_api_key is not None else None
+        settings.braintrust_api_key.get_secret_value()
+        if settings.braintrust_api_key is not None
+        else None
     )
     braintrust_active = configure_braintrust(
         api_key=braintrust_key,
@@ -1430,7 +1501,8 @@ class _StubBqClient:
 
     def _refuse(self, *_a: Any, **_kw: Any) -> Any:
         raise RuntimeError(
-            "bq client not configured; this stub only survives the eval --dry-run harness self-test."
+            "bq client not configured; this stub only survives the eval "
+            "--dry-run harness self-test."
         )
 
     execute = _refuse
@@ -1462,6 +1534,7 @@ def _dispatch(runner: Callable[[], Any]) -> None:
         raise typer.Exit(3) from exc
     except Exception as exc:
         log.error("internal_error", error=str(exc), exc_info=True)
-        typer.echo(json.dumps({"ok": False, "internal_error": str(exc)}), err=True)
+        typer.echo(json.dumps({"ok": False, "internal_error": str(exc)}),
+                   err=True)
         raise typer.Exit(1) from exc
     typer.echo(json.dumps(asdict(summary), indent=2, default=str))

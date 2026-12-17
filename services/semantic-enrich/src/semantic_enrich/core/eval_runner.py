@@ -19,7 +19,6 @@ Sequential — 20 x ~1.5s per gpt-4o call is well under 90 s total.
 Parallelism would complicate ordering + log interleaving and gain
 nothing at this size.
 """
-
 from __future__ import annotations
 
 import time
@@ -97,7 +96,9 @@ def run_eval(
     started = datetime.now(UTC)
 
     if request.max_bytes_billed_override is not None:
-        settings = settings.model_copy(update={"eval_max_bytes_billed": request.max_bytes_billed_override})
+        settings = settings.model_copy(
+            update={"eval_max_bytes_billed": request.max_bytes_billed_override}
+        )
 
     template = load_prompt_template(settings.eval_prompt_template)
     template_hash = prompt_template_hash(template, settings)
@@ -208,9 +209,13 @@ def _assert_preconditions(
 ) -> None:
     project_id = settings.gcp_project_id
     if not project_id:
-        raise PreconditionError("WHENRICH_GCP_PROJECT_ID (or GCP_PROJECT_ID) is required for eval.")
+        raise PreconditionError(
+            "WHENRICH_GCP_PROJECT_ID (or GCP_PROJECT_ID) is required for eval."
+        )
     if settings.openai_api_key is None:
-        raise PreconditionError("WHENRICH_OPENAI_API_KEY (or OPENAI_API_KEY) is required for eval.")
+        raise PreconditionError(
+            "WHENRICH_OPENAI_API_KEY (or OPENAI_API_KEY) is required for eval."
+        )
 
     ping = openai_client.embed(["ping"])
     if len(ping) != 1 or len(ping[0]) != settings.openai_embedding_dim:
@@ -225,7 +230,7 @@ def _assert_preconditions(
     # the model + strict-json path is reachable before we start billing
     # per-question requests.
     canary = openai_client.generate_structured(
-        prompt='Return {"ok": "yes"} exactly.',
+        prompt="Return {\"ok\": \"yes\"} exactly.",
         schema={
             "type": "object",
             "additionalProperties": False,
@@ -239,26 +244,39 @@ def _assert_preconditions(
     )
     if not isinstance(canary.parsed, dict) or "ok" not in canary.parsed:
         raise PreconditionError(
-            f"openai generate_structured canary returned unexpected shape: {canary.parsed!r}"
+            f"openai generate_structured canary returned unexpected shape: "
+            f"{canary.parsed!r}"
         )
 
-    datasets_table = f"{project_id}.{settings.bq_dataset_semantic}.{settings.bq_datasets_table}"
-    columns_table = f"{project_id}.{settings.bq_dataset_semantic}.{settings.bq_columns_table}"
+    datasets_table = (
+        f"{project_id}.{settings.bq_dataset_semantic}."
+        f"{settings.bq_datasets_table}"
+    )
+    columns_table = (
+        f"{project_id}.{settings.bq_dataset_semantic}."
+        f"{settings.bq_columns_table}"
+    )
 
     datasets_count = _count_rows(bq, datasets_table)
     columns_count = _count_rows(bq, columns_table)
     if datasets_count == 0:
-        raise PreconditionError(f"`{datasets_table}` is empty; run `semantic-enrich datasets-load`.")
+        raise PreconditionError(
+            f"`{datasets_table}` is empty; run `semantic-enrich datasets-load`."
+        )
     if columns_count == 0:
-        raise PreconditionError(f"`{columns_table}` is empty; run `semantic-enrich columns-load`.")
+        raise PreconditionError(
+            f"`{columns_table}` is empty; run `semantic-enrich columns-load`."
+        )
 
     dim_sql = (
-        f"SELECT ARRAY_LENGTH(embedding) AS dim FROM `{datasets_table}` WHERE embedding IS NOT NULL LIMIT 1"
+        f"SELECT ARRAY_LENGTH(embedding) AS dim FROM `{datasets_table}` "
+        "WHERE embedding IS NOT NULL LIMIT 1"
     )
     dim_rows = list(bq.query_rows(dim_sql))
     if not dim_rows:
         raise PreconditionError(
-            f"`{datasets_table}` has no populated embeddings; run `semantic-enrich datasets-reembed`."
+            f"`{datasets_table}` has no populated embeddings; run "
+            "`semantic-enrich datasets-reembed`."
         )
     dim = int(dim_rows[0]["dim"])
     if dim != settings.openai_embedding_dim:
@@ -313,7 +331,9 @@ def _process_question(
     )
 
     embed_started = time.monotonic()
-    question_vec = embed_question(openai_client=openai_client, question=question.question, settings=settings)
+    question_vec = embed_question(
+        openai_client=openai_client, question=question.question, settings=settings
+    )
     log.info(
         "question_embedding_done",
         question_id=question.id,
@@ -321,10 +341,14 @@ def _process_question(
         latency_ms=int((time.monotonic() - embed_started) * 1000),
     )
 
-    packages, packages_ms = retrieve_packages(bq=bq, question_vec=question_vec, settings=settings)
+    packages, packages_ms = retrieve_packages(
+        bq=bq, question_vec=question_vec, settings=settings
+    )
     if not packages:
         inputs.retrieval_miss = True
-        log.info("retrieval_miss", question_id=question.id, stage="packages")
+        log.info(
+            "retrieval_miss", question_id=question.id, stage="packages"
+        )
         return inputs
     inputs.top_packages = tuple(p.package_id for p in packages)
     log.info(
@@ -345,9 +369,13 @@ def _process_question(
     )
     if not columns:
         inputs.retrieval_miss = True
-        log.info("retrieval_miss", question_id=question.id, stage="columns")
+        log.info(
+            "retrieval_miss", question_id=question.id, stage="columns"
+        )
         return inputs
-    inputs.top_columns = tuple((c.package_id, c.column_name) for c in columns)
+    inputs.top_columns = tuple(
+        (c.package_id, c.column_name) for c in columns
+    )
     log.info(
         "retrieval_columns_done",
         question_id=question.id,
@@ -355,10 +383,14 @@ def _process_question(
         latency_ms=columns_ms,
     )
 
-    documents, documents_ms = retrieve_documents(bq=bq, package_ids=scoped_ids, settings=settings)
+    documents, documents_ms = retrieve_documents(
+        bq=bq, package_ids=scoped_ids, settings=settings
+    )
     if not documents:
         inputs.retrieval_miss = True
-        log.info("retrieval_miss", question_id=question.id, stage="documents")
+        log.info(
+            "retrieval_miss", question_id=question.id, stage="documents"
+        )
         return inputs
     log.info(
         "retrieval_documents_done",
@@ -411,7 +443,9 @@ def _process_question(
     # Same deterministic normalization the agent's run_sql applies —
     # the eval must grade the SQL production would actually run, or its
     # scores diverge from the deployed behavior.
-    normalized_sql, normalizations = normalize_sql(sql_result.sql, settings=settings)
+    normalized_sql, normalizations = normalize_sql(
+        sql_result.sql, settings=settings
+    )
     if normalizations:
         log.info(
             "sql_normalized",
@@ -443,7 +477,9 @@ def _process_question(
     if no_execute:
         return inputs
 
-    execution = execute_sql(sql=guard_result.sql_final, bq=bq, settings=settings)
+    execution = execute_sql(
+        sql=guard_result.sql_final, bq=bq, settings=settings
+    )
     inputs.rows_returned = execution.row_count
     inputs.bytes_billed = execution.bytes_billed
     inputs.slot_ms = execution.slot_ms
@@ -556,7 +592,9 @@ def _run_dry(
     return summary
 
 
-def _filter(questions: list[EvalQuestion], *, request: EvalRequest) -> list[EvalQuestion]:
+def _filter(
+    questions: list[EvalQuestion], *, request: EvalRequest
+) -> list[EvalQuestion]:
     """Apply --question-ids then --limit, in that order. --limit wins
     if both are set (§14)."""
     filtered = questions
@@ -566,5 +604,7 @@ def _filter(questions: list[EvalQuestion], *, request: EvalRequest) -> list[Eval
     if request.limit is not None:
         filtered = filtered[: request.limit]
     if not filtered:
-        raise RuntimeError("eval: no questions matched --question-ids / --limit filters")
+        raise RuntimeError(
+            "eval: no questions matched --question-ids / --limit filters"
+        )
     return filtered

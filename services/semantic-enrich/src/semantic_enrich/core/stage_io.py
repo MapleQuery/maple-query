@@ -10,7 +10,6 @@ The reader returns `(path, line_index, row)` tuples so callers can
 both rewrite a file in place (the embed pass, §8.2) and reference a
 specific row in log events.
 """
-
 from __future__ import annotations
 
 import json
@@ -52,7 +51,9 @@ class StageWriter:
     ) -> None:
         if flush_every < 1:
             raise ValueError(f"flush_every must be >= 1; got {flush_every}")
-        self._dir = stage_path(staging_dir=staging_dir, run_id=run_id, artifact=artifact)
+        self._dir = stage_path(
+            staging_dir=staging_dir, run_id=run_id, artifact=artifact
+        )
         self._dir.mkdir(parents=True, exist_ok=True)
         self._buffer: list[BaseModel] = []
         self._flush_every = flush_every
@@ -175,7 +176,9 @@ def read_staged_package_ids(
     return ids
 
 
-def atomic_rewrite_file(*, path: Path, rows: list[BaseModel]) -> None:
+def atomic_rewrite_file(
+    *, path: Path, rows: list[BaseModel]
+) -> None:
     """Write `rows` to `path` via tempfile + atomic rename.
 
     Used by the embed pass to rewrite a JSONL file in place with

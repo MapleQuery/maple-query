@@ -18,7 +18,6 @@ is deliberately left alone: it is the always-newer-wins clock for the
 enrichment load path, and a picker-only backfill does not regenerate
 the summary/embedding it stamps.
 """
-
 from __future__ import annotations
 
 import json
@@ -66,7 +65,10 @@ def run_backfill(
     started = time.monotonic()
 
     project_id = _require_project_id(settings)
-    target = f"{project_id}.{settings.bq_dataset_semantic}.{settings.bq_datasets_table}"
+    target = (
+        f"{project_id}.{settings.bq_dataset_semantic}."
+        f"{settings.bq_datasets_table}"
+    )
     _preflight(bq=bq, log=log)
 
     previous_by_pkg = _read_current_representatives(
@@ -81,7 +83,8 @@ def run_backfill(
     )
     if not previous_by_pkg:
         raise RuntimeError(
-            f"datasets-backfill-representative: no matching rows in `{target}`; nothing to backfill."
+            f"datasets-backfill-representative: no matching rows in "
+            f"`{target}`; nothing to backfill."
         )
 
     candidate_rows = list(
@@ -128,7 +131,10 @@ def run_backfill(
     # (should not happen; counted so the invariant stays visible).
     no_resources += len(previous_by_pkg) - len(candidate_rows)
 
-    changed = [p for p in picks if p.representative_document_id != p.previous_document_id]
+    changed = [
+        p for p in picks
+        if p.representative_document_id != p.previous_document_id
+    ]
     for p in changed:
         log.info(
             "representative_pick_changed",
@@ -199,9 +205,14 @@ def _pick_one_package(
         rows_table=settings.bq_rows_table,
         document_ids=[r.document_id for r in resources],
     )
-    rep = sample_selector.pick_representative(resources, columns_by_doc=columns_by_doc)
+    rep = sample_selector.pick_representative(
+        resources, columns_by_doc=columns_by_doc
+    )
     dictionary_candidates = sum(
-        1 for r in resources if sample_selector.looks_like_dictionary(columns_by_doc.get(r.document_id, []))
+        1 for r in resources
+        if sample_selector.looks_like_dictionary(
+            columns_by_doc.get(r.document_id, [])
+        )
     )
     plog.info(
         "representative_picked",
@@ -256,7 +267,11 @@ WHERE (@limit_package_ids IS NULL
        OR package_id IN UNNEST(@limit_package_ids))
 ORDER BY package_id;
 """.strip()
-    params = [bigquery.ArrayQueryParameter("limit_package_ids", "STRING", list(limit_package_ids or []))]
+    params = [
+        bigquery.ArrayQueryParameter(
+            "limit_package_ids", "STRING", list(limit_package_ids or [])
+        )
+    ]
     out: dict[str, str | None] = {}
     for row in bq.query_rows(sql, params=params):
         pid = row.get("package_id")
@@ -278,14 +293,21 @@ def _stage_and_merge(
     project_id = settings.gcp_project_id
     assert project_id is not None
     run_id_short = run_id.replace("-", "")[:12]
-    staging_table_id = f"{project_id}.{settings.bq_dataset_semantic}._representative_backfill_{run_id_short}"
+    staging_table_id = (
+        f"{project_id}.{settings.bq_dataset_semantic}."
+        f"_representative_backfill_{run_id_short}"
+    )
     schema = [
         bigquery.SchemaField("package_id", "STRING", mode="REQUIRED"),
-        bigquery.SchemaField("representative_document_id", "STRING", mode="REQUIRED"),
+        bigquery.SchemaField(
+            "representative_document_id", "STRING", mode="REQUIRED"
+        ),
         bigquery.SchemaField("title", "STRING", mode="NULLABLE"),
     ]
 
-    payload_path = settings.staging_dir / run_id / "_representative_backfill_payload.jsonl"
+    payload_path = (
+        settings.staging_dir / run_id / "_representative_backfill_payload.jsonl"
+    )
     payload_path.parent.mkdir(parents=True, exist_ok=True)
     _write_payload(path=payload_path, picks=picks)
 
@@ -336,7 +358,9 @@ def _write_payload(*, path: Path, picks: list[_Pick]) -> None:
                 json.dumps(
                     {
                         "package_id": p.package_id,
-                        "representative_document_id": (p.representative_document_id),
+                        "representative_document_id": (
+                            p.representative_document_id
+                        ),
                         "title": p.title,
                     },
                     ensure_ascii=False,
@@ -346,18 +370,29 @@ def _write_payload(*, path: Path, picks: list[_Pick]) -> None:
     tmp.replace(path)
 
 
-def _assert_invariant(summary: RepresentativeBackfillRunSummary, log: structlog.BoundLogger) -> None:
-    if summary.packages_picked + summary.packages_no_resources != summary.packages_in_target:
+def _assert_invariant(
+    summary: RepresentativeBackfillRunSummary, log: structlog.BoundLogger
+) -> None:
+    if (
+        summary.packages_picked + summary.packages_no_resources
+        != summary.packages_in_target
+    ):
         log.error(
             "run_invariant_violated",
             subcommand="datasets-backfill-representative",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"datasets-backfill-representative packages accounted-for mismatch: {summary}")
+        raise RuntimeError(
+            "datasets-backfill-representative packages accounted-for "
+            f"mismatch: {summary}"
+        )
     if summary.picks_changed + summary.picks_unchanged != summary.packages_picked:
         log.error(
             "run_invariant_violated",
             subcommand="datasets-backfill-representative",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"datasets-backfill-representative picks accounted-for mismatch: {summary}")
+        raise RuntimeError(
+            "datasets-backfill-representative picks accounted-for "
+            f"mismatch: {summary}"
+        )

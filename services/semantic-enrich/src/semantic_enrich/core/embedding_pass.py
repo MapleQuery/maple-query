@@ -16,7 +16,6 @@ callbacks.
 The OpenAI client is injected so tests can replace it with a
 deterministic fake at the `OpenAIClient` Protocol boundary.
 """
-
 from __future__ import annotations
 
 import math
@@ -131,7 +130,9 @@ def run_embed(
 # ── Columns entry point (4.5 surface, 4.7 backend) ──
 
 
-def preflight_columns(*, settings: Settings, request: ColumnsEmbedRequest) -> list[Path]:
+def preflight_columns(
+    *, settings: Settings, request: ColumnsEmbedRequest
+) -> list[Path]:
     return _preflight_files(
         settings=settings,
         run_id=request.run_id,
@@ -258,7 +259,9 @@ def _embed_files[R: BaseModel](
         if not indices_to_embed:
             continue
 
-        for batch_index, batch_start in enumerate(range(0, len(indices_to_embed), batch_size)):
+        for batch_index, batch_start in enumerate(
+            range(0, len(indices_to_embed), batch_size)
+        ):
             batch_idx = indices_to_embed[batch_start : batch_start + batch_size]
             batch_rows = [rows[i] for i in batch_idx]
             batch_ids = [log_bind_value(r) for r in batch_rows]
@@ -268,7 +271,9 @@ def _embed_files[R: BaseModel](
 
             if dry_run:
                 for r, text in zip(batch_rows, payload, strict=True):
-                    log.bind(**{log_bind_field: log_bind_value(r)}).info(
+                    log.bind(
+                        **{log_bind_field: log_bind_value(r)}
+                    ).info(
                         f"would_have_embedded_{log_prefix}",
                         **{text_chars_field: len(text)},
                     )
@@ -296,7 +301,10 @@ def _embed_files[R: BaseModel](
                     file=str(path),
                     batch_index=batch_index,
                     ids=batch_ids,
-                    error=(f"length_mismatch: expected {len(batch_rows)} vectors, got {len(vecs)}"),
+                    error=(
+                        f"length_mismatch: expected {len(batch_rows)} "
+                        f"vectors, got {len(vecs)}"
+                    ),
                 )
                 stats.failed += len(batch_rows)
                 continue
@@ -310,17 +318,23 @@ def _embed_files[R: BaseModel](
                 duration_ms=int((time.monotonic() - t0) * 1000),
             )
 
-            for original_idx, row, vec in zip(batch_idx, batch_rows, vecs, strict=True):
+            for original_idx, row, vec in zip(
+                batch_idx, batch_rows, vecs, strict=True
+            ):
                 reason = _validate_vector(vec, expected_dim=embedding_dim)
                 if reason is not None:
-                    log.bind(**{log_bind_field: log_bind_value(row)}).warning(
+                    log.bind(
+                        **{log_bind_field: log_bind_value(row)}
+                    ).warning(
                         f"{log_prefix}_embedding_validation_failed",
                         reason=reason,
                     )
                     stats.failed += 1
                     continue
                 stats.written += 1
-                rows[original_idx] = row.model_copy(update={"embedding": vec})
+                rows[original_idx] = row.model_copy(
+                    update={"embedding": vec}
+                )
 
         if not dry_run:
             stage_io.atomic_rewrite_file(path=path, rows=list(rows))
@@ -368,15 +382,21 @@ def _preflight_files(
     missing_event: str,
     missing_command_hint: str,
 ) -> list[Path]:
-    dir_ = stage_io.stage_path(staging_dir=settings.staging_dir, run_id=run_id, artifact=artifact)
+    dir_ = stage_io.stage_path(
+        staging_dir=settings.staging_dir, run_id=run_id, artifact=artifact
+    )
     log = get_logger(log_name)
     if not dir_.is_dir():
         log.error(missing_event, run_id=run_id, path=str(dir_))
-        raise RuntimeError(f"{missing_event}: {dir_} — run {missing_command_hint} first.")
+        raise RuntimeError(
+            f"{missing_event}: {dir_} — run {missing_command_hint} first."
+        )
     files = sorted(dir_.glob("*.jsonl"))
     if not files:
         log.error(missing_event, run_id=run_id, path=str(dir_))
-        raise RuntimeError(f"{missing_event}: {dir_} contains no .jsonl files.")
+        raise RuntimeError(
+            f"{missing_event}: {dir_} contains no .jsonl files."
+        )
     return files
 
 
@@ -392,9 +412,13 @@ def _validate_vector(vec: list[float], *, expected_dim: int) -> str | None:
     return None
 
 
-def _assert_datasets_invariant(summary: DatasetsEmbedRunSummary, log: structlog.BoundLogger) -> None:
+def _assert_datasets_invariant(
+    summary: DatasetsEmbedRunSummary, log: structlog.BoundLogger
+) -> None:
     total = (
-        summary.embeddings_written + summary.embeddings_skipped_already_embedded + summary.embeddings_failed
+        summary.embeddings_written
+        + summary.embeddings_skipped_already_embedded
+        + summary.embeddings_failed
     )
     if total != summary.rows_seen:
         log.error(
@@ -402,12 +426,18 @@ def _assert_datasets_invariant(summary: DatasetsEmbedRunSummary, log: structlog.
             subcommand="datasets-embed",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"datasets-embed rows accounted-for mismatch: {summary}")
+        raise RuntimeError(
+            f"datasets-embed rows accounted-for mismatch: {summary}"
+        )
 
 
-def _assert_columns_invariant(summary: ColumnsEmbedRunSummary, log: structlog.BoundLogger) -> None:
+def _assert_columns_invariant(
+    summary: ColumnsEmbedRunSummary, log: structlog.BoundLogger
+) -> None:
     total = (
-        summary.embeddings_written + summary.embeddings_skipped_already_embedded + summary.embeddings_failed
+        summary.embeddings_written
+        + summary.embeddings_skipped_already_embedded
+        + summary.embeddings_failed
     )
     if total != summary.rows_seen:
         log.error(
@@ -415,4 +445,6 @@ def _assert_columns_invariant(summary: ColumnsEmbedRunSummary, log: structlog.Bo
             subcommand="columns-embed",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"columns-embed rows accounted-for mismatch: {summary}")
+        raise RuntimeError(
+            f"columns-embed rows accounted-for mismatch: {summary}"
+        )

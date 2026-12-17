@@ -5,7 +5,6 @@ imported by both the on-disk row and the staged-disk row); this module
 keeps the matching JSON Schema constant that outlines hands the
 decoder, plus the smoke-test schema used by 4.3.
 """
-
 from __future__ import annotations
 
 from typing import Any

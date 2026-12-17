@@ -14,7 +14,6 @@ callers assert against `Settings.openai_embedding_dim` so a
 model/config mismatch fails loudly at the batch boundary rather than
 silently corrupting the warehouse.
 """
-
 from __future__ import annotations
 
 import json
@@ -146,6 +145,7 @@ class OpenAIClient(Protocol):
         HTTP surfaces prove they want per-token deltas.
         """
 
+
     def respond(
         self,
         *,
@@ -201,12 +201,8 @@ class RealOpenAIClient:
             )
         )
         self._embedding_model = embedding_model
-        self._retry = (
-            retry
-            if retry is not None
-            else openai_retry_policy(
-                max_attempts=max_retries,
-            )
+        self._retry = retry if retry is not None else openai_retry_policy(
+            max_attempts=max_retries,
         )
 
     @classmethod
@@ -252,7 +248,9 @@ class RealOpenAIClient:
         tokens_out = 0
         # Per-request timeout override; the SDK accepts request options
         # on `create`. Omitted → client-level default applies.
-        extra: dict[str, Any] = {"timeout": timeout_s} if timeout_s is not None else {}
+        extra: dict[str, Any] = (
+            {"timeout": timeout_s} if timeout_s is not None else {}
+        )
         for attempt in self._retry:
             with attempt:
                 response = self._client.chat.completions.create(
@@ -278,7 +276,9 @@ class RealOpenAIClient:
                 usage = response.usage
                 tokens_in = int(usage.prompt_tokens) if usage else 0
                 tokens_out = int(usage.completion_tokens) if usage else 0
-        return StructuredGenerationResult(parsed=parsed, tokens_in=tokens_in, tokens_out=tokens_out)
+        return StructuredGenerationResult(
+            parsed=parsed, tokens_in=tokens_in, tokens_out=tokens_out
+        )
 
     def chat_with_tools(
         self,

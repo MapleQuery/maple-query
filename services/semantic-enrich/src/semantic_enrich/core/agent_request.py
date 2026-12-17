@@ -5,7 +5,6 @@ can import it without importing the v1 loop — the import-linter
 independence contract between the two orchestrators depends on the
 wire types being neutral ground.
 """
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field

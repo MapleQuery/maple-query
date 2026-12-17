@@ -13,7 +13,6 @@ are the single gate the agent loop's turn/session/tool spans go through.
 They all collapse to no-ops when tracing is off, so callers never need
 their own `is_enabled()` checks around individual span operations.
 """
-
 from __future__ import annotations
 
 from collections.abc import Iterator

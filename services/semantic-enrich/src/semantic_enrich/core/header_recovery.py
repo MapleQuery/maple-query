@@ -30,7 +30,6 @@ starting at row 0; the returned `header_row_index` indexes that sequence.
 Recovery is per document — package-level and document-level column sets
 diverge, so a name recovered here belongs to the document it came from.
 """
-
 from __future__ import annotations
 
 import re
@@ -55,7 +54,9 @@ def generated_header_ratio(columns: tuple[str, ...] | list[str]) -> float:
     """Share of `columns` that carry a synthesised positional name."""
     if not columns:
         return 0.0
-    generated = sum(1 for c in columns if GENERATED_COL_RE.fullmatch(c) is not None)
+    generated = sum(
+        1 for c in columns if GENERATED_COL_RE.fullmatch(c) is not None
+    )
     return generated / len(columns)
 
 
@@ -75,7 +76,9 @@ _NUMBER_RE = re.compile(
 # `2015-09-04`, `2023-06-19T18:32:00Z`, `04/16/2019`. All three appear in
 # the corpus. A two-part string like `2019-2020` is deliberately NOT a
 # date — fiscal-year ranges are legitimate column labels.
-_DATE_RE = re.compile(r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?$|^\d{1,2}[-/]\d{1,2}[-/]\d{4}$")
+_DATE_RE = re.compile(
+    r"^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T ].*)?$|^\d{1,2}[-/]\d{1,2}[-/]\d{4}$"
+)
 _BARE_YEAR_RE = re.compile(r"^\d{4}$")
 # Years are the one numeric form that is routinely a column *name* —
 # `2019 | 2020 | 2021` across a fiscal table. The range is wide enough to
@@ -189,10 +192,19 @@ def explain_header(
     if body_start == 0:
         return HeaderReport(recovery=None, reason="data_starts_at_row_0")
 
-    scored = [(index, _score(index, values, kinds, keys, body_start)) for index in range(body_start)]
-    qualifying = [index for index, signals in scored if _passes(signals, min_density=min_density)]
+    scored = [
+        (index, _score(index, values, kinds, keys, body_start))
+        for index in range(body_start)
+    ]
+    qualifying = [
+        index
+        for index, signals in scored
+        if _passes(signals, min_density=min_density)
+    ]
     if not qualifying:
-        composed = _compose_tiers(values, kinds, keys, generated, body_start, min_density)
+        composed = _compose_tiers(
+            values, kinds, keys, generated, body_start, min_density
+        )
         if composed is not None:
             return composed
         # Report the row that got furthest — the near-miss is what a
@@ -250,7 +262,9 @@ def explain_header(
                 # names the column better than either row alone. Only
                 # when composing covers every column and stays
                 # unambiguous; otherwise this stays a decline.
-                composed = _compose_tiers(values, kinds, keys, generated, body_start, min_density)
+                composed = _compose_tiers(
+                    values, kinds, keys, generated, body_start, min_density
+                )
                 if composed is not None:
                     return composed
                 return HeaderReport(
@@ -261,7 +275,9 @@ def explain_header(
                 )
 
     names = {
-        column: header[column] for column in generated if column in header and _is_nameable(header[column])
+        column: header[column]
+        for column in generated
+        if column in header and _is_nameable(header[column])
     }
     if not names:
         return HeaderReport(
@@ -309,7 +325,11 @@ def _compose_tiers(
 
     Returns None whenever anything is unclear, which is most of the time.
     """
-    label_rows = [index for index in range(body_start) if any(kinds[index][k] in _HEADER_KINDS for k in keys)]
+    label_rows = [
+        index
+        for index in range(body_start)
+        if any(kinds[index][k] in _HEADER_KINDS for k in keys)
+    ]
     # Exactly two tiers. Three-deep stacks exist (names over units over a
     # section banner) but telling a unit row from a banner is a different
     # problem, and guessing it would manufacture names.
@@ -335,7 +355,11 @@ def _compose_tiers(
     # leaf cannot stand on its own.
     leaf_labels = [leaf[k] for k in keys if leaf[k]]
     ambiguous = len(set(leaf_labels)) != len(leaf_labels)
-    upper = _forward_fill(values[upper_index], positions) if ambiguous else dict(values[upper_index])
+    upper = (
+        _forward_fill(values[upper_index], positions)
+        if ambiguous
+        else dict(values[upper_index])
+    )
 
     # Every cell of both tiers must be a label, and the pair together has
     # to cover the columns that carry data.
@@ -344,7 +368,11 @@ def _compose_tiers(
         return None
     for index in (upper_index, leaf_index):
         row = kinds[index]
-        if any(row[k] not in _HEADER_KINDS for k in keys if row[k] != _EMPTY):
+        if any(
+            row[k] not in _HEADER_KINDS
+            for k in keys
+            if row[k] != _EMPTY
+        ):
             return None
     covered = [k for k in live if upper.get(k) or leaf.get(k)]
     if len(covered) / len(live) < min_density:
@@ -447,7 +475,9 @@ def _column_positions(keys: Sequence[str]) -> dict[str, int] | None:
     return positions
 
 
-def _forward_fill(row: Mapping[str, str], positions: Mapping[str, int]) -> dict[str, str]:
+def _forward_fill(
+    row: Mapping[str, str], positions: Mapping[str, int]
+) -> dict[str, str]:
     """Carry each label rightward across the blanks it spans.
 
     A merged cell arrives as a value followed by empties, so this is what
@@ -555,7 +585,11 @@ def _contrast(
     """Share of the candidate's label positions that hold a value below."""
     if not label_keys:
         return 0.0
-    contrasting = sum(1 for key in label_keys if any(row[key] in _DATA_KINDS for row in kinds[index + 1 :]))
+    contrasting = sum(
+        1
+        for key in label_keys
+        if any(row[key] in _DATA_KINDS for row in kinds[index + 1 :])
+    )
     return contrasting / len(label_keys)
 
 

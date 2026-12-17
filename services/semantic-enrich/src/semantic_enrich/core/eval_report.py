@@ -8,7 +8,6 @@ Both report files land under `eval_reports_dir/<run_id>.{json,md}`.
 `reports/` is `.gitignore`d by default; a deliberate acceptance run is
 committed via `git add -f`.
 """
-
 from __future__ import annotations
 
 import json
@@ -30,13 +29,8 @@ TerminalState = Literal[
 ]
 
 _TERMINAL_STATES: tuple[TerminalState, ...] = (
-    "answered",
-    "no_rows",
-    "sql_invalid",
-    "sql_too_expensive",
-    "sql_timed_out",
-    "retrieval_miss",
-    "sql_not_generated",
+    "answered", "no_rows", "sql_invalid", "sql_too_expensive",
+    "sql_timed_out", "retrieval_miss", "sql_not_generated",
     "execution_error",
 )
 
@@ -185,7 +179,9 @@ def finalise_grade(inputs: GradeInputs) -> QuestionGrade:
         domain=inputs.domain,
         top5_packages=inputs.top_packages,
         top15_columns=inputs.top_columns,
-        retrieval_recall_packages_at_5=recall_at_k(inputs.top_packages, inputs.expected_packages),
+        retrieval_recall_packages_at_5=recall_at_k(
+            inputs.top_packages, inputs.expected_packages
+        ),
         retrieval_recall_columns_at_15=recall_at_k(
             (c for _, c in inputs.top_columns), inputs.expected_columns
         ),
@@ -238,14 +234,18 @@ def _terminal_state(inputs: GradeInputs) -> TerminalState:
         candidates.append("no_rows")
 
     if len(candidates) != 1:
-        raise RuntimeError(f"grader tripwire: expected one terminal state, got {candidates!r}")
+        raise RuntimeError(
+            f"grader tripwire: expected one terminal state, got {candidates!r}"
+        )
     terminal = candidates[0]
     if terminal not in _TERMINAL_STATES:
         raise RuntimeError(f"grader tripwire: unknown terminal state {terminal!r}")
     return terminal
 
 
-def _notes_for_review(inputs: GradeInputs, terminal_state: TerminalState) -> str | None:
+def _notes_for_review(
+    inputs: GradeInputs, terminal_state: TerminalState
+) -> str | None:
     if terminal_state == "answered":
         if inputs.must_return_rows:
             return None
@@ -295,8 +295,14 @@ class RunAggregator:
 
     def finalise(self, *, finished_at: datetime) -> EvalRunSummary:
         n = len(self.grades)
-        pkg_mean = sum(g.retrieval_recall_packages_at_5 for g in self.grades) / n if n else 0.0
-        col_mean = sum(g.retrieval_recall_columns_at_15 for g in self.grades) / n if n else 0.0
+        pkg_mean = (
+            sum(g.retrieval_recall_packages_at_5 for g in self.grades) / n
+            if n else 0.0
+        )
+        col_mean = (
+            sum(g.retrieval_recall_columns_at_15 for g in self.grades) / n
+            if n else 0.0
+        )
         retrieval_misses = sum(1 for g in self.grades if g.retrieval_miss)
         sql_generated_count = sum(1 for g in self.grades if g.sql_generated)
         sql_valid_count = sum(1 for g in self.grades if g.sql_valid)
@@ -313,10 +319,18 @@ class RunAggregator:
             total_bytes_billed: int | None = None
             total_slot_ms: int | None = None
         else:
-            answered_count = sum(1 for g in self.grades if g.terminal_state == "answered")
-            no_rows_count = sum(1 for g in self.grades if g.terminal_state == "no_rows")
-            sql_timed_out_count = sum(1 for g in self.grades if g.terminal_state == "sql_timed_out")
-            total_bytes_billed = sum(g.bytes_billed or 0 for g in self.grades)
+            answered_count = sum(
+                1 for g in self.grades if g.terminal_state == "answered"
+            )
+            no_rows_count = sum(
+                1 for g in self.grades if g.terminal_state == "no_rows"
+            )
+            sql_timed_out_count = sum(
+                1 for g in self.grades if g.terminal_state == "sql_timed_out"
+            )
+            total_bytes_billed = sum(
+                g.bytes_billed or 0 for g in self.grades
+            )
             total_slot_ms = sum(g.slot_ms or 0 for g in self.grades)
 
         return EvalRunSummary(
@@ -387,7 +401,9 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-def _render_markdown(summary: EvalRunSummary, grades: list[QuestionGrade]) -> str:
+def _render_markdown(
+    summary: EvalRunSummary, grades: list[QuestionGrade]
+) -> str:
     lines: list[str] = []
     lines.append(f"# Eval run `{summary.run_id}`")
     lines.append("")
@@ -396,10 +412,17 @@ def _render_markdown(summary: EvalRunSummary, grades: list[QuestionGrade]) -> st
     lines.append(f"- Fixture: `{summary.fixture_path}`")
     lines.append(f"- Prompt: `{summary.prompt_template_path}`")
     lines.append(f"- Prompt hash: `{summary.prompt_template_hash}`")
-    lines.append(f"- Models: generation=`{summary.generation_model}`, embedding=`{summary.embedding_model}`")
+    lines.append(
+        f"- Models: generation=`{summary.generation_model}`, "
+        f"embedding=`{summary.embedding_model}`"
+    )
     lines.append(f"- Questions: {summary.questions_total}")
-    lines.append(f"- Recall packages@5 mean: {summary.recall_packages_at_5_mean:.3f}")
-    lines.append(f"- Recall columns@15 mean: {summary.recall_columns_at_15_mean:.3f}")
+    lines.append(
+        f"- Recall packages@5 mean: {summary.recall_packages_at_5_mean:.3f}"
+    )
+    lines.append(
+        f"- Recall columns@15 mean: {summary.recall_columns_at_15_mean:.3f}"
+    )
     lines.append("")
     lines.append(
         "> Empty `expected_packages` / `expected_columns` contribute 1.0 to "
@@ -414,8 +437,12 @@ def _render_markdown(summary: EvalRunSummary, grades: list[QuestionGrade]) -> st
         lines.append(f"> {grade.question_text}")
         lines.append("")
         lines.append(f"- Terminal state: `{grade.terminal_state}`")
-        lines.append(f"- Recall packages@5: {grade.retrieval_recall_packages_at_5:.3f}")
-        lines.append(f"- Recall columns@15: {grade.retrieval_recall_columns_at_15:.3f}")
+        lines.append(
+            f"- Recall packages@5: {grade.retrieval_recall_packages_at_5:.3f}"
+        )
+        lines.append(
+            f"- Recall columns@15: {grade.retrieval_recall_columns_at_15:.3f}"
+        )
         if grade.dry_run_bytes is not None:
             lines.append(f"- Dry-run bytes: {grade.dry_run_bytes:,}")
         if grade.bytes_billed is not None:
@@ -449,7 +476,9 @@ def _render_markdown(summary: EvalRunSummary, grades: list[QuestionGrade]) -> st
             lines.append(f"Rows (first {len(grade.rows_sample)}):")
             lines.append("")
             lines.append("```json")
-            lines.append(json.dumps(list(grade.rows_sample), indent=2, default=_json_default))
+            lines.append(
+                json.dumps(list(grade.rows_sample), indent=2, default=_json_default)
+            )
             lines.append("```")
     lines.append("")
     return "\n".join(lines)

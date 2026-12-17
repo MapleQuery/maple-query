@@ -24,7 +24,6 @@ Rules every tool follows (checked by tests, not just stated here):
 This module imports nothing from the tool implementations, so a tool
 module can import `ToolSpec` without a cycle.
 """
-
 from __future__ import annotations
 
 from collections.abc import Callable

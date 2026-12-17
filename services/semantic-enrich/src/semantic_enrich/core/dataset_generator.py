@@ -8,7 +8,6 @@ BQ.
 The generation + tokenizer callables are injected so tests can replace
 them with deterministic fakes (cleaner than monkeypatching torch).
 """
-
 from __future__ import annotations
 
 import json
@@ -82,7 +81,9 @@ def preflight(*, settings: Settings, request: GenerateRequest) -> int:
     files = list(inputs_dir.glob("*.jsonl"))
     if not files:
         log.error("inputs_dir_missing", run_id=request.run_id, path=str(inputs_dir))
-        raise RuntimeError(f"inputs_dir_missing: {inputs_dir} contains no .jsonl files.")
+        raise RuntimeError(
+            f"inputs_dir_missing: {inputs_dir} contains no .jsonl files."
+        )
     row_count = 0
     for path in files:
         with path.open("r", encoding="utf-8") as f:
@@ -203,7 +204,8 @@ def run_generate(
                     "would_have_generated",
                     prompt_token_estimate=dataset_prompt.estimate_tokens(user_msg),
                 )
-                writer.append(_dry_run_placeholder(pkg=pkg, settings=settings, gen_commit=gen_commit))
+                writer.append(_dry_run_placeholder(pkg=pkg, settings=settings,
+                                                  gen_commit=gen_commit))
                 counters.generated += 1
                 continue
 
@@ -373,12 +375,20 @@ def _drop_cuda_cache() -> None:
         pass
 
 
-def _assert_invariant(summary: DatasetsGenerateRunSummary, log: structlog.BoundLogger) -> None:
-    total = summary.packages_generated + summary.packages_skipped_already_staged + summary.packages_failed
+def _assert_invariant(
+    summary: DatasetsGenerateRunSummary, log: structlog.BoundLogger
+) -> None:
+    total = (
+        summary.packages_generated
+        + summary.packages_skipped_already_staged
+        + summary.packages_failed
+    )
     if total != summary.input_row_count:
         log.error(
             "run_invariant_violated",
             subcommand="datasets-generate",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"datasets-generate rows accounted-for mismatch: {summary}")
+        raise RuntimeError(
+            f"datasets-generate rows accounted-for mismatch: {summary}"
+        )

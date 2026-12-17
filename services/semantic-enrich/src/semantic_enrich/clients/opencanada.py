@@ -16,7 +16,6 @@ Endpoints (public, unauthenticated, JSON):
 No SQL: open.canada.ca does not expose `datastore_search_sql`, so
 aggregation happens on our side over the filtered rows.
 """
-
 from __future__ import annotations
 
 import json
@@ -117,7 +116,8 @@ class RealOpenCanadaClient:
 
     def _call(self, action: str, params: dict[str, Any]) -> dict[str, Any]:
         query = {
-            k: json.dumps(v) if isinstance(v, dict | list) and k != "fields" else v for k, v in params.items()
+            k: json.dumps(v) if isinstance(v, dict | list) and k != "fields" else v
+            for k, v in params.items()
         }
         if isinstance(query.get("fields"), list):
             query["fields"] = ",".join(query["fields"])

@@ -29,7 +29,6 @@ reformats untouched SQL, and the evidence rail would show the user SQL
 nobody wrote. sqlglot is used here only to *inspect* shape, never to
 regenerate.
 """
-
 from __future__ import annotations
 
 import re
@@ -45,12 +44,16 @@ import sqlglot.expressions as exp
 # but this regex is the safety net for when the model doesn't). If a
 # bare `$.2020-21_Foo` sneaks through we still want to know the model
 # intended the key `2020-21_Foo` so we can pairing-check it.
-JSONPATH_TOP_KEY_RE = re.compile(r"""\$\.(?:"([^"]+)"|([A-Za-z0-9_][A-Za-z0-9_\-]*))""")
+JSONPATH_TOP_KEY_RE = re.compile(
+    r"""\$\.(?:"([^"]+)"|([A-Za-z0-9_][A-Za-z0-9_\-]*))"""
+)
 
 # Extract literal `document_id IN ('a', 'b', ...)` predicates. Only the
 # literal shape counts — a subquery IN or a JOIN is already rejected
 # by the sql_guard, so we don't need to defend against them here.
-DOC_IDS_IN_RE = re.compile(r"""document_id\s+IN\s*\(([^)]+)\)""", re.IGNORECASE)
+DOC_IDS_IN_RE = re.compile(
+    r"""document_id\s+IN\s*\(([^)]+)\)""", re.IGNORECASE
+)
 _ID_LITERAL_RE = re.compile(r"""['"]([^'"]+)['"]""")
 
 # Document ids are warehouse checksums. Anything else does not get
@@ -151,7 +154,9 @@ def apply_recovered_names(
 
     rewritten, excluded, skipped = _exclude_preamble(
         rewritten,
-        header_rows={d: k for d, k in header_rows.items() if d in scoped_docs and k > 0},
+        header_rows={
+            d: k for d, k in header_rows.items() if d in scoped_docs and k > 0
+        },
     )
     return AliasResult(
         sql=rewritten,
@@ -178,7 +183,10 @@ def _resolve(
     """
     out: dict[str, dict[str, str]] = {}
     for doc_id in scoped_docs:
-        by_name = {name: key for key, name in recovered_names.get(doc_id, {}).items()}
+        by_name = {
+            name: key
+            for key, name in recovered_names.get(doc_id, {}).items()
+        }
         real = set(doc_columns.get(doc_id, []))
         for name in referenced:
             if name in by_name:
@@ -205,7 +213,9 @@ def _rewrite_json_paths(sql: str, translated: Mapping[str, str]) -> str:
     return JSONPATH_TOP_KEY_RE.sub(_sub, sql)
 
 
-def _exclude_preamble(sql: str, *, header_rows: Mapping[str, int]) -> tuple[str, dict[str, int], bool]:
+def _exclude_preamble(
+    sql: str, *, header_rows: Mapping[str, int]
+) -> tuple[str, dict[str, int], bool]:
     """AND a per-document `row_index` floor onto the existing filter.
 
     The predicate is written per document — `NOT (document_id = 'x' AND
@@ -217,7 +227,9 @@ def _exclude_preamble(sql: str, *, header_rows: Mapping[str, int]) -> tuple[str,
     UNION ALL split.
     """
     usable = {
-        doc_id: index for doc_id, index in sorted(header_rows.items()) if _SAFE_DOC_ID_RE.fullmatch(doc_id)
+        doc_id: index
+        for doc_id, index in sorted(header_rows.items())
+        if _SAFE_DOC_ID_RE.fullmatch(doc_id)
     }
     if not usable:
         return sql, {}, False
@@ -228,7 +240,8 @@ def _exclude_preamble(sql: str, *, header_rows: Mapping[str, int]) -> tuple[str,
         return sql, {}, True
 
     predicate = "".join(
-        f" AND NOT (document_id = '{doc_id}' AND row_index <= {index})" for doc_id, index in usable.items()
+        f" AND NOT (document_id = '{doc_id}' AND row_index <= {index})"
+        for doc_id, index in usable.items()
     )
     out: list[str] = []
     cursor = 0
@@ -256,4 +269,7 @@ def _where_is_pure_conjunction(sql: str) -> bool:
         return False
     if tree is None:
         return False
-    return all(next(where.find_all(exp.Or), None) is None for where in tree.find_all(exp.Where))
+    return all(
+        next(where.find_all(exp.Or), None) is None
+        for where in tree.find_all(exp.Where)
+    )

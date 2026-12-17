@@ -8,7 +8,6 @@ The MERGE's `s.generated_at > t.generated_at` guard makes the
 operation always-newer-wins and naturally idempotent: re-running
 against the same stage is a no-op.
 """
-
 from __future__ import annotations
 
 import time
@@ -116,7 +115,9 @@ def run_load(
     project_id = settings.gcp_project_id
     assert project_id is not None
 
-    target_table_fq = f"{project_id}.{settings.bq_dataset_semantic}.{settings.bq_datasets_table}"
+    target_table_fq = (
+        f"{project_id}.{settings.bq_dataset_semantic}.{settings.bq_datasets_table}"
+    )
 
     if request.dry_run:
         return _dry_run_summary(
@@ -136,7 +137,10 @@ def run_load(
     _write_load_payload(path=payload_path, rows=loadable_rows)
 
     run_id_short = request.run_id.replace("-", "")[:12]
-    staging_table_id = f"{project_id}.{settings.bq_dataset_semantic}._datasets_staging_{run_id_short}"
+    staging_table_id = (
+        f"{project_id}.{settings.bq_dataset_semantic}"
+        f"._datasets_staging_{run_id_short}"
+    )
 
     bq.create_staging_table(
         table_id=staging_table_id,
@@ -175,7 +179,9 @@ def run_load(
             else:
                 unchanged += 1
 
-        merge_sql = _build_merge_sql(target=target_table_fq, staging=staging_table_id)
+        merge_sql = _build_merge_sql(
+            target=target_table_fq, staging=staging_table_id
+        )
         m_started = time.monotonic()
         bq.execute(merge_sql)
         m_ms = int((time.monotonic() - m_started) * 1000)
@@ -261,7 +267,9 @@ def _write_load_payload(*, path: Path, rows: list[StagedDatasetCard]) -> None:
                 "date_range_start": r.date_range_start.isoformat()
                 if r.date_range_start is not None
                 else None,
-                "date_range_end": r.date_range_end.isoformat() if r.date_range_end is not None else None,
+                "date_range_end": r.date_range_end.isoformat()
+                if r.date_range_end is not None
+                else None,
                 "representative_document_id": r.representative_document_id,
                 "embedding": r.embedding,
                 "generated_at": r.generated_at.isoformat(),
@@ -285,9 +293,9 @@ SELECT package_id, generated_at
 FROM `{target}`
 WHERE package_id IN UNNEST(@package_ids);
 """.strip()
-    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
-        bigquery.ArrayQueryParameter("package_ids", "STRING", package_ids)
-    ]
+    params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [bigquery.ArrayQueryParameter("package_ids", "STRING", package_ids)]
     out: dict[str, datetime] = {}
     for row in bq.query_rows(sql, params=params):
         ga = row["generated_at"]
@@ -329,7 +337,9 @@ def _dry_run_summary(
         else:
             action = "unchanged"
             unchanged += 1
-        log.bind(package_id=r.package_id).info("would_have_loaded", action=action)
+        log.bind(package_id=r.package_id).info(
+            "would_have_loaded", action=action
+        )
 
     duration_ms = int((time.monotonic() - started) * 1000)
     summary = DatasetsLoadRunSummary(
@@ -353,15 +363,22 @@ def _dry_run_summary(
     return summary
 
 
-def _assert_invariant(summary: DatasetsLoadRunSummary, log: structlog.BoundLogger) -> None:
-    if summary.rows_inserted + summary.rows_updated + summary.rows_unchanged != summary.rows_staged:
+def _assert_invariant(
+    summary: DatasetsLoadRunSummary, log: structlog.BoundLogger
+) -> None:
+    if (
+        summary.rows_inserted + summary.rows_updated + summary.rows_unchanged
+        != summary.rows_staged
+    ):
         log.error(
             "run_invariant_violated",
             subcommand="datasets-load",
             check="rows_accounted_for",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"datasets-load rows accounted-for mismatch: {summary}")
+        raise RuntimeError(
+            f"datasets-load rows accounted-for mismatch: {summary}"
+        )
     if summary.rows_staged + summary.embedding_null_count != summary.coalesced_row_count:
         log.error(
             "run_invariant_violated",
@@ -369,4 +386,6 @@ def _assert_invariant(summary: DatasetsLoadRunSummary, log: structlog.BoundLogge
             check="coalesce",
             summary=summary.__dict__,
         )
-        raise RuntimeError(f"datasets-load coalesce mismatch: {summary}")
+        raise RuntimeError(
+            f"datasets-load coalesce mismatch: {summary}"
+        )

@@ -11,7 +11,6 @@ the two things AST walks miss cheaply:
   - a trailing `;` followed by anything non-whitespace (multi-statement
     guard the AST wouldn't refuse if the second statement is empty).
 """
-
 from __future__ import annotations
 
 import re
@@ -95,7 +94,9 @@ def guard(*, sql: str, bq: BqClient, settings: Settings) -> GuardResult:
     sql_final, limit_wrapped = _ensure_limit(tree, sql, settings)
 
     try:
-        dry_run_bytes = bq.dry_run_bytes(sql_final, timeout_ms=settings.eval_dry_run_timeout_ms)
+        dry_run_bytes = bq.dry_run_bytes(
+            sql_final, timeout_ms=settings.eval_dry_run_timeout_ms
+        )
     except Exception as exc:
         # Surface the raw BQ error verbatim so the report shows exactly
         # what BQ said, rather than a swallowed / re-typed message.
@@ -111,7 +112,10 @@ def guard(*, sql: str, bq: BqClient, settings: Settings) -> GuardResult:
     if dry_run_bytes > settings.eval_max_bytes_billed:
         return GuardResult(
             accepted=False,
-            reason=(f"sql_cost_too_high: {dry_run_bytes} > {settings.eval_max_bytes_billed}"),
+            reason=(
+                f"sql_cost_too_high: {dry_run_bytes} > "
+                f"{settings.eval_max_bytes_billed}"
+            ),
             sql_final=sql_final,
             dry_run_bytes=dry_run_bytes,
             dry_run_error=None,
@@ -156,7 +160,9 @@ def _looks_multi_statement(sql: str) -> bool:
     Trailing `;`s were stripped before we got here; any remaining `;`
     followed by non-whitespace is a second statement the AST walk might
     accept if the second statement itself parses to a Select."""
-    return any(ch == ";" and sql[i + 1 :].strip() for i, ch in enumerate(sql))
+    return any(
+        ch == ";" and sql[i + 1 :].strip() for i, ch in enumerate(sql)
+    )
 
 
 def _is_select_root(tree: exp.Expression) -> bool:
@@ -172,7 +178,9 @@ def _is_select_root(tree: exp.Expression) -> bool:
     return False
 
 
-def _dataset_violation(tree: exp.Expression, settings: Settings) -> str | None:
+def _dataset_violation(
+    tree: exp.Expression, settings: Settings
+) -> str | None:
     """Walk every `Table` node and reject if its dataset isn't in the
     allow-list. CTE aliases and other non-Table sources
     (UNNEST, TABLE @param) skip the check by construction because they
@@ -195,7 +203,9 @@ def _dataset_violation(tree: exp.Expression, settings: Settings) -> str | None:
     return None
 
 
-def _project_violation(tree: exp.Expression, settings: Settings) -> str | None:
+def _project_violation(
+    tree: exp.Expression, settings: Settings
+) -> str | None:
     """Reject an explicit project id that doesn't match the harness's
     configured project. Unqualified project (BQ falls back to the
     session default) is fine."""
@@ -204,12 +214,17 @@ def _project_violation(tree: exp.Expression, settings: Settings) -> str | None:
         if catalog is None:
             continue
         project_name = catalog.name if hasattr(catalog, "name") else str(catalog)
-        if settings.gcp_project_id and project_name != settings.gcp_project_id:
+        if (
+            settings.gcp_project_id
+            and project_name != settings.gcp_project_id
+        ):
             return f"sql_wrong_project: {project_name}"
     return None
 
 
-def _document_id_filter_violation(tree: exp.Expression, settings: Settings) -> str | None:
+def _document_id_filter_violation(
+    tree: exp.Expression, settings: Settings
+) -> str | None:
     """`raw.rows` is clustered by `document_id`; only a literal IN-list
     on that column is plan-time-prunable. A subquery IN or a JOIN to
     `raw.documents` forces the full clustered scan (~200 GB).
@@ -221,8 +236,13 @@ def _document_id_filter_violation(tree: exp.Expression, settings: Settings) -> s
     references_rows = False
     for table in tree.find_all(exp.Table):
         db = table.args.get("db")
-        db_name = db.name if db is not None and hasattr(db, "name") else None
-        if db_name == settings.bq_dataset_raw and table.name == settings.bq_rows_table:
+        db_name = (
+            db.name if db is not None and hasattr(db, "name") else None
+        )
+        if (
+            db_name == settings.bq_dataset_raw
+            and table.name == settings.bq_rows_table
+        ):
             references_rows = True
             break
     if not references_rows:
@@ -249,7 +269,9 @@ def _cte_names(tree: exp.Expression) -> set[str]:
     return names
 
 
-def _ensure_limit(tree: exp.Expression, original_sql: str, settings: Settings) -> tuple[str, bool]:
+def _ensure_limit(
+    tree: exp.Expression, original_sql: str, settings: Settings
+) -> tuple[str, bool]:
     """Return `(sql_final, limit_wrapped)`.
 
     - `LIMIT <= row_limit` present → pass through the original SQL.
@@ -266,7 +288,9 @@ def _ensure_limit(tree: exp.Expression, original_sql: str, settings: Settings) -
     if isinstance(inner_select, exp.Select):
         limit_node = inner_select.args.get("limit")
     if limit_node is not None:
-        limit_expr = limit_node.expression if hasattr(limit_node, "expression") else None
+        limit_expr = limit_node.expression if hasattr(
+            limit_node, "expression"
+        ) else None
         if isinstance(limit_expr, exp.Literal) and limit_expr.is_int:
             existing = int(limit_expr.name)
             if existing <= row_limit:

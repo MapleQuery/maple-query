@@ -6,7 +6,6 @@ through `outlines.from_transformers(...)`, and generation is a direct
 call on the returned model — `model(prompt, schema, max_new_tokens=N)`
 — rather than the older `outlines.generate.json(...)` two-step.
 """
-
 from __future__ import annotations
 
 import json
@@ -163,7 +162,7 @@ def get_tokenizer(model: GenerationModel) -> Any:
     outlines-internal field names.
     """
     candidates: tuple[tuple[str, ...], ...] = (
-        ("tokenizer", "tokenizer"),  # outlines 1.x adapter -> underlying HF
+        ("tokenizer", "tokenizer"),   # outlines 1.x adapter -> underlying HF
         ("tokenizer",),
         ("hf_tokenizer",),
         ("model", "tokenizer"),
@@ -203,11 +202,13 @@ def _coerce_to_dict(result: Any, *, max_tokens: int) -> dict[str, Any]:
             parsed = json.loads(result)
         except json.JSONDecodeError as exc:
             raise MaxTokensExceededError(
-                f"outlines returned non-JSON string at max_tokens={max_tokens}: {result[:200]!r}",
+                f"outlines returned non-JSON string at max_tokens={max_tokens}: "
+                f"{result[:200]!r}",
             ) from exc
         if not isinstance(parsed, dict):
             raise TypeError(
-                f"outlines returned JSON that decoded to {type(parsed).__name__}; expected an object",
+                f"outlines returned JSON that decoded to "
+                f"{type(parsed).__name__}; expected an object",
             )
         return parsed
     raise TypeError(
@@ -241,11 +242,13 @@ def _coerce_to_list(result: Any, *, max_tokens: int) -> list[dict[str, Any]]:
             parsed = json.loads(result)
         except json.JSONDecodeError as exc:
             raise MaxTokensExceededError(
-                f"outlines returned non-JSON string at max_tokens={max_tokens}: {result[:200]!r}",
+                f"outlines returned non-JSON string at max_tokens={max_tokens}: "
+                f"{result[:200]!r}",
             ) from exc
         if not isinstance(parsed, list):
             raise TypeError(
-                f"outlines returned JSON that decoded to {type(parsed).__name__}; expected an array",
+                f"outlines returned JSON that decoded to "
+                f"{type(parsed).__name__}; expected an array",
             )
         return [dict(e) for e in parsed]
     raise TypeError(

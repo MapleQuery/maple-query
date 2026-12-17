@@ -16,7 +16,6 @@ record-based outcome is captured alongside for the per-question diff.
 Gate arithmetic lives in `compute_gates`; the report is the artifact
 the cutover is reviewed on.
 """
-
 from __future__ import annotations
 
 import statistics
@@ -81,7 +80,9 @@ def load_scenarios(path: Path) -> list[Scenario]:
             or not (2 <= len(turns) <= 5)
             or not all(isinstance(t, str) and t.strip() for t in turns)
         ):
-            raise ScenarioSetError(f"scenarios[{i}].turns must be 2-5 non-empty strings")
+            raise ScenarioSetError(
+                f"scenarios[{i}].turns must be 2-5 non-empty strings"
+            )
         expect = entry.get("expect") or {}
         if not isinstance(expect, dict):
             raise ScenarioSetError(f"scenarios[{i}].expect must be a mapping")
@@ -150,7 +151,9 @@ def observe_turn(
             plan_hint = True
         elif isinstance(event, agent_events.TurnRecordEvent):
             record = event.record
-        elif isinstance(event, agent_events.Verification) and (event.kind != "magnitude"):
+        elif isinstance(event, agent_events.Verification) and (
+            event.kind != "magnitude"
+        ):
             # Magnitude-gate verdicts (kind="magnitude") are not fit
             # checks and must not seed the parity fits comparison.
             if verify is None:
@@ -214,7 +217,9 @@ def run_fixture_suite(
     return rows
 
 
-def run_traces_suite(path: Path, *, run_turn: RunTurnFn, run_tag: str) -> list[dict[str, Any]]:
+def run_traces_suite(
+    path: Path, *, run_turn: RunTurnFn, run_tag: str
+) -> list[dict[str, Any]]:
     rows = []
     for q in load_agent_question_set(path):
         row = observe_turn(
@@ -262,15 +267,22 @@ def run_scenario_suite(
             row["turn"] = turn_no
             turn_rows.append(row)
             history.append({"role": "user", "content": question})
-            history.append({"role": "assistant", "content": row["final_message"]})
+            history.append(
+                {"role": "assistant", "content": row["final_message"]}
+            )
             if row["record"] is not None:
                 records.append(row["record"])
         results.append(
             {
                 "id": scenario.id,
                 "expect": scenario.expect,
-                "turns": [{k: v for k, v in r.items() if k != "record"} for r in turn_rows],
-                "expect_met": _scenario_expectations_met(scenario, turn_rows),
+                "turns": [
+                    {k: v for k, v in r.items() if k != "record"}
+                    for r in turn_rows
+                ],
+                "expect_met": _scenario_expectations_met(
+                    scenario, turn_rows
+                ),
             }
         )
         _LOG.info(
@@ -281,18 +293,25 @@ def run_scenario_suite(
     return results
 
 
-def _scenario_expectations_met(scenario: Scenario, rows: list[dict[str, Any]]) -> dict[str, bool]:
+def _scenario_expectations_met(
+    scenario: Scenario, rows: list[dict[str, Any]]
+) -> dict[str, bool]:
     met: dict[str, bool] = {}
     cached_expected = scenario.expect.get("cached_turns")
     if isinstance(cached_expected, list):
-        met["cached_turns"] = all(rows[t - 1]["cached"] for t in cached_expected)
+        met["cached_turns"] = all(
+            rows[t - 1]["cached"] for t in cached_expected
+        )
     hint_expected = scenario.expect.get("plan_hint_turns")
     if isinstance(hint_expected, list):
-        met["plan_hint_turns"] = all(rows[t - 1]["plan_hint"] for t in hint_expected)
+        met["plan_hint_turns"] = all(
+            rows[t - 1]["plan_hint"] for t in hint_expected
+        )
     deflect_expected = scenario.expect.get("deflected_turns")
     if isinstance(deflect_expected, list):
         met["deflected_turns"] = all(
-            rows[t - 1]["record_outcome"] == "deflected" and rows[t - 1]["retrievals"] == 0
+            rows[t - 1]["record_outcome"] == "deflected"
+            and rows[t - 1]["retrievals"] == 0
             for t in deflect_expected
         )
     return met
@@ -339,13 +358,16 @@ def compute_gates(
     g1_v2 = _per_run_metric(v2_runs, "fixture", _answered_rate)
 
     def in_scope_surrender_rate(rows: list[dict[str, Any]]) -> float:
-        in_scope = [r for r in rows if r.get("expected_triage") == "in_scope"]
+        in_scope = [
+            r for r in rows if r.get("expected_triage") == "in_scope"
+        ]
         if not in_scope:
             return 0.0
         surrendered = sum(
             1
             for r in in_scope
-            if (r.get("record_outcome") or r["uniform_outcome"]) in ("no_data", "unanswered")
+            if (r.get("record_outcome") or r["uniform_outcome"])
+            in ("no_data", "unanswered")
         )
         return surrendered / len(in_scope)
 
@@ -353,12 +375,20 @@ def compute_gates(
     g2_v2 = _per_run_metric(v2_runs, "traces", in_scope_surrender_rate)
 
     def deflection(rows: list[dict[str, Any]]) -> tuple[float, int]:
-        labeled = [r for r in rows if r.get("expected_triage") != "in_scope"]
-        deflected = sum(1 for r in labeled if r.get("record_outcome") == "deflected" and r["retrievals"] == 0)
+        labeled = [
+            r for r in rows if r.get("expected_triage") != "in_scope"
+        ]
+        deflected = sum(
+            1
+            for r in labeled
+            if r.get("record_outcome") == "deflected"
+            and r["retrievals"] == 0
+        )
         false_deflections = sum(
             1
             for r in rows
-            if r.get("expected_triage") == "in_scope" and r.get("record_outcome") == "deflected"
+            if r.get("expected_triage") == "in_scope"
+            and r.get("record_outcome") == "deflected"
         )
         rate = deflected / len(labeled) if labeled else 1.0
         return rate, false_deflections
@@ -375,7 +405,8 @@ def compute_gates(
             verify = r.get("verify") or {}
             handled = (
                 r["caveated"]
-                or r.get("record_outcome") in ("answered_with_caveat", "clarified", "no_data")
+                or r.get("record_outcome")
+                in ("answered_with_caveat", "clarified", "no_data")
                 or verify.get("action_first") in ("caveat", "retry")
             )
             if not handled:
@@ -388,7 +419,9 @@ def compute_gates(
             and r.get("verify") is not None
         ]
         if clean:
-            precision = sum(1 for r in clean if (r["verify"] or {}).get("fits_first")) / len(clean)
+            precision = sum(
+                1 for r in clean if (r["verify"] or {}).get("fits_first")
+            ) / len(clean)
         else:
             precision = 1.0
         return uncaveated, precision
@@ -403,7 +436,11 @@ def compute_gates(
                 expected = scenario["expect"].get("cached_turns", [])
                 if not expected:
                     return 0.0
-                hits = sum(1 for t in expected if scenario["turns"][t - 1]["cached"])
+                hits = sum(
+                    1
+                    for t in expected
+                    if scenario["turns"][t - 1]["cached"]
+                )
                 return hits / len(expected)
         return 0.0
 
@@ -416,7 +453,10 @@ def compute_gates(
         costs = []
         for run in runs:
             answered = [
-                r["dollars"] for suite in ("fixture", "traces") for r in run[suite] if _is_answered(r)
+                r["dollars"]
+                for suite in ("fixture", "traces")
+                for r in run[suite]
+                if _is_answered(r)
             ]
             if answered:
                 costs.append(_median(answered))
@@ -427,7 +467,10 @@ def compute_gates(
 
     def p50_latency(runs: list[dict[str, Any]]) -> float:
         latencies = [
-            float(r["elapsed_ms"]) for run in runs for suite in ("fixture", "traces") for r in run[suite]
+            float(r["elapsed_ms"])
+            for run in runs
+            for suite in ("fixture", "traces")
+            for r in run[suite]
         ]
         return _median(latencies)
 
@@ -460,7 +503,8 @@ def compute_gates(
             "v1_per_answered": round(g6_v1, 4),
             "v2_per_answered": round(g6_v2, 4),
             "prompt_tokens": v2_prompt_tokens,
-            "pass": g6_v2 <= g6_v1 and v2_prompt_tokens <= PROMPT_TOKEN_CAP,
+            "pass": g6_v2 <= g6_v1
+            and v2_prompt_tokens <= PROMPT_TOKEN_CAP,
         },
         "G7_latency_p50_ms": {
             "v1": g7_v1,

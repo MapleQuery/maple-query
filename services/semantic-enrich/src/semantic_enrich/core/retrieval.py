@@ -11,7 +11,6 @@ Naïve cosine over `ARRAY<FLOAT64>`, brute-force scan. No IVF index at
 this corpus size — parent §3.4 commits to this posture; revisit when
 `semantic.columns` exceeds ~500K rows.
 """
-
 from __future__ import annotations
 
 import json
@@ -98,14 +97,18 @@ class RetrievalTiming:
     columns_ms: int
 
 
-def embed_question(*, openai_client: OpenAIClient, question: str, settings: Settings) -> list[float]:
+def embed_question(
+    *, openai_client: OpenAIClient, question: str, settings: Settings
+) -> list[float]:
     """Embed one NL question. Asserts the returned dim matches the
     warehouse. A mismatch is a config drift between 4.7 (warehouse) and
     4.6 (query time) — abort loudly rather than silently returning
     junk-distance neighbours."""
     vectors = openai_client.embed([question])
     if len(vectors) != 1:
-        raise RuntimeError(f"openai.embed returned {len(vectors)} vectors for 1 input")
+        raise RuntimeError(
+            f"openai.embed returned {len(vectors)} vectors for 1 input"
+        )
     dim = len(vectors[0])
     if dim != settings.openai_embedding_dim:
         raise RuntimeError(
@@ -130,9 +133,13 @@ def retrieve_packages(
         dataset=settings.bq_dataset_semantic,
         table=settings.bq_datasets_table,
     )
-    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+    params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
         bigquery.ArrayQueryParameter("question_vec", "FLOAT64", question_vec),
-        bigquery.ScalarQueryParameter("k_packages", "INT64", settings.eval_k_packages),
+        bigquery.ScalarQueryParameter(
+            "k_packages", "INT64", settings.eval_k_packages
+        ),
     ]
     started = time.monotonic()
     rows = list(bq.query_rows(sql, params=params))
@@ -155,10 +162,16 @@ def retrieve_columns(
         dataset=settings.bq_dataset_semantic,
         table=settings.bq_columns_table,
     )
-    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+    params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
         bigquery.ArrayQueryParameter("question_vec", "FLOAT64", question_vec),
-        bigquery.ArrayQueryParameter("scoped_packages", "STRING", scoped_packages),
-        bigquery.ScalarQueryParameter("k_columns", "INT64", settings.eval_k_columns),
+        bigquery.ArrayQueryParameter(
+            "scoped_packages", "STRING", scoped_packages
+        ),
+        bigquery.ScalarQueryParameter(
+            "k_columns", "INT64", settings.eval_k_columns
+        ),
     ]
     started = time.monotonic()
     rows = list(bq.query_rows(sql, params=params))
@@ -193,7 +206,9 @@ def retrieve_documents(
         dataset=settings.bq_dataset_raw,
         table=settings.bq_documents_table,
     )
-    docs_params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+    docs_params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
         bigquery.ArrayQueryParameter("package_ids", "STRING", package_ids),
         bigquery.ScalarQueryParameter(
             "max_per_package",
@@ -204,9 +219,14 @@ def retrieve_documents(
     started = time.monotonic()
     doc_rows = list(bq.query_rows(docs_sql, params=docs_params))
     doc_ids = [str(r["document_id"]) for r in doc_rows]
-    keys_by_doc = _fetch_doc_columns(bq=bq, project_id=project_id, doc_ids=doc_ids, settings=settings)
+    keys_by_doc = _fetch_doc_columns(
+        bq=bq, project_id=project_id, doc_ids=doc_ids, settings=settings
+    )
     latency_ms = int((time.monotonic() - started) * 1000)
-    return [_document_from_row(r, keys_by_doc.get(str(r["document_id"]), [])) for r in doc_rows], latency_ms
+    return [
+        _document_from_row(r, keys_by_doc.get(str(r["document_id"]), []))
+        for r in doc_rows
+    ], latency_ms
 
 
 def retrieve_documents_with_samples(
@@ -227,7 +247,9 @@ def retrieve_documents_with_samples(
         dataset=settings.bq_dataset_raw,
         table=settings.bq_documents_table,
     )
-    docs_params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+    docs_params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
         bigquery.ArrayQueryParameter("package_ids", "STRING", package_ids),
         bigquery.ScalarQueryParameter(
             "max_per_package",
@@ -238,10 +260,17 @@ def retrieve_documents_with_samples(
     started = time.monotonic()
     doc_rows = list(bq.query_rows(docs_sql, params=docs_params))
     doc_ids = [str(r["document_id"]) for r in doc_rows]
-    read = fetch_document_columns_and_samples(bq=bq, doc_ids=doc_ids, settings=settings)
+    read = fetch_document_columns_and_samples(
+        bq=bq, doc_ids=doc_ids, settings=settings
+    )
     latency_ms = int((time.monotonic() - started) * 1000)
     return (
-        [_document_from_row(r, read.columns.get(str(r["document_id"]), [])) for r in doc_rows],
+        [
+            _document_from_row(
+                r, read.columns.get(str(r["document_id"]), [])
+            )
+            for r in doc_rows
+        ],
         read,
         latency_ms,
     )
@@ -278,10 +307,15 @@ def _fetch_doc_columns(
         dataset=settings.bq_dataset_raw,
         rows_table=settings.bq_rows_table,
     )
-    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+    params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
         bigquery.ArrayQueryParameter("document_ids", "STRING", doc_ids),
     ]
-    return {str(r["document_id"]): _str_list(r.get("columns")) for r in bq.query_rows(sql, params=params)}
+    return {
+        str(r["document_id"]): _str_list(r.get("columns"))
+        for r in bq.query_rows(sql, params=params)
+    }
 
 
 @dataclass(frozen=True)
@@ -358,8 +392,14 @@ def fetch_document_columns_and_samples(
         rows_table=settings.bq_rows_table,
     )
     sample_rows = settings.agent_sample_values_rows
-    n = max(sample_rows, settings.agent_header_scan_rows) if settings.agent_header_recovery else sample_rows
-    params: list[bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter] = [
+    n = (
+        max(sample_rows, settings.agent_header_scan_rows)
+        if settings.agent_header_recovery
+        else sample_rows
+    )
+    params: list[
+        bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
+    ] = [
         bigquery.ArrayQueryParameter("doc_ids", "STRING", doc_ids),
         bigquery.ScalarQueryParameter("n", "INT64", n),
     ]
@@ -389,7 +429,9 @@ def fetch_document_columns_and_samples(
         if not isinstance(body, dict):
             continue
         row_index = int(row.get("row_index") or 0)
-        bodies.setdefault(doc_id, {})[row_index] = {str(k): v for k, v in body.items()}
+        bodies.setdefault(doc_id, {})[row_index] = {
+            str(k): v for k, v in body.items()
+        }
         if doc_id not in keys_by_doc:
             # Lowest-index parseable row wins (rows are sorted); later
             # rows only contribute sample values.
@@ -481,14 +523,18 @@ def _column_from_row(row: dict[str, Any]) -> ColumnCandidate:
     )
 
 
-def _document_from_row(row: dict[str, Any], columns: list[str]) -> DocumentCandidate:
+def _document_from_row(
+    row: dict[str, Any], columns: list[str]
+) -> DocumentCandidate:
     row_count = row.get("row_count")
     return DocumentCandidate(
         document_id=str(row["document_id"]),
         package_id=str(row["package_id"]),
         title=_optional_str(row.get("title")),
         row_count=int(row_count) if row_count is not None else None,
-        resource_last_modified=_optional_datetime(row.get("resource_last_modified")),
+        resource_last_modified=_optional_datetime(
+            row.get("resource_last_modified")
+        ),
         columns=tuple(columns),
     )
 
