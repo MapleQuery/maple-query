@@ -179,8 +179,3 @@ def test_outage_is_a_named_error() -> None:
     ctx, _ = _ctx(FakeParliament(fail=True))
     out = agent_tools.run_parliament_votes(ctx=ctx, args={"bill": "C-4"})
     assert out["reason"] == "parliament_unavailable"
-
-
-def test_parliament_route_exposes_only_its_tools() -> None:
-    names = {t["function"]["name"] for t in agent_tools.routed_tool_schemas("parliament")}
-    assert names == {"find_politician", "parliament_votes", "find_bills", "politician_speeches", "calculate"}

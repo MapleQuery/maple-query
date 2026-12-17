@@ -14,13 +14,15 @@ export interface MessageProps {
   role: "user" | "assistant";
   content: string;
   streaming?: boolean;
+  /** Live progress line shown beside the loader while no text has arrived. */
+  progress?: string | null;
   meta?: React.ReactNode;
 }
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function Message({ role, content, streaming, meta }: MessageProps) {
+export function Message({ role, content, streaming, progress, meta }: MessageProps) {
   if (role === "user") {
     return (
       <div className="flex animate-rise justify-end">
@@ -75,6 +77,11 @@ export function Message({ role, content, streaming, meta }: MessageProps) {
           ) : streaming ? (
             <span className="inline-flex items-center gap-2.5 rounded-2xl rounded-tl-md border border-hairline bg-white px-4 py-3">
               <MapleLoader size={20} layout="row" />
+              {progress && (
+                <span className="text-[13px] text-muted" aria-live="polite">
+                  {progress}
+                </span>
+              )}
             </span>
           ) : (
             <span className="text-muted">…</span>

@@ -119,9 +119,14 @@ const CostUpdate = z.object({
 });
 
 const BudgetExceeded = z.object({
-  which: z.enum(["tool_calls", "sql_executions"]),
+  which: z.enum(["tool_calls", "sql_executions", "dollars"]),
   value: z.number(),
   cap: z.number(),
+});
+
+const ToolStarted = z.object({
+  tool: z.string(),
+  label: z.string(),
 });
 
 const TurnTimeout = z.object({
@@ -230,6 +235,7 @@ export const AgentEventSchemas = {
   cost_update: CostUpdate,
   budget_exceeded: BudgetExceeded,
   turn_timeout: TurnTimeout,
+  tool_started: ToolStarted,
   tool_error: ToolError,
   turn_record: TurnRecord,
   derivation: Derivation,

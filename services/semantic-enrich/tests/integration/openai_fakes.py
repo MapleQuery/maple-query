@@ -22,6 +22,7 @@ from typing import Any
 from semantic_enrich.clients.openai import (
     ChatCompletionResult,
     ChatToolCall,
+    ResponsesResult,
     StructuredGenerationResult,
 )
 
@@ -57,6 +58,7 @@ class FakeOpenAIClient:
         self.chat_script: list[dict[str, Any]] = list(chat_script or [])
         self.chat_tokens = chat_tokens
         self.chat_calls: list[dict[str, Any]] = []
+        self.respond_calls: list[dict[str, Any]] = []
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         self.calls.append(list(texts))
@@ -146,4 +148,65 @@ class FakeOpenAIClient:
             tokens_in=int(step.get("tokens_in", self.chat_tokens[0])),
             tokens_out=int(step.get("tokens_out", self.chat_tokens[1])),
             finish_reason="tool_calls" if tool_calls else "stop",
+        )
+
+    def respond(
+        self,
+        *,
+        model: str,
+        input: list[dict[str, Any]] | str,  # noqa: A002 - the API field name
+        tools: list[dict[str, Any]] | None = None,
+        instructions: str | None = None,
+        previous_response_id: str | None = None,
+        reasoning_effort: str | None = None,
+        max_output_tokens: int | None = None,
+        tool_choice: str | dict[str, Any] = "auto",
+        parallel_tool_calls: bool = True,
+        include: list[str] | None = None,
+        text_format: dict[str, Any] | None = None,
+        timeout_s: float | None = None,
+    ) -> ResponsesResult:
+        """Responses API fake. Shares `chat_script` with
+        `chat_with_tools`: each step is `{"content": ...}`,
+        `{"tool_calls": [...]}`, or `{"json": {...}}` for a structured
+        (text_format) call. A step may also carry `"output": [...]` raw
+        output items (web_search_call, message annotations)."""
+        call = {
+            "model": model,
+            "input": input,
+            "tools": list(tools or []),
+            "instructions": instructions,
+            "previous_response_id": previous_response_id,
+            "reasoning_effort": reasoning_effort,
+            "tool_choice": tool_choice,
+            "text_format": text_format,
+        }
+        self.respond_calls.append(call)
+        n = len(self.respond_calls)
+        if not self.chat_script:
+            step: dict[str, Any] = {"content": "[fake] no scripted response."}
+        else:
+            step = self.chat_script.pop(0)
+        content = str(step.get("content", ""))
+        if "json" in step:
+            import json as _json
+
+            content = _json.dumps(step["json"])
+        tool_calls = [
+            ChatToolCall(
+                id=str(tc.get("id", f"call_{n}_{i}")),
+                name=str(tc["name"]),
+                arguments=dict(tc.get("arguments", {})),
+            )
+            for i, tc in enumerate(step.get("tool_calls") or [])
+        ]
+        return ResponsesResult(
+            response_id=f"resp_{n}",
+            text=content,
+            tool_calls=tool_calls,
+            tokens_in=int(step.get("tokens_in", self.chat_tokens[0])),
+            tokens_out=int(step.get("tokens_out", self.chat_tokens[1])),
+            status="completed",
+            web_search_calls=int(step.get("web_search_calls", 0)),
+            output=list(step.get("output") or []),
         )

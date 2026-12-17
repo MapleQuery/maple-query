@@ -17,7 +17,7 @@ silently corrupting the warehouse.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from openai import OpenAI
@@ -72,6 +72,29 @@ class ChatCompletionResult:
     finish_reason: str
 
 
+@dataclass(frozen=True)
+class ResponsesResult:
+    """Return shape of `respond` (OpenAI Responses API).
+
+    `tool_calls` carries the function calls the model asked for; each
+    `ChatToolCall.id` is the Responses `call_id`, which the next request
+    answers with a `function_call_output` item. `output` is the raw
+    output item list (as plain dicts) for callers that read hosted-tool
+    results, e.g. web_search sources and url_citation annotations.
+    """
+
+    response_id: str
+    text: str
+    tool_calls: list[ChatToolCall]
+    tokens_in: int
+    tokens_out: int
+    status: str
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    web_search_calls: int = 0
+    output: list[dict[str, Any]] = field(default_factory=list)
+
+
 @runtime_checkable
 class OpenAIClient(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]:
@@ -121,6 +144,28 @@ class OpenAIClient(Protocol):
         same either way. Streaming is a follow-up when the CLI /
         HTTP surfaces prove they want per-token deltas.
         """
+
+
+    def respond(
+        self,
+        *,
+        model: str,
+        input: list[dict[str, Any]] | str,  # noqa: A002 - the API field name
+        tools: list[dict[str, Any]] | None = None,
+        instructions: str | None = None,
+        previous_response_id: str | None = None,
+        reasoning_effort: str | None = None,
+        max_output_tokens: int | None = None,
+        tool_choice: str | dict[str, Any] = "auto",
+        parallel_tool_calls: bool = True,
+        include: list[str] | None = None,
+        text_format: dict[str, Any] | None = None,
+        timeout_s: float | None = None,
+    ) -> ResponsesResult:
+        """One Responses API call. Function tools and hosted tools
+        (web_search) go in `tools`; a multi-step tool loop chains calls
+        with `previous_response_id` and sends only the new
+        `function_call_output` items as `input`."""
 
 
 class RealOpenAIClient:
@@ -297,3 +342,104 @@ class RealOpenAIClient:
             tokens_out=tokens_out,
             finish_reason=finish_reason,
         )
+
+    def respond(
+        self,
+        *,
+        model: str,
+        input: list[dict[str, Any]] | str,  # noqa: A002 - the API field name
+        tools: list[dict[str, Any]] | None = None,
+        instructions: str | None = None,
+        previous_response_id: str | None = None,
+        reasoning_effort: str | None = None,
+        max_output_tokens: int | None = None,
+        tool_choice: str | dict[str, Any] = "auto",
+        parallel_tool_calls: bool = True,
+        include: list[str] | None = None,
+        text_format: dict[str, Any] | None = None,
+        timeout_s: float | None = None,
+    ) -> ResponsesResult:
+        kwargs: dict[str, Any] = {"model": model, "input": input}
+        if tools:
+            kwargs["tools"] = tools
+            kwargs["tool_choice"] = tool_choice
+            kwargs["parallel_tool_calls"] = parallel_tool_calls
+        if instructions is not None:
+            kwargs["instructions"] = instructions
+        if previous_response_id is not None:
+            kwargs["previous_response_id"] = previous_response_id
+        if reasoning_effort is not None:
+            kwargs["reasoning"] = {"effort": reasoning_effort}
+        if max_output_tokens is not None:
+            kwargs["max_output_tokens"] = max_output_tokens
+        if include:
+            kwargs["include"] = include
+        if text_format is not None:
+            kwargs["text"] = {"format": text_format}
+        if timeout_s is not None:
+            kwargs["timeout"] = timeout_s
+        result: ResponsesResult | None = None
+        for attempt in self._retry:
+            with attempt:
+                response = self._client.responses.create(**kwargs)
+                result = parse_response(response)
+        assert result is not None
+        return result
+
+
+def _dump(item: Any) -> dict[str, Any]:
+    if isinstance(item, dict):
+        return item
+    dump = getattr(item, "model_dump", None)
+    if callable(dump):
+        out = dump(exclude_none=True)
+        return out if isinstance(out, dict) else {}
+    return {}
+
+
+def parse_response(response: Any) -> ResponsesResult:
+    """Normalise an SDK Response object (or an equivalent dict, in
+    tests) into a `ResponsesResult`."""
+    raw = _dump(response)
+    output = [_dump(i) for i in raw.get("output") or []]
+    texts: list[str] = []
+    calls: list[ChatToolCall] = []
+    web_calls = 0
+    for item in output:
+        kind = item.get("type")
+        if kind == "message":
+            for part in item.get("content") or []:
+                if part.get("type") == "output_text":
+                    texts.append(str(part.get("text") or ""))
+        elif kind == "function_call":
+            raw_args = item.get("arguments") or "{}"
+            try:
+                parsed = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except (json.JSONDecodeError, TypeError, ValueError):
+                parsed = {}
+            if not isinstance(parsed, dict):
+                parsed = {}
+            calls.append(
+                ChatToolCall(
+                    id=str(item.get("call_id") or item.get("id") or ""),
+                    name=str(item.get("name") or ""),
+                    arguments=parsed,
+                )
+            )
+        elif kind == "web_search_call":
+            web_calls += 1
+    usage = raw.get("usage") or {}
+    in_details = usage.get("input_tokens_details") or {}
+    out_details = usage.get("output_tokens_details") or {}
+    return ResponsesResult(
+        response_id=str(raw.get("id") or ""),
+        text="".join(texts),
+        tool_calls=calls,
+        tokens_in=int(usage.get("input_tokens") or 0),
+        tokens_out=int(usage.get("output_tokens") or 0),
+        status=str(raw.get("status") or ""),
+        cached_tokens=int(in_details.get("cached_tokens") or 0),
+        reasoning_tokens=int(out_details.get("reasoning_tokens") or 0),
+        web_search_calls=web_calls,
+        output=output,
+    )

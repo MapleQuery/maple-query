@@ -39,6 +39,9 @@ from tenacity import (
 
 from semantic_enrich.providers.logging import get_logger
 
+# WDS answers 403 to requests with no User-Agent (urllib's default);
+# identify the product honestly, as the Parliament client does.
+USER_AGENT = "MapleQuery/1.0 (+https://maple-query.vercel.app; research agent over Canadian public data)"
 WDS_BASE = "https://www150.statcan.gc.ca/t1/wds/rest"
 _LOG = get_logger("semantic_enrich.clients.statcan")
 
@@ -183,13 +186,15 @@ class RealStatCanClient:
     # ── transport ──
 
     def _get(self, method: str) -> Any:
-        return self._request(urllib.request.Request(f"{self._base}/{method}"))
+        return self._request(
+            urllib.request.Request(f"{self._base}/{method}", headers={"User-Agent": USER_AGENT})
+        )
 
     def _post(self, method: str, payload: Any) -> Any:
         req = urllib.request.Request(
             f"{self._base}/{method}",
             data=json.dumps(payload).encode(),
-            headers={"Content-Type": "application/json"},
+            headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
             method="POST",
         )
         return self._request(req)

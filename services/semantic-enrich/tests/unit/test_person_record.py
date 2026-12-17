@@ -80,23 +80,11 @@ def _ctx(bq: FakeBq, *, enabled: bool = True) -> tuple[agent_tools.ToolContext, 
     ), events
 
 
-def test_flag_off_changes_nothing() -> None:
-    off = Settings(agent_people_enabled=False)
-    for route in (None, "parliament", "statcan"):
-        names = [t["function"]["name"] for t in agent_tools.routed_tool_schemas(route, off)]
-        assert names == [t["function"]["name"] for t in agent_tools.routed_tool_schemas(route)]
-        assert "person_record" not in names
-
-
-def test_flag_on_adds_it_to_parliament_and_open_routes_only() -> None:
-    on = Settings(agent_people_enabled=True)
-    assert "person_record" in [
-        t["function"]["name"] for t in agent_tools.routed_tool_schemas("parliament", on)
-    ]
-    assert "person_record" in [t["function"]["name"] for t in agent_tools.routed_tool_schemas(None, on)]
-    assert "person_record" not in [
-        t["function"]["name"] for t in agent_tools.routed_tool_schemas("statcan", on)
-    ]
+def test_registered_only_when_the_flag_is_on() -> None:
+    off = {t["name"] for t in agent_tools.responses_tool_schemas(Settings(agent_people_enabled=False))}
+    on = {t["name"] for t in agent_tools.responses_tool_schemas(Settings(agent_people_enabled=True))}
+    assert "person_record" not in off
+    assert "person_record" in on
 
 
 def test_queries_are_parameterised_and_per_return() -> None:

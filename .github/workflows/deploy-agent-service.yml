@@ -171,6 +171,19 @@ jobs:
             --image=${{ steps.image.outputs.tag }} \
             --quiet
 
+      - name: Route all traffic to the latest revision
+        # A tagged `--no-traffic` revision (the `pr-a` / `pr-b` test
+        # revisions used for paired evals) pins the service's traffic to
+        # a named revision. After that, `services update --image` creates
+        # a new revision that receives NOTHING. Re-point 100% at latest
+        # on every deploy; tags stay attached to their own revisions.
+        run: |
+          gcloud run services update-traffic ${{ env.SERVICE_NAME }} \
+            --project=${{ env.GCP_PROJECT_ID }} \
+            --region=${{ env.REGION }} \
+            --to-latest \
+            --quiet
+
       - name: Verify readyz
         # Poll /readyz on the new revision URL. Cloud Run only shifts
         # traffic to a healthy revision, so this is a belt-and-braces

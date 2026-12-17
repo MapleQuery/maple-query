@@ -81,7 +81,7 @@ export type RailCard =
   | {
       id: string;
       kind: "budget_exceeded";
-      which: "tool_calls" | "sql_executions";
+      which: "tool_calls" | "sql_executions" | "dollars";
       value: number;
       cap: number;
     }

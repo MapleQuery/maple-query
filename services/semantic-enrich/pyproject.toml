@@ -40,6 +40,9 @@ dependencies = [
   # System-prompt token gauge. The OpenAI usage field only reports
   # tokens after a call; the startup gauge needs a local tokenizer.
   "tiktoken>=0.7,<1",
+  # fetch_gov_document: text extraction from government PDFs (pure
+  # Python, no OCR). Authorised by the 2026-12 overhaul decision.
+  "pypdf>=5,<7",
 ]
 
 [project.scripts]

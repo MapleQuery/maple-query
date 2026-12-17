@@ -409,6 +409,7 @@ export function ChatContainer({
                   role="assistant"
                   content={t.assistantText}
                   streaming={t.status === "streaming"}
+                  progress={t.id === currentTurnId ? state.progress : null}
                   meta={
                     t.status === "complete" && t.assistantText ? (
                       <div className="space-y-2">

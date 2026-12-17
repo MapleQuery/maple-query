@@ -33,6 +33,7 @@ _SQL = (
 
 def _settings(**overrides: Any) -> Settings:
     return Settings(
+        agent_warehouse_tools_enabled=True,
         gcp_project_id="proj",
         openai_api_key="sk-test",  # type: ignore[arg-type]
         agent_cache_replay_delay_ms=0,
@@ -218,102 +219,3 @@ def test_surrendered_turns_are_never_cached() -> None:
     assert len(cache) == 0
     second = run_turn_collected(request=_request("q?"), deps=deps)
     assert second.cache_hit is False  # re-ran live, no frozen failure
-
-
-def test_followup_with_record_gets_plan_hint_and_no_summarization() -> None:
-    settings = _settings()
-    cache = ReplayCacheV2(max_entries=10, ttl_seconds=600)
-    bq = _bq_full_turn()
-    openai = FakeOpenAIClient(
-        vector_factory=lambda _t: [1.0 / math.sqrt(1536)] * 1536,
-        chat_script=_full_turn_script(),
-    )
-    deps = _deps(settings=settings, bq=bq, openai=openai, cache=cache)
-    first = run_turn_collected(request=_request(), deps=deps)
-    record = next(
-        e.record
-        for e in first.events
-        if isinstance(e, agent_events.TurnRecordEvent)
-    )
-    assert record["outcome"] == "answered"
-
-    # Related follow-up, fresh deps (cold cache — the hint, not the
-    # replay, must carry the plan). Long prior history exercises
-    # compaction v2's keep-window.
-    bq2 = _bq_full_turn()
-    # The scripted model obeys the hint: straight to list_documents on
-    # the plan's package, no dataset/column search. The recall step
-    # must have admitted the package to the tool whitelist for this
-    # to succeed.
-    openai2 = FakeOpenAIClient(
-        vector_factory=lambda _t: [1.0 / math.sqrt(1536)] * 1536,
-        chat_script=[
-            {
-                "tool_calls": [
-                    {
-                        "id": "c1",
-                        "name": "list_documents",
-                        "arguments": {"package_ids": ["pkg-travel"]},
-                    }
-                ]
-            },
-            {"content": "still $100."},
-        ],
-    )
-    cache2 = ReplayCacheV2(max_entries=10, ttl_seconds=600)
-    deps2 = _deps(settings=settings, bq=bq2, openai=openai2, cache=cache2)
-    history: list[dict[str, Any]] = []
-    for i in range(6):
-        history.append({"role": "user", "content": f"old question {i}"})
-        history.append({"role": "assistant", "content": f"old answer {i}"})
-    outcome = run_turn_collected(
-        request=_request(
-            "airplane spending by officials in 2024?",
-            history=history,
-            turn_records=[record],
-        ),
-        deps=deps2,
-    )
-
-    hints = [
-        e
-        for e in outcome.events
-        if isinstance(e, agent_events.PlanHint)
-    ]
-    assert len(hints) == 1
-    assert hints[0].records_used[0]["question"] == QUESTION
-    # The hint-driven retrieval skip worked end to end: no search, no
-    # tool error, documents listed from the plan's package.
-    kinds = [e.event_type for e in outcome.events]
-    assert "retrieval_started" not in kinds
-    assert "tool_error" not in kinds
-    assert "documents_listed" in kinds
-    # The turn listed documents without searching, so the only title
-    # available comes from `list_documents` — which the extractor now
-    # reads. Before that fix this asserted the *id*, pinning a bug:
-    # every scoped turn rendered a raw uuid where a name belongs.
-    assert outcome.final_message.startswith("still $100.")
-    assert "*Travel 2024*" in outcome.final_message
-    assert "`pkg-travel`" not in outcome.final_message
-    assert outcome.tool_call_count == 1
-    # The hint reached the model as a system message naming the plan.
-    first_call_messages = openai2.chat_calls[0]["messages"]
-    hint_msgs = [
-        m
-        for m in first_call_messages
-        if m.get("role") == "system"
-        and "Prior resolved plans" in str(m.get("content", ""))
-    ]
-    assert len(hint_msgs) == 1
-    assert "pkg-travel" in hint_msgs[0]["content"]
-    # Compaction v2: only the keep-window turns reach the model, and
-    # no summarization call was ever made.
-    user_msgs = [
-        m for m in first_call_messages if m.get("role") == "user"
-    ]
-    assert [m["content"] for m in user_msgs] == [
-        "old question 4",
-        "old question 5",
-        "airplane spending by officials in 2024?",
-    ]
-    assert openai2.structured_calls == []

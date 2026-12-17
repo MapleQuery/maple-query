@@ -1097,8 +1097,7 @@ def parity(
             # measures v2 exactly as it will serve.
             impl_settings = settings.model_copy(
                 update={
-                    "agent_triage_mode": "act",
-                    "agent_verify_mode": "act",
+                    "agent_guard_mode": "act",
                 }
             )
         impl_runs: list[dict[str, Any]] = []
@@ -1483,6 +1482,12 @@ class _StubOpenAIClient:
         max_tokens: int,
         parallel_tool_calls: bool = True,
     ) -> Any:
+        raise RuntimeError(
+            "openai client not configured; set WHENRICH_OPENAI_API_KEY. "
+            "This stub is only viable for --dry-run previews."
+        )
+
+    def respond(self, **_kwargs: Any) -> Any:
         raise RuntimeError(
             "openai client not configured; set WHENRICH_OPENAI_API_KEY. "
             "This stub is only viable for --dry-run previews."

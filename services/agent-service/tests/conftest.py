@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from semantic_enrich.clients.openai import ChatCompletionResult
+from semantic_enrich.clients.openai import ChatCompletionResult, ResponsesResult
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core.agent_cache import ResponseCache
 from semantic_enrich.core.agent_loop import LoopDeps
@@ -134,6 +134,23 @@ class FakeOpenAIClient:
                 tokens_out=1, finish_reason="stop",
             )
         return self.chat_responses.pop(0)
+
+    def respond(self, **kwargs: Any) -> ResponsesResult:
+        """Responses API: replays `chat_responses` as Responses results."""
+        self.chat_calls.append(
+            {"messages": kwargs.get("input"), "tools": list(kwargs.get("tools") or [])}
+        )
+        if not self.chat_responses:
+            return ResponsesResult(
+                response_id="resp_fallback", text="fallback", tool_calls=[],
+                tokens_in=1, tokens_out=1, status="completed",
+            )
+        r = self.chat_responses.pop(0)
+        return ResponsesResult(
+            response_id=f"resp_{len(self.chat_calls)}", text=r.content,
+            tool_calls=list(r.tool_calls), tokens_in=r.tokens_in,
+            tokens_out=r.tokens_out, status="completed",
+        )
 
 
 @pytest.fixture

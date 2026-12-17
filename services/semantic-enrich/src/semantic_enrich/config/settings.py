@@ -213,16 +213,25 @@ class Settings(BaseSettings):
     eval_run_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
 
     # ── 5.1 agent loop ──
-    # Per-turn budgets. Tool-call and SQL-execution caps are the runtime
-    # tripwires. There is intentionally no per-turn dollar cap — cost
-    # enforcement lives at OpenAI's daily-usage dashboard.
+    # Per-turn budgets. Tool-call, SQL-execution and dollar caps are the
+    # runtime tripwires; hitting one forces an answer from what the turn
+    # has gathered (never a refusal).
     # Tuned for v1's four-step happy path at 6; raised for the v2
     # pipeline, whose policy phases (reformulate → list → sample → sql
     # with a verify retry possible) legitimately need more headroom —
     # the parity run showed budget-forced surrenders at 6.
-    agent_max_tool_calls: int = 12
-    agent_max_sql_executions: int = 2
-    agent_turn_timeout_seconds: int = 90
+    agent_max_tool_calls: int = 25
+    # Soft dollar ceiling: once a turn has spent this much, research
+    # answers with what it has. One more model call can follow, so the
+    # hard worst case is roughly this plus one research call.
+    agent_max_turn_dollars: float = 0.35
+    # Paid government web searches per turn (identical queries replay free).
+    agent_max_web_searches: int = 6
+    agent_max_sql_executions: int = 6
+    # Hard wall clock for a turn. Research stops calling tools at
+    # agent_research_soft_seconds and writes the answer from what it has.
+    agent_turn_timeout_seconds: int = 75
+    agent_research_soft_seconds: float = 40.0
     # Parallel tool-call fan-out ceiling per assistant response.
     agent_parallel_tool_calls: int = 3
 
@@ -262,56 +271,11 @@ class Settings(BaseSettings):
             _find_service_dir() / "agent" / "prompts" / "v2" / "system.j2"
         )
     )
-    # Verify-phase retry gate: how many times a verdict of "retry" may
-    # re-enter research within one turn.
-    agent_verify_max_retries: int = 1
-
     # ── numeric-trust: derivation capture (loop v2) ──
     # Deterministic per-run_sql provenance capture (no model call, no
     # extra query). Kill switch only; False leaves ResearchResult
     # derivations empty and the pipeline otherwise byte-identical.
     agent_derivation_capture: bool = True
-
-    # ── numeric-trust: magnitude + units plausibility (loop v2) ──
-    # Deterministic bounds gate inside the verify phase, consuming the
-    # captured derivation + grounding. Separate from agent_verify_mode
-    # so the numeric gate can soak in shadow while fit-verify stays in
-    # act (and be demoted alone if a bound misfires). "off" skips it;
-    # "log" computes + emits but never alters the answer; "act" enforces
-    # caveat/retry. Default "log": flip to "act" only after the fixture
-    # (7.5) shows the precision gate met. Note: agent_verify_mode="off"
-    # wires the stub verifier and disables this too (one hard off switch).
-    agent_magnitude_mode: Literal["off", "log", "act"] = "log"
-    # Absurd-floor: a monetary SUM/AVG drawn from >= floor_min_rows input
-    # rows whose normalized total is below this (dollars) is very likely
-    # summing a change column rather than an amount (the $8 class).
-    agent_mag_absurd_floor: float = 1_000.0
-    agent_mag_floor_min_rows: int = 50
-    # Coarse sanity ceiling (dollars, normalized): comfortably above any
-    # real single federal annual aggregate, so it catches gross scale /
-    # double-count errors, not correctness.
-    agent_mag_ceiling: float = 3_000_000_000_000.0
-
-    # ── answer-fit verification phase (loop v2) ──
-    # "off" wires the always-fits stub (kill switch); "log" is shadow
-    # mode — check and emit verification events but never alter the
-    # answer; "act" enforces the caveat/retry/clarify dispositions.
-    # Enforcing post-cutover (precision gate met in the parity run);
-    # demote to "log" without leaving v2 if verify misbehaves alone.
-    agent_verify_mode: Literal["off", "log", "act"] = "act"
-    agent_verify_model: str = "gpt-4o-mini"
-    # Hard deadline for the checker call; on timeout the answer ships
-    # unchanged (fail-open — verification can degrade nothing).
-    agent_verify_timeout_ms: int = 2500
-    # In act mode a non-"answer" verdict below this confidence demotes
-    # to caveat: false retries/clarifies cost real work and user
-    # patience, a false caveat costs one humble sentence.
-    agent_verify_min_confidence: float = 0.7
-    agent_verify_prompt_path: Path = Field(
-        default_factory=lambda: (
-            _find_service_dir() / "agent" / "prompts" / "v2" / "verify.j2"
-        )
-    )
 
     # ── session memory (loop v2) ──
     # Client-echoed turn records accepted per request; older ones are
@@ -326,46 +290,11 @@ class Settings(BaseSettings):
     # cross-turn load now; the v1 setting retires with the v1 loop.
     agent_history_keep_turns_v2: int = 2
 
-    # ── query triage phase (loop v2) ──
-    # "off" skips classification entirely (kill switch); "log" is
-    # shadow mode — classify and emit events but never short-circuit;
-    # "act" deflects off_scope/meta/clarify turns before research.
-    # Enforcing post-cutover (precision gate met in the parity run);
-    # demote to "log" without leaving v2 if triage misbehaves alone.
-    agent_triage_mode: Literal["off", "log", "act"] = "act"
-    # Source routing, read off the triage call. `act` shows research
-    # only the routed source's tools (widening to all on a miss); `log`
-    # records the route without narrowing; `off` ignores it.
-    agent_source_routing: Literal["off", "log", "act"] = "act"
-    # Below this source confidence the turn is not narrowed.
-    agent_route_min_confidence: float = 0.7
     # Expose the person_record tool (curated.people / person_terms /
     # person_contributions). Off until services/curate has built those
     # tables in this project; while off, the agent's prompt and tools are
     # exactly as before.
     agent_people_enabled: bool = False
-    agent_triage_model: str = "gpt-4o-mini"
-    # Hard deadline for the classifier call. Triage may slow a turn by
-    # at most this much; on timeout the turn fails open to research.
-    #
-    # Raised from 2000 when the taxonomy grew to five categories. The
-    # shadow run made the cost visible: at 2000ms, 5 of 15 exploratory
-    # questions timed out and failed open to `in_scope` — invisibly,
-    # since a fail-open is indistinguishable from a real `in_scope`
-    # verdict downstream. Re-running the same five at 8000ms classified
-    # all five correctly at 0.9-0.95 confidence, so the misses were the
-    # deadline, not the taxonomy. The prompt was trimmed back toward its
-    # pre-M10 size as well; this is the remaining headroom, and it costs
-    # at most 1.5s of added worst-case turn latency.
-    agent_triage_timeout_ms: int = 3500
-    # Below this confidence a non-in_scope classification is not acted
-    # on (fail-open) — it is still logged for shadow-mode tuning.
-    agent_triage_min_confidence: float = 0.75
-    agent_triage_prompt_path: Path = Field(
-        default_factory=lambda: (
-            _find_service_dir() / "agent" / "prompts" / "v2" / "triage.j2"
-        )
-    )
     # ── retrieval resilience (loop v2 policy; verdicts ship to both) ──
     # Weak-retrieval floor: a search_datasets result whose
     # top_similarity falls below this is verdict-stamped
@@ -380,64 +309,47 @@ class Settings(BaseSettings):
     # priced out by the budget already spent on the failed attempt.
     agent_max_reformulations: int = 1
 
-    # ── guided recovery: evidence-bearing surrender (loop v2) ──
-    # Append a deterministic footer naming the datasets the turn
-    # actually searched (with column counts where known) to every
-    # no-data surrender. Pure string composition over state already in
-    # memory: no model call, no query, no measurable latency. Kill
-    # switch only; False reproduces the pre-PRD build byte for byte.
-    agent_evidence_footer: bool = True
-
-    # ── guided recovery: scoped exploration turns (loop v2) ──
-    # Honour `ChatRequest.scope_package_ids`: render the scope as a
-    # research hint, admit it to the tool whitelist, bypass verify and
-    # grounding on *descriptive* scoped turns (scoped AND no successful
-    # SQL), and tag them `explored`. False ignores the field entirely
-    # and reproduces the current build. Net cost is negative on a
-    # descriptive turn: it skips the verify checker call it used to pay
-    # for a check that could only harm it.
-    agent_scoped_turns: bool = True
-    # The descriptive-fit rubric that replaces the blunt verify bypass
-    # on exploration turns. "off" keeps the bypass (verification skipped
-    # entirely — the interim posture); "log" runs the checker and emits
-    # an unenforced `verification` event, leaving the answer untouched
-    # (shadow data for the act-flip); "act" prepends a caveat. Default
-    # "log": no gate in this codebase has enforced on its first merge.
-    # Costs one cheap-model call per descriptive turn in log/act, which
-    # the bypass did not — "off" exists for exactly that reason.
-    agent_verify_explore_mode: Literal["off", "log", "act"] = "log"
-    agent_verify_explore_prompt_path: Path = Field(
-        default_factory=lambda: (
-            _find_service_dir()
-            / "agent"
-            / "prompts"
-            / "v2"
-            / "verify_explore.j2"
-        )
-    )
-
-    # ── guided recovery: next-step suggestions (loop v2) ──
-    # Deterministic offers built from the same evidence the footer
-    # names. Pure composition, no model call, no query: an offer costs
-    # nothing until a user clicks it, and a click is an ordinary turn
-    # priced like any other. False reproduces the pre-PRD build.
-    agent_suggestions_enabled: bool = True
-    agent_suggestions_max: int = 3
-    # Consecutive explorations before offers stop. Guided recovery
-    # should converge on an answer, not become a browsing mode.
-    agent_explore_chain_max: int = 3
-    # Below this a column inventory is not worth a chip —
-    # summarize_dataset already enumerates a small dataset's columns.
-    # Set just above the corpus p75 of 15 columns (measured over
-    # semantic.columns, 3608 packages: p25/median/p75/p90/max =
-    # 4/8/15/31/1380); admits ~18% of the corpus and ~43% of the
-    # packages that actually surface in surrenders.
-    agent_suggest_min_columns: int = 20
-
     # Model cost accounting (observability only; not enforced).
-    # $/1K tokens; defaults match gpt-4o's published rates.
+    # $/1K tokens; defaults match gpt-5.4's published rates
+    # ($2.50 in / $0.25 cached in / $15.00 out per 1M).
     agent_model_input_rate: float = 0.0025
-    agent_model_output_rate: float = 0.010
+    agent_model_cached_input_rate: float = 0.00025
+    agent_model_output_rate: float = 0.015
+    # Per hosted web_search call (OpenAI bills tool calls on top of tokens).
+    agent_web_search_call_rate: float = 0.01
+
+    # ── best-effort research (2026-12 overhaul) ──
+    # Research model on the Responses API. Every enabled tool is visible
+    # on every turn; there is no source routing.
+    agent_research_model: str = "gpt-5.4"
+    agent_reasoning_effort: Literal["none", "low", "medium", "high"] = "medium"
+    # Responses `max_output_tokens` covers reasoning + visible text.
+    agent_research_max_output_tokens: int = 12_000
+    # Per research call; reasoning over a long tool transcript can take
+    # well over the 30 s client default.
+    agent_research_call_timeout_s: float = 45.0
+    # The system guard: deterministic patterns first, then this model for
+    # questions the patterns can't settle. Fails OPEN (answers) on any
+    # error or timeout. "off" skips the guard entirely.
+    agent_guard_mode: Literal["off", "act"] = "act"
+    agent_guard_model: str = "gpt-5.4-mini"
+    agent_guard_timeout_ms: int = 8000
+    # Nested model behind search_government_web (hosted web_search
+    # restricted to core/gov_domains.py).
+    agent_web_model: str = "gpt-5.4-mini"
+    agent_web_timeout_s: float = 25.0
+    agent_web_input_rate: float = 0.00075
+    agent_web_output_rate: float = 0.0045
+    # fetch_gov_document limits.
+    agent_fetch_timeout_s: float = 8.0
+    agent_fetch_max_bytes: int = 15_000_000
+    agent_fetch_max_chars: int = 12_000
+    # Warehouse (raw.rows) SQL tools. Off: removed from the default
+    # toolset (tables stay; the Explorer pages read them).
+    agent_warehouse_tools_enabled: bool = False
+    # Answer post-pass: every number in the answer must appear in this
+    # turn's tool outputs; one repair call, then the sentence is dropped.
+    agent_numeric_check: bool = True
 
     # sample_rows tool budgets. Kept generous — the query is
     # cluster-pruned to one package.
