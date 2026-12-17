@@ -17,7 +17,7 @@ Decided before this design:
 
 | Question | Decision |
 |---|---|
-| Auth | **Neon Auth (Managed Better Auth)**. It is free up to 60k MAU, the same Vercel integration provisions it, and users and sessions live in our own database (`neon_auth` schema). Sign-in by **email one-time code** and **Google**. Not Clerk, which adds another vendor holding user data. Not Auth.js, which is in maintenance mode under Better Auth and is more work to set up. |
+| Auth | **Neon Auth (Managed Better Auth)**. It is free up to 60k MAU, the same Vercel integration provisions it, and users and sessions live in our own database (`neon_auth` schema). Sign-in at launch by **email one-time code** and **Google** (our own OAuth client in GCP `maplequery`). Sign-in is off on preview deployments. Not Clerk, which adds another vendor holding user data. Not Auth.js, which is in maintenance mode under Better Auth and is more work to set up. |
 | Session to `/api/mq` | The relay reads the session server-side (`auth.getSession()`) and adds `X-MQ-User: <user id>` to the upstream request beside the bearer token. The browser can't set that header, because the relay builds the upstream headers from scratch. The relay moves from the edge runtime to Node (Fluid compute, 300 s). |
 | Database access | `@neondatabase/serverless` HTTP driver, plain SQL, no ORM. All SQL lives in one server-only repository module. Every statement on user data filters by `owner_id`, and a structural test enforces that. |
 | Schema | `app_users`; `notebooks` holds **one jsonb document per notebook**, with `schema_version`, `revision` and `doc_sha256`; `shares` stores the token's hash, never the token; `usage_daily` holds the optional spend counters. The primary key is `(owner_id, id)`, so one user's notebook ids can never collide with another's. |
@@ -28,6 +28,7 @@ Decided before this design:
 | First sign-in | The user is asked whether to add this browser's notebooks to the account. The import is idempotent (`ON CONFLICT DO NOTHING` plus a hash comparison), so running it twice changes nothing. |
 | Share links | `/s/<token>`, read-only and server-rendered from a **public projection**: the visible answer only, with no hidden blocks, no earlier versions, no original-vs-edited text, no conversation ids and no account data. Tokens carry 256 bits of randomness and only their SHA-256 hash is stored. Revoking takes effect on the next request (`no-store`). |
 | Spend caps | Optional, behind `MQ_SPEND_CAPS=off|observe|enforce`, default `off`. The relay counts each turn's `done.total_dollars` per user, per anonymous IP hash and globally. The global daily cap is the useful one. If Neon is unreachable, caps fail open. |
+| Vercel plan | **Hobby (confirmed).** Node runtime with `maxDuration = 300`, the Hobby maximum. Hobby is for non-commercial use only: fine for a school project, and Pro would be needed if MapleQuery ever became commercial. |
 | Region | **AWS us-east-1.** Neon has no Canadian region (checked 2026-12-17), and us-east-1 sits next to Vercel's default function region (`iad1`). |
 
 ---
@@ -133,16 +134,29 @@ Sources, checked 2026-12-17:
 
 The costs we accept:
 
-- **Email.** We have no custom domain (the app is on
-  `maple-query.vercel.app`), so we can't verify a domain with Resend.
-  Email sign-in uses one-time **codes** on Neon's shared,
-  rate-limited sender. Google is the main path. (See open question 3.)
-- **Google setup.** A production Google OAuth client and consent screen
-  in GCP. Google may take a few business days to verify a published
-  app; until then only listed test users can sign in with Google.
+- **Email: known limitation.** Email codes go through Neon's
+  **shared sender**, which Neon describes as rate-limited (it publishes
+  no number) and which can send codes but not links. Because the
+  sender is shared, codes may land in spam or arrive late at busy
+  times. The fix is **later**: a custom sender (for example Resend's
+  free plan) on a domain we own and verify. We have no custom domain
+  today (the app is on `maple-query.vercel.app`). Google sign-in is
+  the fallback when a code doesn't arrive.
+- **Google setup.** Production uses **our own** OAuth client in GCP
+  project `maplequery`, because Neon's shared Google client is
+  "for development only". We request only the basic scopes (`openid`,
+  `email`, `profile`). Google exempts apps with only those scopes from
+  the 100-test-user list, the unverified-app warning screen and the
+  7-day authorisation expiry, so an External consent screen works
+  without Google's app verification. Showing our app name and logo on
+  the consent screen needs Google's lighter brand verification. Until
+  then the screen may show the domain instead. Sources, checked
+  2026-12-17: <https://support.google.com/cloud/answer/15549945>,
+  <https://support.google.com/cloud/answer/13463073>.
 - **Origins.** Neon Auth accepts requests only from trusted domains.
-  Per-PR preview URLs change, so at first sign-in works on production
-  and `localhost:3000` only. Previews run anonymous. (Open question 6.)
+  Per-PR preview URLs change, so **sign-in is off on preview
+  deployments** (decided). It works on production and
+  `localhost:3000` only; previews run anonymous.
 - **Edge runtime unknown.** The docs don't say whether `@neon/auth`
   runs on the edge runtime, and `/api/mq` runs on edge today. We move
   the relay to the Node runtime (next section).
@@ -175,7 +189,9 @@ browser ── cookie ──▶ /api/mq/chat (Next route, Node runtime)
   start. The route already sends `: connecting` at once and
   heartbeats. On Node with Fluid compute, a streamed response can run
   300 s on Hobby (<https://vercel.com/docs/functions/limitations>,
-  checked 2026-12-17), well past the agent's 75 s ceiling. The move is
+  checked 2026-12-17), well past the agent's 75 s ceiling. The project
+  is on **Hobby** (confirmed), where 300 s is both the default and the
+  maximum. The move is
   `export const runtime = "nodejs"` plus `maxDuration = 300`, and it is
   checked on a preview against a cold agent.
 
@@ -524,6 +540,7 @@ sign-out first says so and offers to wait or keep them local.
 | `NEON_AUTH_BASE_URL` | Injected if Auth is on; otherwise added by the lead |
 | `NEON_AUTH_COOKIE_SECRET` | Added by the lead |
 | `MQ_IP_HASH_SECRET` | Optional, for spend caps; added by the lead |
+| `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` | Added by the lead, **Production only**. They are a record of the values; Neon Auth holds the working copy and the app doesn't read them. |
 
 - All of them are server-only and marked **Sensitive** in Vercel.
   `next.config.js` already fails the build if any `NEXT_PUBLIC_` name
@@ -674,7 +691,7 @@ anonymous users see no change.
 |---|---|---|
 | **0** (this PR) | This design and its link from `docs/index.md`. | Review. |
 | **1. Database and migrations** | `web/db/migrations/0001_accounts.sql`, `web/scripts/db-migrate.mjs`, `pnpm db:migrate`, `web/lib/server/db.ts`, the `@neondatabase/serverless` dependency. INFRA.md gets a Neon section (region, plan, compute cap, how to migrate). No user-visible change. | `node --test`: runner order, checksum mismatch fails the run, skip-applied (fake executor), and the `IF NOT EXISTS` structural test. Manually: `pnpm db:migrate` twice against the dev database; the second run prints "nothing to apply". |
-| **2. Sign-in** | `@neon/auth`, `app/api/auth/[...path]`, a sign-in page (email code and Google), an account menu in the masthead, lazy `app_users`. `/api/mq` moves to `runtime = "nodejs"` and adds `X-MQ-User`; agent-service accepts the header (log field and PostHog id only). SECURITY.md gets the "User data" section; web.md's "What this is not" is updated. | Unit: the relay never forwards a client-sent `X-MQ-User` and adds it only with a session. Preview: a cold-agent `/chat` still streams on Node. Manual: sign in and out with an email code and with Google on production and localhost. Agent-service: pytest that the header is optional and ends up only in logs. |
+| **2. Sign-in** | `@neon/auth`, `app/api/auth/[...path]`, a sign-in page (email code and Google), an account menu in the masthead, lazy `app_users`. `/api/mq` moves to `runtime = "nodejs"` and adds `X-MQ-User`; agent-service accepts the header (log field and PostHog id only). SECURITY.md gets the "User data" section; web.md's "What this is not" is updated. | Unit: the relay never forwards a client-sent `X-MQ-User` and adds it only with a session. Preview: a cold-agent `/chat` still streams on Node. Manual: sign in and out with an email code on production and localhost, and with Google on production. Check that a preview deployment offers no sign-in. Agent-service: pytest that the header is optional and ends up only in logs. |
 | **3. Notebook API** | `lib/server/repo.ts`; `/api/notebooks` (list, get, put, delete, import); `schemaVersion: 1` on `StoredNotebook`; `migrateNotebook()` chain (wraps `migrateInlineCharts`); `assertSameOrigin`. No sync UI yet. | `node --test` with a fake `sql` tag: `If-Match` conflict, same-hash no-op, 2 MB and 200-notebook limits, downgrade rejection, import twice gives the same result. Structural tests: `owner_id` in every statement, the driver imported only under `lib/server/`, `assertSameOrigin` on every mutating route. |
 | **4. Sync in the client** | `lib/sync.ts` (dirty records, 2 s debounce, bounded backoff, status line, conflict banner, `BroadcastChannel`), no eviction of dirty notebooks in `storage.ts`, the first-sign-in import dialog, the server-merged notebook list, sign-out cleanup. | `node --test` on the sync state machine with a fake fetch and clock: offline, then 503, then recovery; 409 when clean (silent) and when dirty (banner); retry-after-lost-response; eviction skips dirty entries. Manual: two browsers, edit both, see the banner, try all three choices. |
 | **5. Share links** | Share menu, `/api/shares` (create, list, revoke), `/s/[token]` read-only page, `projectForShare`, "Copy to my notebooks". | `node --test` on `projectForShare`: no hidden blocks, no `versions`, no original text of an edited answer, no conversation or owner ids. Manual: a revoked link returns 404 on the next load; `curl -I` shows `no-store`, `noindex` and `no-referrer`. |
@@ -727,16 +744,45 @@ hide, WYSIWYG text blocks):
 7. **Neon console** → Auth:
    - add trusted domains `https://maple-query.vercel.app` and
      `http://localhost:3000`;
-   - enable email one-time codes;
-   - leave Google on the shared client only until step 8 is done.
-8. **Google OAuth** (GCP project `maplequery` → APIs & Services):
-   - create an OAuth consent screen (app name "MapleQuery", scopes
-     email and profile);
-   - create Credentials → OAuth client (Web application) with
-     redirect URI `<NEON_AUTH_BASE_URL>/callback/google`;
-   - add the client id and secret in Neon → Auth → Google. Use the CLI
-     or API, which avoids a gap where Google sign-in is unavailable;
-   - publish the consent screen, which may need Google's verification.
+   - **do not** add any preview URL (sign-in is off on previews);
+   - enable email one-time codes (shared sender);
+   - leave Google **off** until step 8 is done, rather than on Neon's
+     shared development client.
+8. **Google OAuth client** (GCP project `maplequery` → Google Auth
+   Platform, or APIs & Services → OAuth consent screen / Credentials):
+   1. **Consent screen:**
+      - User type **External**; app name "MapleQuery"; support and
+        developer email; app home page `https://maple-query.vercel.app`;
+        authorised domain `maple-query.vercel.app`.
+      - Scopes: `openid`, `email`, `profile` only.
+      - Publishing status **In production**. With only these basic
+        scopes, no app verification, test-user list, warning screen or
+        7-day expiry applies. Leaving it in *Testing* would also work
+        for the same reason, but *In production* avoids surprises if a
+        scope is ever added.
+      - Optional: brand verification, to show the app name and logo.
+   2. **Credentials → Create OAuth client ID → Web application**,
+      named "MapleQuery production":
+      - Authorised JavaScript origin: `https://maple-query.vercel.app`.
+      - Authorised redirect URI: `<NEON_AUTH_BASE_URL of the production
+        branch>/callback/google`, exactly as Neon's Auth settings show
+        it. Add no preview or localhost URIs.
+   3. **Vercel** → `maplequery-web` → Settings → Environment Variables:
+      - add `GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET`;
+      - mark them **Sensitive**, scope them to **Production only**;
+      - the app code does not read them, because Neon Auth performs the
+        OAuth exchange. They are the project's single record of the
+        values, so they can be rotated or re-entered without opening
+        GCP.
+   4. **Enable in Neon Auth:** Neon console → Auth → Google → use your
+      own credentials, and paste the client ID and secret. The CLI or
+      API (`neon neon-auth oauth-provider add --provider-id google …`)
+      also works; in the console, switching from shared to own keys
+      means removing and re-adding Google, which leaves a short gap.
+      Since Google stays off until now, there is no gap.
+   5. Check: on production, "Continue with Google" shows the consent
+      screen and returns signed in. On a preview URL, no sign-in is
+      offered.
 9. **Vercel** → `maplequery-web` → Settings → Environment Variables:
    - add `NEON_AUTH_COOKIE_SECRET` (`openssl rand -base64 32`),
      sensitive, in all environments;
@@ -759,10 +805,11 @@ hide, WYSIWYG text blocks):
    notebook as it is now, and later edits appear. A snapshot freezes it
    at share time, which is safer for something you hand in, but each
    link stores a copy.
-3. **Email sign-in on Neon's shared sender?** Neon's sender is
-   rate-limited and sends codes only, never links. Is that enough,
-   alongside Google? The alternative is buying a domain (about
-   $10/year) so Resend's free plan can send from it. That isn't $0.
+3. ~~**Which sign-in methods?**~~ **Resolved (2026-12-17):** email
+   one-time codes on Neon's shared sender **and** Google with our own
+   OAuth client, both at launch. A custom email sender on our own
+   domain (about $10/year for the domain, then Resend's free plan) is
+   **later**, if codes go to spam or hit the rate limit.
 4. **Spend caps:** turn them on at all? If so, are $10/day global,
    $2/day per account and $0.50/day per anonymous IP the right numbers?
    And should the global cap fail closed when the database is down?
@@ -770,12 +817,13 @@ hide, WYSIWYG text blocks):
    because Neon has no Canadian region. Notebooks hold the questions
    people asked plus public government data. Is that acceptable for the
    school project, and does it need a privacy note?
-6. **Sign-in on preview deployments:** sign-in only on production and
-   localhost (recommended), or should previews get a fixed alias added
-   to Neon Auth's trusted domains?
+6. ~~**Sign-in on preview deployments?**~~ **Resolved (2026-12-17):**
+   off. Sign-in works on production and localhost only.
 7. **Deleted notebooks:** delete for good (this design), or a 30-day
    trash?
 8. **Limits:** are 2 MB per notebook and 200 notebooks per account the
    right caps?
-9. **Vercel plan:** we assume Hobby. The Node runtime's 300 s limit
-   comes from Hobby. Is the project on Hobby or Pro?
+9. ~~**Vercel plan?**~~ **Resolved (2026-12-17): Hobby.** The Node
+   runtime keeps `maxDuration = 300`, the Hobby maximum. Hobby is for
+   non-commercial use only, so a school project fits. Moving to Pro would be
+   needed if MapleQuery ever became commercial.
