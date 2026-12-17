@@ -15,15 +15,19 @@ Python service and doesn't fit the services layout).
 ```
 web/
 ├── app/                 # App Router entrypoints
-│   ├── layout.tsx       # Root layout + font wiring + header
+│   ├── layout.tsx       # Root layout + font wiring + header + footer
+│   ├── not-found.tsx    # Paper 404; error.tsx is the route error boundary
 │   ├── page.tsx         # Landing
 │   ├── chat/            # /chat and /chat/[conversationId]
 │   ├── notebook/        # /notebook and /notebook/[notebookId]
 │   ├── explorer/        # /explorer (single session in localStorage)
 │   └── datasets/        # /datasets list + /datasets/[packageId] detail
 ├── components/
-│   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …)
-│   ├── layout/          # Site header
+│   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …),
+│   │                    # logo.tsx (Leaf / LogoMark / Wordmark) and page.tsx
+│   │                    # (PageHeader, SectionHeading, StatTile, ErrorNotice,
+│   │                    # EmptyState) shared by the browse pages
+│   ├── layout/          # Site header (masthead) + footer
 │   ├── evidence/        # Shared across all three surfaces:
 │   │                    # Message, EvidenceRail, DatasetCard, DatasetChip,
 │   │                    # ColumnList, SqlBlock, RowsTable, ResultChart,
@@ -52,26 +56,44 @@ web/
 │   ├── highlight.ts     # shiki singleton for SQL highlighting
 │   ├── config.ts        # NEXT_PUBLIC_* env reading + bearer header builder
 │   └── utils.ts         # cn, uuid, formatters
-└── styles/globals.css   # Tailwind base + concept palette + shiki block styles
+└── styles/globals.css   # Tailwind base, paper grain, type helpers
+                         # (.label-caps, .folio, .stamp, …), prose + shiki
 ```
 
 ---
 
 ## Design system
 
-Palette lifted from `docs/UIUX/maplequery-concepts/concept-1-*.html`. Every
-color token, font, and radius should match those prototypes; the frontend's
-job is to make them functional, not to redesign.
+"Canadian paper": warm paper stock, ink type, hairline rules, footnoted
+figures, Canadian red used sparingly. The full language (what each token
+is for, type scale, chart palette, texture helpers, contrast figures) is
+in [Visual language](../design/visual-language.md); this section is the
+short version.
 
-Tokens live in `tailwind.config.ts` (`canvas`, `surface-soft`, `surface-card`,
-`ink`, `body`, `muted`, `hairline`, `coral`, `coral-active`, `navy`, `polar`,
-`teal`, `amber`, `success`, `error`).
+Tokens live in `tailwind.config.ts`. The original names (`canvas`,
+`surface-soft`, `surface-card`, `ink`, `body`, `muted`, `hairline`,
+`coral`, `coral-active`, `navy`, `polar`, `teal`, `amber`, `success`,
+`error`) are a contract: values changed, names kept, so surfaces styled
+against them pick up the theme. `coral` is now Canadian red and takes
+`text-white`; a guard in `globals.css` lightens text on any
+`.bg-coral.text-ink` left over from the old pale coral. New tokens:
+`paper-*`, `rule`, `red-*`, `gold-*`, and `chart-1`…`chart-8` (the
+categorical chart palette, also exposed as CSS variables). `white` is
+re-pointed at card stock (`#FFFCF5`), the radius scale is pulled in to
+0–4px (`rounded-full` stays round), and shadows are flat and warm.
 
-One typeface across the whole app: **Inter**, loaded via `next/font/google`.
-The Tailwind `font-display` and `font-mono` aliases are kept but resolve to
-the same Inter variable so `font-mono` classes in existing markup keep
-working without a rename pass. Weight and tabular-figure feature settings
-carry the visual distinction that separate serif / mono families would.
+Three families via `next/font/google`, each with one job: **Source Serif
+4** (`font-serif`, `font-display`) for headings and answer prose, **IBM
+Plex Sans** (`font-sans`, the default) for UI and tables, **IBM Plex
+Mono** (`font-mono`) for figures, IDs, dates and `.label-caps` labels.
+All load `latin-ext` so accented names set in the same face.
+
+Browse pages (`/politicians`, `/datasets`, their detail pages) open with
+`PageHeader` and use `SectionHeading` / `StatTile` from
+`components/ui/page.tsx`, so they read as one publication. The footer is
+hidden on the full-height workbench surfaces (`/chat`, `/notebook`,
+`/explorer`), which size themselves to `100vh - 4rem`; the masthead keeps
+that height (3px red rule + 61px bar + 1px rule).
 
 `prefers-reduced-motion` is respected globally in `styles/globals.css`.
 
@@ -160,8 +182,10 @@ user just read, at no second cost.
 - One active session per browser (localStorage key `explorer:current-v1`).
 
 ### / and /datasets · landing / corpus browser
-- Static-ish surfaces built from `docs/UIUX/maplequery-concepts/concept-1-landing.html`
-  and `data-viewer.html`.
+- Static-ish surfaces in the [visual language](../design/visual-language.md)
+  (originally laid out from `docs/UIUX/maplequery-concepts/`). `/datasets`
+  is a numbered catalogue list rather than a card grid, so titles and
+  summaries scan in one column.
 - `/datasets` hits `GET /datasets?q=` for semantic search.
 - `/datasets/[packageId]` also hits `GET /datasets/{id}/documents` for the
   "Source files" table — per-file open.canada.ca download links, with an
@@ -490,6 +514,8 @@ regression protection.
 - Not a general BI tool. Rows tables only; no charts.
 - Not shared or collaborative. One user, one browser, one localStorage scope.
 - Not authenticated beyond the public bearer token baked into the bundle.
-- Not mobile-optimized for chat / notebook / explorer. Landing and
-  `/datasets` are responsive; the workbench surfaces are desktop-first.
+- Not mobile-optimized for notebook. Landing, `/politicians`,
+  `/datasets` and their detail pages are responsive; chat works on a phone
+  (thread + composer, no rails); explorer stacks its step chain above the
+  result; notebook is desktop-first.
 - Not internationalized. English UI, bilingual corpus.
