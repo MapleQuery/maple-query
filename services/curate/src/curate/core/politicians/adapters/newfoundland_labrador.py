@@ -24,7 +24,6 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urljoin
 
-from curate.clients.http import BROWSER_UA
 from curate.core.politicians.adapters._common import (
     fiscal_year_of,
     has_text_layer,
@@ -35,7 +34,6 @@ from curate.core.politicians.adapters._common import (
 )
 from curate.core.politicians.model import AdapterContext, Draft, SourceShapeError, money
 
-BROWSER = {"User-Agent": BROWSER_UA}
 _WS = re.compile(r"\s+")
 _MONTH_YEAR = re.compile(r"([A-Za-z]+)\s+(\d{4})")
 
@@ -102,7 +100,7 @@ def executive_expense_claims(ctx: AdapterContext) -> list[Draft]:
     """One record per claim in each period ending on or after `since`."""
     index = str(ctx.param("index_url"))
     since = parse_date(ctx.param("since"))
-    page = ctx.http.get(index, headers=BROWSER).text()
+    page = ctx.http.get(index).text()
     periods = []
     for href, label in _PERIOD_LINK.findall(page):
         bounds = _period_bounds(strip_tags(label))
@@ -112,7 +110,7 @@ def executive_expense_claims(ctx: AdapterContext) -> list[Draft]:
         raise SourceShapeError("expense claims index links no periods")
     out: list[Draft] = []
     for _bounds, href, label in sorted(periods):
-        body = ctx.http.get(href, headers=BROWSER).text()
+        body = ctx.http.get(href).text()
         pdf_url = None
         for row in _TR.findall(body):
             h3 = _H3.search(row)
@@ -123,7 +121,7 @@ def executive_expense_claims(ctx: AdapterContext) -> list[Draft]:
         if pdf_url is None:
             ctx.notes.append(f"no report for the person in period {label}")
             continue
-        got = ctx.http.get(pdf_url, headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(pdf_url, archive_as=ctx.archive_key())
         pages = pdf_pages(got.body)
         if not has_text_layer(pages):
             ctx.quarantine("scanned_pdf_no_text_layer", pdf_url)
@@ -246,21 +244,21 @@ def _hoa_rows(ctx: AdapterContext, pages: list[str], fy: str) -> list[dict[str, 
 def house_member_expenses(ctx: AdapterContext) -> list[Draft]:
     """Each transaction of the detailed reports for fiscal years from
     `since_fy`, one record per line, labelled with its allowance."""
-    js = ctx.http.get(f"{HOA}/js/members-expenses.js", headers=BROWSER).text()
+    js = ctx.http.get(f"{HOA}/js/members-expenses.js").text()
     members = [(href, name) for href, name in _JS_MEMBER.findall(js) if ctx.matches(htmllib.unescape(name))]
     if not _JS_MEMBER.search(js):
         raise SourceShapeError("members-expenses.js lists no members")
     if len(members) != 1:
         raise SourceShapeError(f"expected one member page for the person, found {len(members)}")
     page_url = urljoin(f"{HOA}/Members/Members/", members[0][0])
-    page = ctx.http.get(page_url, headers=BROWSER).text()
+    page = ctx.http.get(page_url).text()
     since_fy = str(ctx.param("since_fy"))
     out: list[Draft] = []
     for fy, rel in sorted(_report_choice(_REPORT.findall(page)).items()):
         if fy < since_fy:
             continue
         url = urljoin(page_url, rel)
-        got = ctx.http.get(url, headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(url, archive_as=ctx.archive_key())
         pages = pdf_pages(got.body)
         if not has_text_layer(pages):
             ctx.quarantine("scanned_pdf_no_text_layer", url)
@@ -323,7 +321,7 @@ def procurement_awards(ctx: AdapterContext) -> list[Draft]:
     index = str(ctx.param("index_url"))
     body_name = str(ctx.param("public_body"))
     since = parse_date(ctx.param("since"))
-    page = ctx.http.get(index, headers=BROWSER).text()
+    page = ctx.http.get(index).text()
     links = _AWARD_LINK.findall(page)
     if not links:
         raise SourceShapeError("contract awards page links no reports")
@@ -343,7 +341,7 @@ def procurement_awards(ctx: AdapterContext) -> list[Draft]:
         period_end = parse_date(p_end)
         if since and period_end and period_end < since:
             continue
-        got = ctx.http.get(url, headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(url, archive_as=ctx.archive_key())
         pages = pdf_pages(got.body)
         if not has_text_layer(pages):
             ctx.quarantine("scanned_report_not_read", url)
@@ -421,13 +419,13 @@ def bills(ctx: AdapterContext) -> list[Draft]:
     out: list[Draft] = []
     for session in ctx.param("sessions", []):
         base = f"https://www.assembly.nl.ca/HouseBusiness/Bills/{session}/"
-        idx = ctx.http.get(base, headers=BROWSER).text()
+        idx = ctx.http.get(base).text()
         rows = _BILL_ROW.findall(idx)
         if not rows and "bill" in idx.lower() and "<table" in idx.lower():
             raise SourceShapeError(f"{base}: bill table not in the expected shape")
         for number, href, title, rest in rows:
             url = urljoin(base, href)
-            page = ctx.http.get(url, headers=BROWSER).text()
+            page = ctx.http.get(url).text()
             text = html_text(re.sub(r"<!--.*?-->", " ", page, flags=re.S))
             m = _SPONSOR.search(text)
             if not m:
@@ -476,7 +474,7 @@ def candidate_contributions(ctx: AdapterContext) -> list[Draft]:
     an aggregate of the over-$100 contribution list (count and sum,
     monetary and in-kind). Contributor names are never kept."""
     index = str(ctx.param("index_url"))
-    page = ctx.http.get(index, headers=BROWSER).text()
+    page = ctx.http.get(index).text()
     row = None
     for r in _GE_ROW.findall(page):
         cells = _TD.findall(r)
@@ -493,7 +491,7 @@ def candidate_contributions(ctx: AdapterContext) -> list[Draft]:
     election: date | None = None
     label = "General election"
     if statement_url:
-        got = ctx.http.get(statement_url, headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(statement_url, archive_as=ctx.archive_key())
         text = "\n".join(pdf_pages(got.body))
         head = re.search(r"([A-Z][a-z]+ \d{1,2}, \d{4})\s+(General Election|By-Election)", text)
         if head:
@@ -526,7 +524,7 @@ def candidate_contributions(ctx: AdapterContext) -> list[Draft]:
                 )
             )
     if donations_url:
-        got = ctx.http.get(donations_url, headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(donations_url, archive_as=ctx.archive_key())
         text = "\n".join(pdf_pages(got.body))
         groups: dict[str, dict[str, Any]] = defaultdict(lambda: {"n": 0, "total": Decimal(0)})
         kind = "monetary"

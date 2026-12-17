@@ -23,7 +23,6 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import unquote, urljoin
 
-from curate.clients.http import BROWSER_UA
 from curate.core.politicians.adapters._common import (
     fiscal_year_of,
     has_text_layer,
@@ -35,7 +34,6 @@ from curate.core.politicians.model import AdapterContext, Draft, SourceShapeErro
 
 ASSEMBLY = "https://assembly.nu.ca"
 TABLED = f"{ASSEMBLY}/tabled-documents"
-BROWSER = {"User-Agent": BROWSER_UA}
 
 _ROW = re.compile(r"<tr[^>]*>(.*?)</tr>", re.S)
 _CELL = re.compile(r'<td headers="view-([a-z-]+)-table-column"[^>]*>(.*?)</td>', re.S)
@@ -54,7 +52,7 @@ def tabled_rows(ctx: AdapterContext) -> list[dict[str, Any]]:
     number, date, originator, title, absolute PDF url."""
     out: list[dict[str, Any]] = []
     for tid in ctx.param("sessions", []):
-        body = ctx.http.get(TABLED, params={"tid": tid}, headers=BROWSER).text()
+        body = ctx.http.get(TABLED, params={"tid": tid}).text()
         if "views-field-field-document-number" not in body:
             raise SourceShapeError(f"tabled documents (tid={tid}) has no document table")
         for row in _ROW.findall(body):
@@ -132,7 +130,7 @@ def ministerial_benefits(ctx: AdapterContext) -> list[Draft]:
     prior-year column repeats last year's report)."""
     out: list[Draft] = []
     for rep in _find_reports(ctx, str(ctx.param("title_pattern", r"Ministerial\s*Benefits\s*Report"))):
-        got = ctx.http.get(rep["url"], headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(rep["url"], archive_as=ctx.archive_key())
         pages = pdf_pages(got.body)
         if not has_text_layer(pages):
             ctx.quarantine("scanned_pdf_no_text_layer", rep["url"])
@@ -225,7 +223,7 @@ def mla_indemnity(ctx: AdapterContext) -> list[Draft]:
         named = _TITLE_FY.search(rep["title"] + " " + unquote(rep["url"]))
         if named and f"20{named.group(1)}-{named.group(2)}" < since_fy:
             continue  # older than the window: not fetched
-        got = ctx.http.get(rep["url"], headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(rep["url"], archive_as=ctx.archive_key())
         plain = _plain_pages(got.body)
         if not has_text_layer(plain):
             ctx.quarantine("scanned_pdf_no_text_layer", rep["url"])
@@ -354,7 +352,7 @@ _MEMBER_NAME = re.compile(r"\|([^|]+?)\|Constituency:\s*\|")
 
 
 def _assembly_members(ctx: AdapterContext) -> list[str]:
-    body = ctx.http.get(f"{ASSEMBLY}/members/mla", headers=BROWSER).text()
+    body = ctx.http.get(f"{ASSEMBLY}/members/mla").text()
     flat = re.sub(r"(\|\s*)+", "|", re.sub(r"<[^>]+>", "|", body))
     names = [re.sub(r"^(Honourable|Hon\.)\s+", "", _squash(n)) for n in _MEMBER_NAME.findall(flat)]
     if not names:

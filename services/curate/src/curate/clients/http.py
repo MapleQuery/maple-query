@@ -35,7 +35,6 @@ from typing import Any, Protocol, runtime_checkable
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 DEFAULT_UA = "MapleQuery-curate/1.0 (+https://maple-query.vercel.app; weekly open-data batch)"
-BROWSER_UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko)"
 
 
 class FetchError(RuntimeError):
