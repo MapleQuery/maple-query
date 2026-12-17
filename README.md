@@ -64,7 +64,7 @@ Detail: [`ARCHITECTURE.md`](ARCHITECTURE.md),
 | `services/facts-load` | Nightly mirror of federal proactive disclosure into `facts.*` |
 | `services/curate` | Weekly politician profiles (`curate politicians`); the dormant people spine |
 | `services/ingest`, `services/warehouse-load` | Old warehouse path: open.canada.ca CSVs → GCS → `raw.rows` |
-| `web` | Next.js app: chat + evidence rail, notebook, explorer, datasets, `/politicians` |
+| `web` | Next.js app: chat + evidence rail, notebook, `/politicians` |
 | `infra/terraform`, `infra/scripts` | Infra declarations and the idempotent scripts that create them ([INFRA](docs/INFRA.md)) |
 
 ## Checking the agent

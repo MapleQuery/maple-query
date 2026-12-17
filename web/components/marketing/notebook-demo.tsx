@@ -16,10 +16,11 @@ export function NotebookDemo() {
           Federal grants and contributions, {A.fiscalYear}
         </h3>
         <p className="text-[13px] leading-relaxed text-body">
-          Five departments committed{" "}
-          {billions(A.rows.reduce((n, r) => n + r.value, 0))} of the{" "}
-          {billions(A.total)} total. The table below is the answer&apos;s
-          own result, kept with its source.
+          {`Five departments committed ${billions(
+            A.rows.reduce((n, r) => n + r.value, 0),
+          )} of the ${billions(A.total)} total.`}{" "}
+          The table below is the answer&apos;s own result, kept with its
+          source.
         </p>
 
         <div className="border border-hairline bg-surface-soft/50 p-3">

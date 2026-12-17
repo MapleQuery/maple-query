@@ -2,7 +2,7 @@
 
 Next.js 15 App Router frontend for MapleQuery. Deployed to Vercel, hits the
 agent-service Cloud Run backend over SSE + REST. Stateless client; all
-conversation, notebook, and explorer state lives in the browser's
+conversation and notebook state lives in the browser's
 `localStorage`.
 
 Repo location: `/web` (repo root, not under `services/`; this isn't a
@@ -20,24 +20,24 @@ web/
 │   ├── page.tsx         # Landing
 │   ├── chat/            # /chat and /chat/[conversationId]
 │   ├── notebook/        # /notebook and /notebook/[notebookId]
-│   ├── explorer/        # /explorer (single session in localStorage)
-│   └── datasets/        # /datasets list + /datasets/[packageId] detail
+│   └── politicians/     # /politicians list + /politicians/[slug] profile
 ├── components/
 │   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …),
 │   │                    # logo.tsx (Leaf / LogoMark / Wordmark) and page.tsx
 │   │                    # (PageHeader, SectionHeading, StatTile, ErrorNotice,
 │   │                    # EmptyState) shared by the browse pages
 │   ├── layout/          # Site header (masthead) + footer
-│   ├── evidence/        # Shared across all three surfaces:
+│   ├── evidence/        # Shared by chat and notebook:
 │   │                    # Message, EvidenceRail, DatasetCard, DatasetChip,
 │   │                    # ColumnList, SqlBlock, RowsTable, ResultChart,
 │   │                    # CostBadge
 │   ├── chat/            # ChatContainer + composer + conversation switcher
 │   ├── notebook/        # NotebookContainer + ChartBlock + ScopePicker
 │   │                    # + ProseToolbar + MD/PDF/DOCX writers
-│   └── explorer/        # ExplorerContainer + step chain
+│   └── marketing/       # Landing sections and static demos
 ├── lib/
-│   ├── api.ts           # REST wrappers (datasets, columns, /sql/run)
+│   ├── api.ts           # REST wrappers (politicians; datasets list/detail
+│   │                    # for the notebook scope picker and title backfill)
 │   ├── sse.ts           # POST-capable SSE via @microsoft/fetch-event-source,
 │   │                    # dispatches typed AgentEvent unions after zod-validating
 │   ├── types.ts         # zod schemas mirroring the agent event dataclasses
@@ -87,14 +87,14 @@ read (headlines in Light, body, chat answers, tables and figures with
 `tabular-nums`) and **IBM Plex Mono** only for buttons, nav and small
 uppercase labels. `font-serif` and `font-display` are kept as names and
 point at Plex Sans. Both load `latin-ext` so accented names set in the
-same face. The page texture is a fixed `body::before` layer of two
+same face. The page texture is a viewport-fixed body background of two
 neutral-grey SVG noise tiles (fine grain plus fibre mottle).
 
-Browse pages (`/politicians`, `/datasets`, their detail pages) open with
+Browse pages (`/politicians` and its profile pages) open with
 `PageHeader` and use `SectionHeading` / `StatTile` from
 `components/ui/page.tsx`, so they read as one publication. The footer is
-hidden on the full-height workbench surfaces (`/chat`, `/notebook`,
-`/explorer`), which size themselves to `100vh - 4rem`; the masthead keeps
+hidden on the full-height workbench surfaces (`/chat`, `/notebook`),
+which size themselves to `100vh - 4rem`; the masthead keeps
 that height (3px red rule + 61px bar + 1px rule).
 
 `prefers-reduced-motion` is respected globally in `styles/globals.css`.
@@ -128,8 +128,7 @@ user just read, at no second cost.
   into one; an empty notebook offers recent conversations to import.
 - Notebooks keep `source` (the conversation they came from) and link
   back to it.
-- Blocks cite what the answer cites (`/datasets/<id>` links in its
-  text), not every ranked candidate. StatCan rows are pivoted to one
+- Blocks cite what the answer cites (dataset links in its text), not every ranked candidate. StatCan rows are pivoted to one
   column per series (`pivotSourceRows`) so they chart as lines.
 - **Show evidence** reopens any earlier answer's trace in the rail.
 
@@ -176,40 +175,25 @@ user just read, at no second cost.
   reading it redraws, because a chart block holds a reference rather than a
   copy (see "Charts").
 
-### /explorer · secondary
-- Left column: prompt input + step chain (prompt cards + SQL cards).
-- Right column: active step's SQL editor + rows table.
-- Step 1 always comes from `/chat` (single-turn); subsequent SQL edits go
-  through `/sql/run` directly.
-- One active session per browser (localStorage key `explorer:current-v1`).
-
-### / and /datasets · landing / corpus browser
-- Static-ish surfaces in the [visual language](../design/visual-language.md)
-  (originally laid out from `docs/UIUX/maplequery-concepts/`). `/datasets`
-  is a numbered catalogue list rather than a card grid, so titles and
-  summaries scan in one column.
+### / · landing
+- Laid out in the [visual language](../design/visual-language.md)
+  (originally from `docs/UIUX/maplequery-concepts/`).
 - The landing page is static: its stat band figures come from the docs
   (comments in `components/marketing/corpus-stats.tsx` name each source),
   and the hero, evidence and notebook demos all render one real answer
   frozen in `lib/demo-answer.ts`. Nothing on it waits for scroll or
   animation to fill in. It describes the answering pipeline in
   [ARCHITECTURE](../../ARCHITECTURE.md#how-a-question-is-answered);
-  update the copy when that changes. `/explorer` is not featured: its
-  prompt step needs the warehouse SQL tools, which are off by default.
-- `/datasets` hits `GET /datasets?q=` for semantic search.
-- `/datasets/[packageId]` also hits `GET /datasets/{id}/documents` for the
-  "Source files" table — per-file open.canada.ca download links, with an
-  "Enriched" badge on the representative document. The section hides
-  itself when the fetch fails or returns no files.
-- Columns named `__col_<n>` are the ones whose names the loader had to
-  invent, and the columns table marks them `unnamed` and suppresses their
-  description. The enrichment wrote a description for each from its values
-  alone, which produced several near-identical paragraphs that read as
-  information and are not; one banner above the table explains the cause
-  once instead. `lib/columns.ts` holds the single definition of "unnamed"
-  on the client. Read-time header recovery is a property of a *turn* and
-  is never written back to the enriched column table, so this browsing
-  surface always shows the generated names.
+  update the copy when that changes.
+
+### Removed: /explorer and /datasets
+Both were removed from the UI in 2026-12 (the explorer's prompt step
+needed the warehouse SQL tools, which are off by default; the dataset
+browser covered only the old CSV warehouse). `next.config.js` redirects
+`/explorer*` and `/datasets*` to `/` permanently. Dataset ids in answers
+and evidence cards now link to the dataset's page on open.canada.ca. The
+`/api/mq` relay and the backend endpoints (`/sql/run`, `/datasets/...`)
+are unchanged.
 
 ### /politicians · leader profiles
 - `/politicians` lists the Prime Minister and the 13 premiers (`GET /politicians`),
@@ -389,8 +373,8 @@ is one light palette by choice, not by omission.
 
 `lib/dataset-titles.ts` keeps a `package_id → title` map so no surface has
 to print a UUID at the user. It is filled for free from three places that
-already carry titles: `datasets_ranked` stream frames, the `/datasets`
-list, and the `/datasets/{id}` detail fetch. The map is cached in
+already carry titles: `datasets_ranked` stream frames, the
+`GET /datasets` list (notebook scope picker), and `GET /datasets/{id}`. The map is cached in
 localStorage under `mq:dataset-titles:v1` and read through
 `useDatasetTitles(ids, known?)`.
 
@@ -511,7 +495,7 @@ verified independently. What ships:
 
 - Type safety via `pnpm typecheck` (strict).
 - Build validation via `pnpm build`.
-- Manual smoke of chat, notebook, explorer, landing, and datasets against a
+- Manual smoke of chat, notebook, landing and `/politicians` against a
   live agent-service.
 
 Formal unit/component/E2E coverage is a follow-up when the workflow demands
@@ -524,8 +508,7 @@ regression protection.
 - Not a general BI tool. Rows tables only; no charts.
 - Not shared or collaborative. One user, one browser, one localStorage scope.
 - Not authenticated beyond the public bearer token baked into the bundle.
-- Not mobile-optimized for notebook. Landing, `/politicians`,
-  `/datasets` and their detail pages are responsive; chat works on a phone
-  (thread + composer, no rails); explorer stacks its step chain above the
-  result; notebook is desktop-first.
+- Not mobile-optimized for notebook. Landing and `/politicians` (list
+  and profiles) are responsive; chat works on a phone (thread + composer,
+  no rails); notebook is desktop-first.
 - Not internationalized. English UI, bilingual corpus.

@@ -138,9 +138,9 @@ needed; square ends match the rest of the system.
 
 All in `globals.css`:
 
-- `body::before` — the page texture, one fixed layer behind everything
-  (so it never shimmers on scroll): `--fibre`, a slow mottle stretched
-  sideways like pulp fibre (520px tile), over `--grain`, a fine tooth
+- `body` background — the page texture, attached to the viewport
+  (`background-attachment: fixed`, so it never shimmers on scroll): `--fibre`, a slow mottle stretched
+  sideways like pulp fibre, drawn once at viewport size so it has no tile seams, over `--grain`, a fine tooth
   (160px tile), plus a faint grey edge vignette. Both noise layers are
   neutral grey, so the warm stock colour does the warming and the
   texture adds no tan cast.

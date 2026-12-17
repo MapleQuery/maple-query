@@ -513,10 +513,9 @@ function EmptyState() {
         What do you want to know about Canada?
       </h1>
       <p className="mx-auto mt-4 max-w-xl leading-relaxed text-body">
-        Ask in plain language. MapleQuery reads Statistics Canada&apos;s official
-        tables live and queries thousands of federal open datasets, then
-        cites every number. The trace on the right shows each source and
-        query.
+        Ask in plain language. MapleQuery researches government sources
+        only, checks every number against them, and says what its answer
+        covers. The trace on the right shows each source as it is read.
       </p>
     </div>
   );

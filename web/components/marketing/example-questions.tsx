@@ -40,7 +40,7 @@ const QUESTIONS: ExampleQuestion[] = [
     question:
       "Which federal departments gave the most in grants and contributions last year?",
     angle: "Program spending",
-    tag: "Spending · nightly copy",
+    tag: "Spending · nightly",
   },
   {
     question: "Has Canada's GDP per capita actually grown over the last decade?",
@@ -57,7 +57,7 @@ export function ExampleQuestions() {
           <span className="rule-red" />
           <p className="label-caps mt-4 text-muted">Try one on</p>
           <h2 className="mt-2 max-w-3xl font-serif text-3xl font-light leading-tight tracking-[-0.01em] text-ink md:text-[2.5rem]">
-            Real questions the corpus can answer.
+            Real questions it can answer.
           </h2>
           <p className="mt-3 max-w-xl text-body">
             Click any card. MapleQuery opens with the question pre-filled;

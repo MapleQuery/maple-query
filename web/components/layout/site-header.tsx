@@ -10,9 +10,7 @@ import { cn } from "@/lib/utils";
 const nav = [
   { href: "/chat", label: "Ask" },
   { href: "/notebook", label: "Notebook" },
-  { href: "/explorer", label: "Explorer" },
   { href: "/politicians", label: "Leaders" },
-  { href: "/datasets", label: "Datasets" },
 ];
 
 function isActive(pathname: string, href: string) {

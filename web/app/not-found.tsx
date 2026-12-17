@@ -9,8 +9,8 @@ export default function NotFound() {
         This page isn&apos;t on file.
       </h1>
       <p className="mt-4 max-w-md leading-relaxed text-body">
-        The address may have changed, or the record was never published. Try
-        the corpus, or ask the question directly.
+        The address may have changed, or the record was never published. Ask the
+        question directly, or look up a leader.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Link
@@ -20,10 +20,10 @@ export default function NotFound() {
           Ask a question
         </Link>
         <Link
-          href="/datasets"
+          href="/politicians"
           className="label-caps inline-flex h-11 items-center border border-ink px-5 text-ink hover:bg-ink hover:text-white"
         >
-          Browse datasets
+          See the leaders
         </Link>
       </div>
     </main>

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { Leaf } from "@/components/ui/logo";
 
 /** Full-height workbench surfaces own the viewport; no footer there. */
-const WORKBENCH = ["/chat", "/notebook", "/explorer"];
+const WORKBENCH = ["/chat", "/notebook"];
 
 export function SiteFooter() {
   const pathname = usePathname() ?? "/";
@@ -22,8 +22,8 @@ export function SiteFooter() {
             MapleQuery
           </p>
           <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted">
-            Plain-language answers from Canadian government open data. Every
-            figure carries a footnote back to the published record.
+            Plain-language answers from Canadian government sources only.
+            Every figure links back to the published record.
           </p>
           <p className="mt-4 max-w-sm text-xs leading-relaxed text-muted">
             An independent project. Not affiliated with or endorsed by the
@@ -35,21 +35,17 @@ export function SiteFooter() {
           links={[
             ["/chat", "Ask a question"],
             ["/notebook", "Notebook"],
-            ["/explorer", "Explorer"],
           ]}
         />
         <FooterCol
           title="Browse"
-          links={[
-            ["/politicians", "Leaders"],
-            ["/datasets", "Datasets"],
-          ]}
+          links={[["/politicians", "Leaders"]]}
         />
       </div>
       <div className="border-t border-hairline">
         <p className="label-caps mx-auto max-w-6xl px-4 py-4 text-[10px] text-muted md:px-6">
-          Sources: open.canada.ca · Statistics Canada · provincial open data
-          portals
+          Sources: Statistics Canada · open.canada.ca · House of Commons ·
+          provincial and territorial governments
         </p>
       </div>
     </footer>

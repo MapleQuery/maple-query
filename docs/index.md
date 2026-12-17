@@ -10,7 +10,7 @@
 - [`services/agent-service`](services/agent-service.md): FastAPI wrapper serving `/chat`, `/politicians` and friends on Cloud Run.
 - [`services/facts-load`](services/facts-load.md): nightly typed mirror of the four federal proactive-disclosure tables (`facts.*`), reconciled to the publisher's row count; plus the StatCan title index.
 - [`services/curate`](services/curate.md): the weekly politician profiles (`curate politicians`), and the people-spine commands (not run in production).
-- [`web`](services/web.md): Next.js app (chat, evidence rail, notebook, explorer, `/politicians`).
+- [`web`](services/web.md): Next.js app (chat, evidence rail, notebook, `/politicians`).
 - [`services/ingest`](services/ingest.md): CKAN ingestion job (GCS + run log). Old warehouse path.
 - [`services/warehouse-load`](services/warehouse-load.md): GCS → BigQuery `raw.documents` / `raw.rows`. Old warehouse path; the agent's SQL tools over it are off by default.
 

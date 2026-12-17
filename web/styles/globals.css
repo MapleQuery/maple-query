@@ -40,10 +40,10 @@
        its own warmth and the grain adds no tan cast:
        --grain  fine tooth (high-frequency noise), 160px tile;
        --fibre  slow mottle stretched horizontally like pulp fibre,
-                520px tile. Card stock uses neither, so it reads
+                drawn once at viewport size (no tile, so no seams). Card stock uses neither, so it reads
                 smoother than the page. */
     --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.30  0 0 0 0 0.30  0 0 0 0 0.31  0 0 0 0.19 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='520' height='520'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006 0.028' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.28  0 0 0 0 0.28  0 0 0 0 0.30  0 0 0 0.10 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --fibre: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1200' height='900' viewBox='0 0 1200 900' preserveAspectRatio='none'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.0035 0.016' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.28  0 0 0 0 0.28  0 0 0 0 0.30  0 0 0 0.10 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
   html {
@@ -57,24 +57,20 @@
     font-family: var(--font-sans), system-ui, sans-serif;
   }
 
-  /* Stock colour on the body; the texture sits on one fixed layer behind
-     everything, so it never shimmers or repaints on scroll and adds no
-     layout. A faint grey vignette darkens the sheet's edges. */
+  /* Stock colour plus texture on the body, attached to the viewport
+     (background-attachment: fixed), so it never shimmers or repaints on
+     scroll and adds no layout. A faint grey vignette darkens the sheet's
+     edges. iOS Safari ignores "fixed" and scrolls it instead, which is
+     harmless. */
   body {
-    background-color: var(--paper);
     color: var(--body);
-  }
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
+    background-color: var(--paper);
     background-image:
       radial-gradient(ellipse 120% 90% at 50% 40%, transparent 60%, rgba(70, 70, 74, 0.05) 100%),
       var(--fibre),
       var(--grain);
-    background-size: 100% 100%, 520px 520px, 160px 160px;
+    background-size: 100% 100%, 100% 100%, 160px 160px;
+    background-attachment: fixed;
   }
 
   h1,
@@ -147,11 +143,19 @@
     color: var(--red);
   }
 
-  /* Double rule under a masthead, Gazette-style. */
+  /* Ruled label band: a mono caps label between two rules. One box with
+     border-y, so both rules start and end on the same edges, and equal
+     padding with leading 1 so the caps sit centred between them. */
   .rule-double {
     border-top: 1px solid var(--ink);
-    box-shadow: 0 3px 0 -2px var(--ink);
-    padding-top: 4px;
+    border-bottom: 1px solid var(--ink);
+    padding-top: 7px;
+    padding-bottom: 7px;
+    line-height: 1;
+  }
+  .rule-double > *,
+  .rule-double .label-caps {
+    line-height: 1;
   }
 
   /* A short red rule: the one flag-red mark a section gets. */

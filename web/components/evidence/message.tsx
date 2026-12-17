@@ -53,7 +53,9 @@ export function Message({ role, content, streaming, progress, meta }: MessagePro
                   if (!isBlock && UUID_RE.test(text.trim())) {
                     return (
                       <Link
-                        href={`/datasets/${text.trim()}`}
+                        href={`https://open.canada.ca/data/en/dataset/${text.trim()}`}
+        target="_blank"
+        rel="noopener noreferrer"
                         className="border border-hairline bg-white px-1 py-px font-mono text-[0.78em] text-navy hover:border-navy"
                       >
                         {text}

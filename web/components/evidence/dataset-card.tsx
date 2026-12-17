@@ -33,7 +33,9 @@ export function DatasetCard({
       )}
     >
       <Link
-        href={`/datasets/${candidate.package_id}`}
+        href={`https://open.canada.ca/data/en/dataset/${candidate.package_id}`}
+        target="_blank"
+        rel="noopener noreferrer"
         className="group block p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-navy"
       >
         <div className="mb-2 flex items-start justify-between gap-2">

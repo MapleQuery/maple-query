@@ -57,10 +57,10 @@ function Hero() {
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              href="/datasets"
+              href="/politicians"
               className="label-caps inline-flex h-11 items-center border border-ink px-5 text-ink transition-colors hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
             >
-              Browse the corpus
+              See the leaders
             </Link>
           </div>
         </div>

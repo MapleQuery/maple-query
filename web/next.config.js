@@ -20,6 +20,16 @@ if (exposed.length > 0) {
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  // Explorer and Datasets were removed from the UI (2026-12). Old links
+  // land on the home page instead of a 404.
+  async redirects() {
+    return [
+      { source: "/explorer", destination: "/", permanent: true },
+      { source: "/explorer/:path*", destination: "/", permanent: true },
+      { source: "/datasets", destination: "/", permanent: true },
+      { source: "/datasets/:path*", destination: "/", permanent: true },
+    ];
+  },
 };
 
 module.exports = nextConfig;
