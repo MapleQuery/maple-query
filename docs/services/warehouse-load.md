@@ -1,5 +1,10 @@
 # services/warehouse-load
 
+Old warehouse path. `raw.rows` still backs the web explorer and dataset
+browser, but the agent's SQL tools over it are off by default
+(`WHENRICH_AGENT_WAREHOUSE_TOOLS_ENABLED`); federal spending is read from
+`facts.*` instead ([facts-load](facts-load.md)).
+
 Three commands share this package:
 
 - **`warehouse-load documents`** — reads ingest JSONL runlogs and writes rows into `raw.documents` via a MERGE keyed on `document_id`. The catalog loader.

@@ -5,8 +5,8 @@ Status: **built** (2026-12) in [`services/curate`](../services/curate.md)
 and the web app's `/politicians` pages. Runs weekly as the
 `curate-politicians` Cloud Run Job (Mondays 10:00 America/Toronto).
 
-This extends the [people spine](people-spine.md). The spine covers every
-MP for joins across sources. Profiles cover the 14 heads of government
+This is the live politician surface. The [people spine](people-spine.md)
+(every MP, for joins across sources) is designed and in code but dormant. Profiles cover the 14 heads of government
 across all 14 governments, from each government's own disclosures.
 
 ## What a profile is

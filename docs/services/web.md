@@ -84,6 +84,8 @@ carry the visual distinction that separate serif / mono families would.
 - Conversation switcher sidebar (LRU up to 50, backed by
   `mq:conversations:v1:*` in localStorage).
 - SSE events dispatch through `useChatStream` (reducer keyed on event name).
+  While a turn runs, each `tool_started {tool, label}` event shows as a
+  progress line beside the loader ("Searching government websites: …").
 - History is client-supplied per turn; the server owns compaction (5.1 §6).
 - `/chat` (no id) redirects client-side to the most recent conversation or
   spawns a new one.
@@ -137,9 +139,12 @@ user just read, at no second cost.
   `Sources:` line in an export) are named by title, not package UUID. See
   "Dataset titles" below.
 - Every query block carries a **scope** — the datasets it is pinned to,
-  re-sent as `scope_package_ids` on each run. It can come from an accepted
-  suggestion or from the block's own dataset picker (`scope-picker.tsx`,
-  backed by `GET /datasets`); "drop scope" clears it. Scope lives on the
+  re-sent as `scope_package_ids` on each run. It comes from the block's own dataset picker
+  (`scope-picker.tsx`, backed by `GET /datasets`); "drop scope" clears it.
+  The client can also take a scope from an accepted suggestion, but the
+  server no longer emits suggestions, and the best-effort pipeline accepts
+  `scope_package_ids` without using it (scoped turns were deleted with
+  the warehouse-first design). Scope lives on the
   block rather than chaining from a previous block, because blocks are
   reorderable and deletable and a parent→child link breaks silently the
   moment one is moved.

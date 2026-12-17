@@ -1,10 +1,19 @@
 # People spine: one table of politicians to join the record on
 
-Status: **built** (2026-10-08) in [`services/curate`](../services/curate.md):
-people, terms, linked election contributions and MP office expenses.
-Not yet applied or run against the warehouse; the agent's
-`person_record` tool is off until it is.
-The PM's and premiers' own disclosures (all 14 governments) are a separate set of tables: [politician profiles](politician-profiles.md).
+Status: **dormant** (as of 2026-12). The code is in
+[`services/curate`](../services/curate.md) (`curate people`,
+`contributions`, `expenses`) and was built 2026-10-08, but it has never
+run in production: `curated.people` and the other `person_*` tables don't
+exist, and the agent's `person_record` tool is off
+(`WHENRICH_AGENT_PEOPLE_ENABLED`). `curate people` still reads
+openparliament.ca, which is not a government site; the agent's
+Parliament tools now read ourcommons.ca, LEGISinfo and Hansard directly,
+and a revival should too.
+
+The live politician surface is [politician profiles](politician-profiles.md):
+the PM and 13 premiers, from each government's own disclosures. Read
+this doc as the design to start from if every-MP joins are revived.
+
 Phase 2 of "hold politicians accountable". Phase 1, live Parliament
 tools (votes, bills, Hansard), shipped without new infrastructure.
 
