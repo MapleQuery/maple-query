@@ -25,6 +25,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
 import {
   conversations,
@@ -81,16 +82,38 @@ import { NOTEBOOK_FIRST } from "@/lib/workspace";
 import { downloadBlob } from "./download";
 import { citedSources, sourceCitation } from "@/lib/turn-to-block";
 import {
+  acceptProposal,
   answerText,
   beginRerun,
+  clearRerunNotice,
+  countAnswerEdits,
+  dismissRerun,
+  failRerun,
+  finishRerun,
+  INTERRUPTED_MESSAGE,
   isAnswerEdited,
   originalAnswerText,
+  readableRunError,
   restoreOriginalAnswer,
+  settleInterruptedRuns,
   showAnswerVersion,
+  startRerun,
   versionInfo,
   withAnswerText,
+  type AnswerResult,
+  type RerunOutcome,
 } from "@/lib/answer-edit";
-import { EditableAnswer } from "./editable-answer";
+import {
+  EMPTY_HISTORY,
+  isStaleWrite,
+  loadHistory,
+  pushStep,
+  redoStep,
+  saveHistory,
+  undoStep,
+  type History,
+} from "@/lib/notebook-history";
+import { EditableAnswer, useCoarsePointer } from "./editable-answer";
 
 export interface NotebookContainerProps {
   notebookId: string;
@@ -113,7 +136,36 @@ type UpdateBlock = (
   opts?: CommitOptions,
 ) => void;
 
-const MAX_HISTORY = 100;
+/** Set while undo or redo is being applied: blocks that mount then
+ * (a removed block coming back) must not open an editor or take focus. */
+const RestoringContext = React.createContext<React.RefObject<boolean>>({ current: false });
+
+/** Set once the page is going away: a run's stream dies with it, and the
+ * network error that follows is not the run's error. The run is left as
+ * "running" in storage and shown as interrupted on the next load. */
+let pageUnloading = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    pageUnloading = true;
+  });
+  window.addEventListener("beforeunload", () => {
+    pageUnloading = true;
+  });
+  window.addEventListener("pageshow", () => {
+    pageUnloading = false;
+  });
+}
+
+/** Remembered once the reader has edited an answer: the hint goes. */
+const EDIT_HINT_KEY = "mq:hint:answer-edit:v1";
+
+function session(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * A blank block of `kind`, or null when one cannot exist yet. A chart
@@ -136,6 +188,14 @@ function isEditable(el: EventTarget | null): boolean {
   return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
 }
 
+function fieldValue(el: HTMLElement): string {
+  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value : el.innerHTML;
+}
+
+/** Each field's value when it took focus: a field typed in since has
+ * its own undo; one not typed in leaves ⌘Z to the notebook. */
+const valueAtFocus = new WeakMap<HTMLElement, string>();
+
 export function NotebookContainer({ notebookId }: NotebookContainerProps) {
   const router = useRouter();
   const toast = useToast();
@@ -144,22 +204,59 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
   const [index, setIndex] = React.useState(notebooks.list());
   const [titleEditing, setTitleEditing] = React.useState(false);
   const [titleDraft, setTitleDraft] = React.useState("");
+  /** A notebook URL this browser has no notebook for. */
+  const [missing, setMissing] = React.useState(false);
+  /** Another tab saved this notebook after this one loaded it. */
+  const [stale, setStale] = React.useState(false);
+  const staleRef = React.useRef(false);
+  /** `updatedAt` of the save this tab last loaded or wrote. */
+  const baseRef = React.useRef<string | null>(null);
 
-  // Undo: snapshots of the whole notebook. A notebook is small (rows are
-  // shared by reference between snapshots), and whole-document undo is
-  // the one model that is obviously right for every kind of edit.
-  const past = React.useRef<StoredNotebook[]>([]);
-  const future = React.useRef<StoredNotebook[]>([]);
+  // Undo: snapshots of the whole notebook, kept in sessionStorage per
+  // notebook (`lib/notebook-history.ts`) so navigating away or reloading
+  // does not lose them.
+  const hist = React.useRef<History>(EMPTY_HISTORY);
   const lastCoalesce = React.useRef<{ key: string; at: number } | null>(null);
   const [history, setHistory] = React.useState({ canUndo: false, canRedo: false });
+  const restoring = React.useRef(false);
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [flashId, setFlashId] = React.useState<string | null>(null);
+  const [hintSeen, setHintSeen] = React.useState(true);
+  /** The chart just added by hand: it opens with its editor. */
+  const [justAddedChart, setJustAddedChart] = React.useState<string | null>(null);
+  const coarse = useCoarsePointer();
 
+  const syncHistoryState = () =>
+    setHistory({ canUndo: hist.current.past.length > 0, canRedo: hist.current.future.length > 0 });
+
+  // History is written a moment after the last change (typing commits
+  // often), and at once when the page goes away.
+  const saveTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushHistory = React.useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const cur = nbRef.current;
+    if (cur && !staleRef.current) saveHistory(session(), cur.id, hist.current, cur);
+  }, []);
+  const scheduleHistorySave = React.useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(flushHistory, 300);
+  }, [flushHistory]);
   React.useEffect(() => {
+    window.addEventListener("pagehide", flushHistory);
+    return () => {
+      window.removeEventListener("pagehide", flushHistory);
+      flushHistory();
+    };
+  }, [flushHistory, notebookId]);
+
+  const load = React.useCallback(() => {
     const stored = notebooks.load(notebookId);
-    // Notebooks live in localStorage, which only exists after mount.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIndex(notebooks.list());
-    past.current = [];
-    future.current = [];
+    staleRef.current = false;
+    setStale(false);
+    setSelectedId(null);
+    const params = new URLSearchParams(window.location.search);
     let next: StoredNotebook;
     if (stored) {
       // Charts used to be a field on a query block. Converting on load
@@ -168,66 +265,191 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
       // touching "last edited".
       const migrated = migrateInlineCharts(stored);
       if (migrated !== stored) notebooks.save(migrated);
+      baseRef.current = migrated.updatedAt;
+      hist.current = loadHistory(session(), notebookId, migrated);
       next = settleInterruptedRuns(migrated);
-    } else {
+      setMissing(false);
+    } else if (params.has("new")) {
       const now = new Date().toISOString();
+      baseRef.current = null;
+      hist.current = EMPTY_HISTORY;
       next = { id: notebookId, title: "Untitled notebook", createdAt: now, updatedAt: now, blocks: [] };
+      setMissing(false);
+    } else {
+      // Notebooks live in this browser's storage: a link to one made
+      // elsewhere opens nothing. Say so instead of a blank notebook.
+      nbRef.current = null;
+      setNb(null);
+      setMissing(true);
+      return;
     }
     nbRef.current = next;
     setNb(next);
-    setHistory({ canUndo: false, canRedo: false });
+    syncHistoryState();
+    // "Open in notebook" lands here with the block it added: scroll to
+    // it and flash it once.
+    const focus = params.get("focus");
+    if (focus && next.blocks.some((b) => b.id === focus)) {
+      setSelectedId(focus);
+      setFlashId(focus);
+      requestAnimationFrame(() =>
+        document.getElementById(`block-${focus}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
+      setTimeout(() => setFlashId(null), 1800);
+      params.delete("focus");
+      const q = params.toString();
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${q ? `?${q}` : ""}`);
+    }
   }, [notebookId]);
 
-  const commit = React.useCallback((next: StoredNotebook, opts: CommitOptions = {}) => {
-    const prev = nbRef.current;
-    if (prev && opts.history !== false) {
-      const now = Date.now();
-      const same =
-        opts.coalesce && lastCoalesce.current?.key === opts.coalesce && now - lastCoalesce.current.at < 1000;
-      if (!same) {
-        past.current = [...past.current.slice(-(MAX_HISTORY - 1)), prev];
-        future.current = [];
-      }
-      lastCoalesce.current = opts.coalesce ? { key: opts.coalesce, at: now } : null;
-    }
-    const stamped = { ...next, updatedAt: new Date().toISOString() };
-    nbRef.current = stamped;
-    setNb(stamped);
-    notebooks.save(stamped);
-    setIndex(notebooks.list());
-    setHistory({ canUndo: past.current.length > 0, canRedo: future.current.length > 0 });
-  }, []);
-
-  const undo = React.useCallback(() => {
-    const prev = past.current.pop();
-    const cur = nbRef.current;
-    if (!prev || !cur) return;
-    future.current.push(cur);
-    lastCoalesce.current = null;
-    commit(prev, { history: false });
-  }, [commit]);
-
-  const redo = React.useCallback(() => {
-    const next = future.current.pop();
-    const cur = nbRef.current;
-    if (!next || !cur) return;
-    past.current.push(cur);
-    lastCoalesce.current = null;
-    commit(next, { history: false });
-  }, [commit]);
-
-  // ⌘Z / ⇧⌘Z (Ctrl on other platforms) — except inside a text field,
-  // where the browser's own undo for that field is what people expect.
   React.useEffect(() => {
+    // Notebooks live in localStorage, which only exists after mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+    try {
+      setHintSeen(window.localStorage.getItem(EDIT_HINT_KEY) === "1");
+    } catch {
+      setHintSeen(true);
+    }
+  }, [load]);
+
+  // Another tab saving this notebook: this one is out of date, and must
+  // not write over the newer save.
+  React.useEffect(() => {
+    const key = notebooks.storageKey(notebookId);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== key || !e.newValue) return;
+      try {
+        const theirs = JSON.parse(e.newValue) as StoredNotebook;
+        if (isStaleWrite(baseRef.current, theirs)) {
+          staleRef.current = true;
+          setStale(true);
+        }
+      } catch {
+        /* unreadable: the next save's check decides */
+      }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [notebookId]);
+
+  const commit = React.useCallback(
+    (next: StoredNotebook, opts: CommitOptions = {}) => {
+      if (staleRef.current) return;
+      const prev = nbRef.current;
+      // The check that never lets an out-of-date tab overwrite a newer
+      // save, even before the other tab's storage event arrives.
+      if (isStaleWrite(baseRef.current, notebooks.load(next.id))) {
+        staleRef.current = true;
+        setStale(true);
+        return;
+      }
+      if (prev && opts.history !== false) {
+        const now = Date.now();
+        const same =
+          opts.coalesce && lastCoalesce.current?.key === opts.coalesce && now - lastCoalesce.current.at < 1000;
+        if (!same) hist.current = pushStep(hist.current, prev);
+        lastCoalesce.current = opts.coalesce ? { key: opts.coalesce, at: now } : null;
+      }
+      const stamped = { ...next, updatedAt: new Date().toISOString() };
+      nbRef.current = stamped;
+      setNb(stamped);
+      if (notebooks.save(stamped)) baseRef.current = stamped.updatedAt;
+      setIndex(notebooks.list());
+      syncHistoryState();
+      scheduleHistorySave();
+    },
+    [scheduleHistorySave],
+  );
+
+  const travel = React.useCallback(
+    (step: typeof undoStep) => {
+      const cur = nbRef.current;
+      if (!cur || staleRef.current) return;
+      const moved = step(hist.current, cur);
+      if (!moved) return;
+      hist.current = moved.history;
+      lastCoalesce.current = null;
+      // Whatever mounts while this applies (a block coming back) stays
+      // closed: undo must not open editors or move focus.
+      restoring.current = true;
+      setJustAddedChart(null);
+      commit(moved.to, { history: false });
+      setTimeout(() => {
+        restoring.current = false;
+      }, 0);
+    },
+    [commit],
+  );
+  const undo = React.useCallback(() => travel(undoStep), [travel]);
+  const redo = React.useCallback(() => travel(redoStep), [travel]);
+
+  /** A toast whose Undo button undoes the change just made, and only
+   * that: if anything was changed after it, it says so instead. */
+  const undoToast = React.useCallback(
+    (text: string) => {
+      const top = hist.current.past[hist.current.past.length - 1];
+      toast.show(text, "info", {
+        label: "Undo",
+        onClick: () => {
+          if (hist.current.past[hist.current.past.length - 1] === top) undo();
+          else toast.show("Changes came after this one. Use Undo at the top of the notebook.", "info");
+        },
+      });
+    },
+    [toast, undo],
+  );
+
+  // ⌘Z / ⇧⌘Z (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y elsewhere). Inside a text
+  // field that has been typed in, the field's own undo comes first;
+  // otherwise the notebook's, so redo keeps working once focus lands in
+  // a field.
+  React.useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      if (isEditable(e.target)) valueAtFocus.set(e.target as HTMLElement, fieldValue(e.target as HTMLElement));
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z" || isEditable(e.target)) return;
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const k = e.key.toLowerCase();
+      const isRedo = (k === "z" && e.shiftKey) || (k === "y" && e.ctrlKey && !e.metaKey);
+      if (k !== "z" && !isRedo) return;
+      if (isEditable(e.target)) {
+        const el = e.target as HTMLElement;
+        const before = valueAtFocus.get(el);
+        if (before === undefined || before !== fieldValue(el)) return;
+      }
       e.preventDefault();
-      if (e.shiftKey) redo();
+      if (isRedo) redo();
       else undo();
     };
+    document.addEventListener("focusin", onFocusIn);
     document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [undo, redo]);
+
+  // Selection: a click or tap outside every block clears it.
+  React.useEffect(() => {
+    if (!selectedId) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest?.("[data-notebook-block]") && !t?.closest?.("[role=status]")) setSelectedId(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [selectedId]);
+
+  const markEdited = React.useCallback(() => {
+    if (hintSeen) return;
+    setHintSeen(true);
+    try {
+      window.localStorage.setItem(EDIT_HINT_KEY, "1");
+    } catch {
+      /* the hint shows again next time; harmless */
+    }
+  }, [hintSeen]);
 
   const updateBlock: UpdateBlock = React.useCallback(
     (blockId, mutator, opts) => {
@@ -290,8 +512,6 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     setBlocks(blocks, { history: false });
   };
 
-  /** The chart just added by hand: it opens with its editor. */
-  const [justAddedChart, setJustAddedChart] = React.useState<string | null>(null);
 
   /**
    * A new chart of one table, already drawn with the best default, with
@@ -350,7 +570,8 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     const cur = nbRef.current;
     if (!cur) return;
     setBlocks(cur.blocks.filter((b) => b.id !== blockId));
-    toast.show("Block removed. Undo with ⌘Z.", "info");
+    if (selectedId === blockId) setSelectedId(null);
+    undoToast("Block removed");
   };
 
   /** A copy of the block just below it. A question keeps its answer,
@@ -370,6 +591,8 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
             autoRun: undefined,
             // A copy of a question mid-run has no stream feeding it.
             ...(original.state === "running" ? { state: "idle" as const } : {}),
+            rerun: undefined,
+            rerunNotice: undefined,
           }
         : { ...original, id: uuid() };
     const blocks = [...cur.blocks];
@@ -394,7 +617,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
   const handleDeleteNotebook = (id: string) => {
     notebooks.remove(id);
     setIndex(notebooks.list());
-    if (id === notebookId) router.push(`/notebook/${uuid()}`);
+    if (id === notebookId) router.push(`/notebook/${uuid()}?new=1`);
   };
 
   const exportAs = async (format: "md" | "pdf" | "docx") => {
@@ -418,7 +641,15 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
   const [dragId, setDragId] = React.useState<string | null>(null);
   const [dropAt, setDropAt] = React.useState<number | null>(null);
 
+  /** What a finished re-run did, said once as a toast. */
+  const onRerunSettled = (outcome: RerunOutcome) => {
+    if (outcome === "new") undoToast("New answer added. Your earlier answer is kept.");
+    else if (outcome === "proposed") toast.show("New answer ready to compare. Your edited answer is unchanged.", "info");
+  };
+
+  if (missing) return <NotebookMissing />;
   if (!nb) return null;
+  const firstAnswerId = nb.blocks.find((b) => b.type === "query" && b.state === "done" && b.result)?.id;
 
   const hiddenCount = hiddenBlockCount(nb);
   const exportableCount = nb.blocks.length - hiddenCount;
@@ -431,7 +662,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
       <aside className="hidden w-60 shrink-0 flex-col border-r border-hairline bg-surface-soft/50 lg:flex">
         <div className="p-3">
           <Link
-            href={`/notebook/${uuid()}`}
+            href={`/notebook/${uuid()}?new=1`}
             className="flex w-full items-center justify-center gap-2 border border-ink bg-white px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ink transition-colors hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
           >
             <Plus className="h-3.5 w-3.5" /> New notebook
@@ -474,17 +705,31 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         {/* Sticky document bar: undo, export. */}
-        <div className="sticky top-0 z-20 border-b border-hairline bg-canvas/90 backdrop-blur">
+        <div className="sticky top-0 z-40 border-b border-hairline bg-canvas/90 backdrop-blur">
+          {stale && (
+            <div role="alert" className="border-b border-hairline bg-amber/10 px-4 py-2 md:px-6">
+              <p className="mx-auto flex w-full max-w-4xl flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink">
+                This notebook changed in another tab. Changes here are not being saved.
+                <button
+                  type="button"
+                  onClick={load}
+                  className="min-h-8 border border-ink bg-white px-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-ink hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy [@media(pointer:coarse)]:min-h-11"
+                >
+                  Reload
+                </button>
+              </p>
+            </div>
+          )}
           <div className="mx-auto flex w-full max-w-4xl items-center gap-2 px-4 py-2 md:px-6">
             <p className="label-caps min-w-0 flex-1 truncate text-[10px] text-muted">
               {nb.blocks.length} block{nb.blocks.length === 1 ? "" : "s"}
               {hiddenCount > 0 && ` · ${hiddenCount} not exported`}
               <span className="hidden sm:inline"> · edited {new Date(nb.updatedAt).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })}</span>
             </p>
-            <IconButton label={`Undo (${mod}Z)`} disabled={!history.canUndo} onClick={undo} keys="Meta+Z">
+            <IconButton label={coarse ? "Undo" : `Undo (${mod}Z)`} disabled={!history.canUndo} onClick={undo} keys="Meta+Z">
               <Undo2 className="h-4 w-4" />
             </IconButton>
-            <IconButton label={`Redo (${mod}⇧Z)`} disabled={!history.canRedo} onClick={redo} keys="Meta+Shift+Z">
+            <IconButton label={coarse ? "Redo" : `Redo (${mod}⇧Z)`} disabled={!history.canRedo} onClick={redo} keys="Meta+Shift+Z">
               <Redo2 className="h-4 w-4" />
             </IconButton>
             <ExportMenu
@@ -498,6 +743,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
 
         <div className="mx-auto w-full max-w-4xl flex-1 px-3 pb-16 pt-6 md:px-6 md:pt-10">
           {/* The sheet: the document as it will be exported. */}
+          <RestoringContext.Provider value={restoring}>
           <article className="border border-hairline bg-white px-4 py-8 sm:px-10 md:px-14 md:py-12">
             <header className="mb-8">
               <div className="rule-double mb-6 flex items-center justify-between gap-4">
@@ -512,15 +758,17 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                   value={titleDraft}
                   aria-label="Notebook title"
                   onChange={(e) => setTitleDraft(e.target.value)}
-                  onBlur={() => {
+                  onBlur={(e) => {
                     setTitleEditing(false);
+                    if (e.currentTarget.dataset.cancelled) return;
                     if (titleDraft.trim() && titleDraft !== nb.title) commit({ ...nb, title: titleDraft.trim() });
                   }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                     if (e.key === "Escape") {
+                      e.currentTarget.dataset.cancelled = "1";
                       setTitleDraft(nb.title);
-                      setTitleEditing(false);
+                      e.currentTarget.blur();
                     }
                   }}
                   className="w-full border-b border-hairline bg-transparent font-sans text-3xl font-light tracking-[-0.015em] text-ink focus:border-navy focus:outline-none md:text-[40px] md:leading-tight"
@@ -570,6 +818,13 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                       blocks={nb.blocks}
                       index={i}
                       count={nb.blocks.length}
+                      selected={selectedId === b.id}
+                      flash={flashId === b.id}
+                      onSelect={() => setSelectedId(b.id)}
+                      editHint={!hintSeen && b.id === firstAnswerId ? (coarse ? "Tap" : "Click") : null}
+                      onAnswerEdited={markEdited}
+                      onRerunSettled={onRerunSettled}
+                      undoToast={undoToast}
                       dragging={dragId === b.id}
                       onMove={(target) => moveBlockTo(b.id, target)}
                       onRemove={() => removeBlock(b.id)}
@@ -602,29 +857,13 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
               </div>
             )}
           </article>
+          </RestoringContext.Provider>
 
           {NOTEBOOK_FIRST && nb.blocks.length > 0 && <AskBar onAsk={ask} />}
         </div>
       </div>
     </div>
   );
-}
-
-/**
- * A run cut off by a reload has no stream left to finish it. Shown as
- * an error (with its earlier answers one click away) rather than a
- * spinner that never stops. Not written back: the next edit saves it.
- */
-function settleInterruptedRuns(nb: StoredNotebook): StoredNotebook {
-  if (!nb.blocks.some((b) => b.type === "query" && b.state === "running")) return nb;
-  return {
-    ...nb,
-    blocks: nb.blocks.map((b) =>
-      b.type === "query" && b.state === "running"
-        ? { ...b, state: "error", errorMessage: "This run was interrupted before it finished." }
-        : b,
-    ),
-  };
 }
 
 /** A question as a notebook title: whole words, at most ~60 characters. */
@@ -915,11 +1154,25 @@ function TableLabel({ table }: { table: NotebookTable }) {
   );
 }
 
+/** Touch targets: at least 44px on a coarse pointer. */
+const TOUCH = "[@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11";
+
+/** What a tap on an unselected block must not do on its first touch:
+ * open an editor or place a caret. Links and buttons still work. */
+const EDIT_TARGET = '[contenteditable="plaintext-only"], [contenteditable="true"], textarea, input, [data-edit-trigger]';
+
 function NotebookBlock({
   block,
   blocks,
   index,
   count,
+  selected,
+  flash,
+  onSelect,
+  editHint,
+  onAnswerEdited,
+  onRerunSettled,
+  undoToast,
   dragging,
   onMove,
   onRemove,
@@ -937,6 +1190,16 @@ function NotebookBlock({
   blocks: StoredNotebookBlock[];
   index: number;
   count: number;
+  /** The block whose toolbar is showing. */
+  selected: boolean;
+  /** Just added from chat: highlighted once. */
+  flash: boolean;
+  onSelect: () => void;
+  /** "Click" / "Tap" for the one-time editing hint, or null. */
+  editHint: "Click" | "Tap" | null;
+  onAnswerEdited: () => void;
+  onRerunSettled: (outcome: RerunOutcome) => void;
+  undoToast: (text: string) => void;
   dragging: boolean;
   onMove: (target: number) => void;
   onRemove: () => void;
@@ -951,23 +1214,55 @@ function NotebookBlock({
   onDragOverHalf: (after: boolean) => void;
 }) {
   const label = block.type === "chart" ? "Chart" : block.type === "prose" ? "Text" : "Question";
-  // On a touch screen there is no hover, so a block's controls appear
-  // when it is tapped and go away when something else is. Showing every
-  // block's controls at once made a phone notebook mostly knobs and gaps.
+  // Selection, not hover, shows a block's toolbar: click or tap a block
+  // (or move focus into it) and its controls appear; hidden controls
+  // take no clicks. On touch the first tap selects and the second
+  // edits, so scrolling past a block never drops a caret into it.
   const ref = React.useRef<HTMLElement>(null);
-  const [active, setActive] = React.useState(false);
+  const live = React.useRef({ selected, onSelect });
   React.useEffect(() => {
-    if (!active) return;
-    const onDown = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setActive(false);
+    live.current = { selected, onSelect };
+  });
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let start: { x: number; y: number } | null = null;
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      start = t ? { x: t.clientX, y: t.clientY } : null;
     };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [active]);
+    const onEnd = (e: TouchEvent) => {
+      const t = e.changedTouches[0];
+      if (live.current.selected || !start || !t) return;
+      if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return;
+      const target = e.target as HTMLElement;
+      if (!target.closest?.(EDIT_TARGET) || target.closest?.("[data-md-skip]")) {
+        live.current.onSelect();
+        return;
+      }
+      // Cancels the click (and the focus) this tap would make.
+      e.preventDefault();
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body && !el.contains(active)) active.blur();
+      live.current.onSelect();
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchend", onEnd, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchend", onEnd);
+    };
+  }, []);
   return (
     <section
       ref={ref}
-      onPointerDown={() => setActive(true)}
+      data-notebook-block
+      onPointerDown={(e) => {
+        if (e.pointerType !== "touch" && !selected) onSelect();
+      }}
+      onFocus={() => {
+        if (!selected) onSelect();
+      }}
       id={`block-${block.id}`}
       tabIndex={-1}
       aria-label={`${label} block ${index + 1} of ${count}`}
@@ -988,15 +1283,26 @@ function NotebookBlock({
         onDragOverHalf(e.clientY > rect.top + rect.height / 2);
       }}
       className={cn(
-        "group relative -mx-3 px-3 py-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-navy sm:-mx-5 sm:px-5",
-        "hover:bg-surface-soft/30 focus-within:bg-surface-soft/30",
+        "group relative -mx-3 px-3 py-3 outline-none transition-[background-color,box-shadow] duration-300 focus-visible:ring-2 focus-visible:ring-navy sm:-mx-5 sm:px-5",
+        // Pointer: a hairline frame on hover says "this is one piece".
+        "[@media(hover:hover)]:hover:shadow-[0_0_0_1px_rgba(26,26,26,0.14)]",
+        selected && "is-active shadow-[0_0_0_1px_rgba(31,68,112,0.45)] [@media(hover:hover)]:hover:shadow-[0_0_0_1px_rgba(31,68,112,0.45)]",
+        flash && "bg-amber/10",
         block.hidden && "border border-dashed border-hairline",
         dragging && "opacity-40",
-        active && "is-active",
       )}
     >
-      <div className="absolute -top-3 right-2 z-10 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-[.is-active]:opacity-100">
-        <div className="flex items-center gap-0.5 border border-hairline bg-white p-0.5 shadow-sm">
+      <div
+        className={cn(
+          // Above the chart's own floating toolbar (z-20), which used to
+          // sit over "Move up" and take its clicks.
+          "absolute -top-4 right-2 z-30 flex transition-opacity",
+          selected
+            ? "opacity-100"
+            : "pointer-events-none opacity-0 focus-within:pointer-events-auto focus-within:opacity-100",
+        )}
+      >
+        <div role="toolbar" aria-label={`${label} block`} className="flex items-center gap-0.5 border border-hairline bg-white p-0.5 shadow-sm">
           <span
             draggable
             onDragStart={(e) => {
@@ -1006,7 +1312,7 @@ function NotebookBlock({
             }}
             onDragEnd={onDragEnd}
             title="Drag to move (or Alt+↑ / Alt+↓)"
-            className="cursor-grab p-1 text-muted hover:bg-surface-soft hover:text-ink active:cursor-grabbing"
+            className="hidden cursor-grab p-1 text-muted hover:bg-surface-soft hover:text-ink active:cursor-grabbing [@media(hover:hover)]:inline-flex"
           >
             <GripVertical className="h-3.5 w-3.5" />
           </span>
@@ -1044,9 +1350,11 @@ function NotebookBlock({
             onChangeSource={(sourceBlockId, datasetId) =>
               onUpdate(block.id, (b) => (b.type === "chart" ? { ...b, sourceBlockId, datasetId } : b))
             }
-            onChangeOverrides={(overrides, opts) =>
-              onUpdate(block.id, (b) => (b.type === "chart" ? { ...b, overrides } : b), opts)
-            }
+            onChangeOverrides={(overrides, opts) => {
+              const wasCustom = Object.keys(block.overrides ?? {}).length > 0;
+              onUpdate(block.id, (b) => (b.type === "chart" ? { ...b, overrides } : b), opts);
+              if (wasCustom && Object.keys(overrides ?? {}).length === 0) undoToast("Chart reset to the automatic chart");
+            }}
             startEditing={startEditing}
           />
         ) : (
@@ -1055,6 +1363,10 @@ function NotebookBlock({
             onUpdate={onUpdate}
             onAddChart={onAddChart}
             onRunFinished={onRunFinished}
+            editHint={editHint}
+            onAnswerEdited={onAnswerEdited}
+            onRerunSettled={onRerunSettled}
+            undoToast={undoToast}
           />
         )}
       </div>
@@ -1091,7 +1403,8 @@ function ActionButton({
       aria-label={label}
       aria-pressed={pressed}
       className={cn(
-        " p-1 text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30",
+        "inline-flex items-center justify-center p-1 text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30",
+        TOUCH,
         danger ? "hover:bg-error/10 hover:text-error" : "hover:bg-surface-soft hover:text-ink",
         pressed && "text-navy",
       )}
@@ -1101,8 +1414,43 @@ function ActionButton({
   );
 }
 
+/** A notebook URL this browser has no notebook for. */
+function NotebookMissing() {
+  return (
+    <div className="mx-auto flex h-[calc(100vh-4rem)] max-w-xl flex-col justify-center px-6">
+      <article className="border border-hairline bg-white px-6 py-10 md:px-10">
+        <p className="label-caps text-[10px] text-muted">Notebook</p>
+        <h1 className="mt-3 font-sans text-2xl font-light leading-tight tracking-[-0.01em] text-ink md:text-3xl">
+          This notebook is saved on the device that made it.
+        </h1>
+        <p className="mt-3 text-[15px] leading-relaxed text-body">
+          Notebooks live in the browser they were made in, so a link to one opens nothing anywhere else. Ask the
+          sender for the PDF.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Link
+            href="/notebook"
+            className="inline-flex min-h-9 items-center border border-ink bg-white px-3 font-mono text-[11px] uppercase tracking-[0.12em] text-ink hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy [@media(pointer:coarse)]:min-h-11"
+          >
+            Your notebooks
+          </Link>
+          <Link
+            href={`/notebook/${uuid()}?new=1`}
+            className="inline-flex min-h-9 items-center bg-coral px-3 font-mono text-[11px] uppercase tracking-[0.12em] text-white hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy [@media(pointer:coarse)]:min-h-11"
+          >
+            New notebook
+          </Link>
+        </div>
+      </article>
+    </div>
+  );
+}
+
 function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUpdate: UpdateBlock }) {
-  const [editing, setEditing] = React.useState(block.markdown === "");
+  const restoring = React.useContext(RestoringContext);
+  const [editing, setEditing] = React.useState(() => block.markdown === "" && !restoring.current);
+  // The text when editing began: Esc puts it back.
+  const atFocus = React.useRef<string | null>(null);
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
   const [selection, setSelection] = React.useState<Selection>({ start: 0, end: 0 });
 
@@ -1132,6 +1480,9 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
         ref={textareaRef}
         autoFocus
         value={block.markdown}
+        onFocus={() => {
+          if (atFocus.current === null) atFocus.current = block.markdown;
+        }}
         onChange={(e) => {
           onUpdate(block.id, (b) => (b.type === "prose" ? { ...b, markdown: e.target.value } : b), {
             coalesce: `prose:${block.id}`,
@@ -1142,8 +1493,17 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
         onKeyUp={trackSelection}
         onKeyDown={(e) => {
           if (e.key === "Escape") {
+            // Esc cancels: the text goes back to what it was when
+            // editing began. Leaving any other way keeps the edit.
             e.preventDefault();
-            e.currentTarget.blur();
+            const was = atFocus.current;
+            if (was !== null && was !== block.markdown) {
+              onUpdate(block.id, (b) => (b.type === "prose" ? { ...b, markdown: was } : b), {
+                coalesce: `prose:${block.id}`,
+              });
+            }
+            atFocus.current = null;
+            setEditing(false);
           }
         }}
         onClick={trackSelection}
@@ -1152,6 +1512,7 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
         onBlur={(e) => {
           const next = e.relatedTarget as Node | null;
           if (next && e.currentTarget.closest("section")?.contains(next)) return;
+          atFocus.current = null;
           setEditing(false);
         }}
         rows={5}
@@ -1160,7 +1521,12 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
       />
     </div>
   ) : (
-    <button type="button" onClick={() => setEditing(true)} className="prose-body block w-full text-left text-[15px] leading-relaxed text-body">
+    <button
+      type="button"
+      data-edit-trigger
+      onClick={() => setEditing(true)}
+      className="prose-body -mx-1.5 block w-[calc(100%+0.75rem)] cursor-text px-1.5 text-left text-[15px] leading-relaxed text-body transition-colors [@media(hover:hover)]:hover:bg-surface-soft/60"
+    >
       {block.markdown.trim() ? (
         <ReactMarkdown remarkPlugins={proseRemarkPlugins} rehypePlugins={proseRehypePlugins} components={proseComponents}>
           {block.markdown}
@@ -1172,24 +1538,162 @@ function ProseBlock({ block, onUpdate }: { block: StoredNotebookBlockProse; onUp
   );
 }
 
+/** A run's stream, parsed into the result a question block keeps. */
+function streamAnswer(
+  block: StoredNotebookBlockQuery,
+  question: string,
+  on: {
+    progress: (label: string) => void;
+    text: (soFar: string) => void;
+    done: (result: AnswerResult) => void;
+    error: (message: string) => void;
+  },
+): Promise<void> {
+  let sql = "";
+  let result = EMPTY_RESULT_ROWS;
+  const pkgTitles: Record<string, string> = {};
+  let localAssistantText = "";
+  const sources: StoredSource[] = [];
+  const frames: SourceFrame[] = [];
+  const sqlFrames: SqlFrame[] = [];
+  // A stream that dies with the page is an interruption, settled on the
+  // next load; not an error to save.
+  const fail = (message: string) => {
+    if (!pageUnloading) on.error(message);
+  };
+  return streamChat(
+    // The dataset scope this block may carry from older notebooks is
+    // no longer sent: the agent pipeline ignores it.
+    { conversation_id: block.conversationId, question, history: [] },
+    {
+      onEvent: (event) => {
+        switch (event.name) {
+          case "datasets_ranked":
+            rememberDatasetTitles(event.payload.candidates);
+            for (const c of event.payload.candidates) {
+              const t = c.title?.trim();
+              if (t) pkgTitles[c.package_id] = t;
+            }
+            break;
+          case "tool_started":
+            on.progress(event.payload.label);
+            break;
+          case "sql_guarded":
+            if (event.payload.accepted) sql = event.payload.sql_final;
+            break;
+          case "sql_executed":
+            if (result.rows.length > 0 && sql) sqlFrames.push({ sql, rows: result.rows });
+            result = seedPreviewRows(event.payload.sample_rows);
+            break;
+          case "source_data":
+            if (!sources.some((x) => x.tableId === event.payload.table_id)) {
+              sources.push({
+                tableId: event.payload.table_id,
+                title: event.payload.title,
+                url: event.payload.url,
+                source: event.payload.source,
+              });
+            }
+            frames.push({
+              source: event.payload.source,
+              tableId: event.payload.table_id,
+              title: event.payload.title,
+              url: event.payload.url,
+              request: event.payload.request,
+              rows: event.payload.rows,
+            });
+            result = {
+              rows: event.payload.source === "statcan" ? pivotSourceRows(event.payload.rows) : event.payload.rows,
+              ownerCallId: `${event.payload.source}:${event.payload.table_id}`,
+            };
+            break;
+          case "tool_result": {
+            const coverage = event.payload.coverage;
+            const target = [...frames].reverse().find((f) => !f.coverage);
+            if (coverage && target) target.coverage = coverage;
+            break;
+          }
+          case "rows":
+            result = mergeRowsFrame(result, event.payload);
+            break;
+          case "message_delta":
+            localAssistantText += event.payload.delta;
+            on.text(localAssistantText);
+            break;
+        }
+      },
+      onDone: () => {
+        // Cite what the answer cites, not every candidate the search
+        // ranked.
+        const packageIds = citedPackageIds(localAssistantText);
+        const packageTitles: Record<string, string> = {};
+        for (const id of packageIds) if (pkgTitles[id]) packageTitles[id] = pkgTitles[id];
+        if (sql && result.rows.length > 0 && !sqlFrames.some((f) => f.rows === result.rows)) {
+          sqlFrames.push({ sql, rows: result.rows });
+        }
+        const datasets = datasetsFromFrames(frames, sqlFrames);
+        const last = datasets[datasets.length - 1];
+        on.done({
+          assistantText: localAssistantText,
+          sql,
+          rows: last?.rows ?? result.rows,
+          packageIds,
+          packageTitles,
+          sources,
+          datasets,
+        });
+      },
+      onError: (err) => fail(err.message),
+    },
+    new AbortController().signal,
+  ).catch((err) => fail((err as Error).message));
+}
+
+const SMALL_BTN = cn(
+  "inline-flex min-h-7 items-center gap-1 px-1.5 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy",
+  TOUCH,
+);
+const MONO_BTN = cn(
+  "inline-flex min-h-8 items-center gap-1.5 border px-2.5 font-mono text-[11px] font-medium uppercase tracking-[0.1em] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy",
+  TOUCH,
+);
+
 function QueryBlock({
   block,
   onUpdate,
   onAddChart,
   onRunFinished,
+  editHint,
+  onAnswerEdited,
+  onRerunSettled,
+  undoToast,
 }: {
   block: StoredNotebookBlockQuery;
   onUpdate: UpdateBlock;
   onAddChart: (sourceBlockId: string, datasetId?: string) => void;
   onRunFinished: (blockId: string) => void;
+  editHint: "Click" | "Tap" | null;
+  onAnswerEdited: () => void;
+  onRerunSettled: (outcome: RerunOutcome) => void;
+  undoToast: (text: string) => void;
 }) {
+  const restoring = React.useContext(RestoringContext);
   const [draft, setDraft] = React.useState(block.question);
-  const [editing, setEditing] = React.useState(!block.result && block.state !== "running" && !block.autoRun);
+  const [editing, setEditing] = React.useState(
+    () => !block.result && block.state === "idle" && !block.autoRun && !restoring.current,
+  );
   const [assistantText, setAssistantText] = React.useState("");
   const [progress, setProgress] = React.useState("");
   const [showData, setShowData] = React.useState(false);
+  const [comparing, setComparing] = React.useState(false);
 
-  React.useEffect(() => setDraft(block.question), [block.question]);
+  // The draft follows the question when it changes from outside (undo,
+  // another answer shown).
+  const [draftFor, setDraftFor] = React.useState(block.question);
+  if (draftFor !== block.question) {
+    setDraftFor(block.question);
+    setDraft(block.question);
+  }
 
   const rows = block.result?.rows ?? [];
   const chartable = rows.length >= 2 && Object.keys(rows[0] ?? {}).length >= 2;
@@ -1198,36 +1702,57 @@ function QueryBlock({
   const referencedIds = React.useMemo(() => titleIds ?? [], [titleIds]);
   const titles = useDatasetTitles(referencedIds, block.result?.packageTitles);
 
+  const update = (patch: (b: StoredNotebookBlockQuery) => StoredNotebookBlockQuery, opts?: CommitOptions) =>
+    onUpdate(block.id, (b) => (b.type === "query" ? patch(b) : b), opts);
+
   const run = async (questionArg?: string) => {
     const question = (questionArg ?? draft).trim();
     if (!question) return;
     setEditing(false);
     setAssistantText("");
     setProgress("");
-    let sql = "";
-    let result = EMPTY_RESULT_ROWS;
-    const pkgTitles: Record<string, string> = {};
-    let localAssistantText = "";
-    const sources: StoredSource[] = [];
-    const frames: SourceFrame[] = [];
-    const sqlFrames: SqlFrame[] = [];
+    setComparing(false);
 
-    // Re-running keeps the answer on screen, with its edits, as an
-    // earlier version (`beginRerun`), and is one undo step: undo puts the
-    // answer back exactly as it was. A first run (nothing to keep) is not
-    // a step, unless the question changed. The run's progress and result
-    // are never steps: undoing to "running" would strand the block.
-    const keepsAnswer = Boolean(block.result) || question !== block.question;
-    onUpdate(block.id, (b) => (b.type === "query" ? beginRerun(b, question) : b), keepsAnswer ? undefined : { history: false });
-    // Only the run that is still current may write its result: after an
-    // undo mid-run the block is no longer running, and the late answer
-    // must not land on top of the restored one.
+    if (block.result && block.state === "done") {
+      // Asking again with an answer on screen: the answer stays where it
+      // is and the reply runs beside it (`startRerun`). One undo step,
+      // which takes back the re-run and whatever it led to.
+      const id = uuid();
+      update((b) => startRerun(b, question, id));
+      await streamAnswer(block, question, {
+        progress: setProgress,
+        text: setAssistantText,
+        done: (result) => {
+          let outcome: RerunOutcome = "stale";
+          update(
+            (b) => {
+              const r = finishRerun(b, id, result);
+              outcome = r.outcome;
+              return r.block;
+            },
+            { history: false },
+          );
+          if (outcome !== "stale") onRerunSettled(outcome);
+        },
+        error: (message) => update((b) => failRerun(b, id, message), { history: false }),
+      });
+      return;
+    }
+
+    // First run, or a run after a failure: nothing to keep, so it runs
+    // in place. A step only when the question changed. Only the run that
+    // is still current may write its result: after an undo mid-run the
+    // block is no longer running, and the late answer must not land.
+    onUpdate(
+      block.id,
+      (b) => (b.type === "query" ? beginRerun(b, question) : b),
+      question !== block.question ? undefined : { history: false },
+    );
     const settle = (patch: (b: StoredNotebookBlockQuery) => StoredNotebookBlockQuery): boolean => {
       let applied = false;
-      onUpdate(
-        block.id,
+      update(
         (b) => {
-          if (b.type !== "query" || b.state !== "running") return b;
+          if (b.state !== "running") return b;
           applied = true;
           return patch(b);
         },
@@ -1235,104 +1760,14 @@ function QueryBlock({
       );
       return applied;
     };
-
-    try {
-      await streamChat(
-        // The dataset scope this block may carry from older notebooks is
-        // no longer sent: the agent pipeline ignores it.
-        { conversation_id: block.conversationId, question, history: [] },
-        {
-          onEvent: (event) => {
-            switch (event.name) {
-              case "datasets_ranked":
-                rememberDatasetTitles(event.payload.candidates);
-                for (const c of event.payload.candidates) {
-                  const t = c.title?.trim();
-                  if (t) pkgTitles[c.package_id] = t;
-                }
-                break;
-              case "tool_started":
-                setProgress(event.payload.label);
-                break;
-              case "sql_guarded":
-                if (event.payload.accepted) sql = event.payload.sql_final;
-                break;
-              case "sql_executed":
-                if (result.rows.length > 0 && sql) sqlFrames.push({ sql, rows: result.rows });
-                result = seedPreviewRows(event.payload.sample_rows);
-                break;
-              case "source_data":
-                if (!sources.some((x) => x.tableId === event.payload.table_id)) {
-                  sources.push({
-                    tableId: event.payload.table_id,
-                    title: event.payload.title,
-                    url: event.payload.url,
-                    source: event.payload.source,
-                  });
-                }
-                frames.push({
-                  source: event.payload.source,
-                  tableId: event.payload.table_id,
-                  title: event.payload.title,
-                  url: event.payload.url,
-                  request: event.payload.request,
-                  rows: event.payload.rows,
-                });
-                result = {
-                  rows: event.payload.source === "statcan" ? pivotSourceRows(event.payload.rows) : event.payload.rows,
-                  ownerCallId: `${event.payload.source}:${event.payload.table_id}`,
-                };
-                break;
-              case "tool_result": {
-                const coverage = event.payload.coverage;
-                const target = [...frames].reverse().find((f) => !f.coverage);
-                if (coverage && target) target.coverage = coverage;
-                break;
-              }
-              case "rows":
-                result = mergeRowsFrame(result, event.payload);
-                break;
-              case "message_delta":
-                localAssistantText += event.payload.delta;
-                setAssistantText(localAssistantText);
-                break;
-            }
-          },
-          onDone: () => {
-            // Cite what the answer cites, not every candidate the search
-            // ranked.
-            const packageIds = citedPackageIds(localAssistantText);
-            const packageTitles: Record<string, string> = {};
-            for (const id of packageIds) if (pkgTitles[id]) packageTitles[id] = pkgTitles[id];
-            if (sql && result.rows.length > 0 && !sqlFrames.some((f) => f.rows === result.rows)) {
-              sqlFrames.push({ sql, rows: result.rows });
-            }
-            const datasets = datasetsFromFrames(frames, sqlFrames);
-            const last = datasets[datasets.length - 1];
-            const applied = settle((b) => ({
-              ...b,
-              state: "done",
-              result: {
-                assistantText: localAssistantText,
-                sql,
-                rows: last?.rows ?? result.rows,
-                packageIds,
-                packageTitles,
-                sources,
-                datasets,
-              },
-            }));
-            if (applied) onRunFinished(block.id);
-          },
-          onError: (err) => {
-            settle((b) => ({ ...b, state: "error", errorMessage: err.message }));
-          },
-        },
-        new AbortController().signal,
-      );
-    } catch (err) {
-      settle((b) => ({ ...b, state: "error", errorMessage: (err as Error).message }));
-    }
+    await streamAnswer(block, question, {
+      progress: setProgress,
+      text: setAssistantText,
+      done: (result) => {
+        if (settle((b) => ({ ...b, state: "done", result }))) onRunFinished(block.id);
+      },
+      error: (message) => void settle((b) => ({ ...b, state: "error", errorMessage: message })),
+    });
   };
 
   // Asked from the ask bar: run once, as soon as it is on the page.
@@ -1346,6 +1781,8 @@ function QueryBlock({
   }, [block.autoRun, block.state]);
 
   const running = block.state === "running";
+  const rerun = block.rerun;
+  const rerunning = rerun?.state === "running";
   const datasets = block.result?.datasets ?? [];
   const cited = [
     // From the answer as returned: an edit cannot add or drop a source.
@@ -1353,23 +1790,34 @@ function QueryBlock({
   ];
 
   const edited = isAnswerEdited(block);
+  const editCount = countAnswerEdits(block);
   const versions = versionInfo(block);
-  const update = (patch: (b: StoredNotebookBlockQuery) => StoredNotebookBlockQuery) =>
-    onUpdate(block.id, (b) => (b.type === "query" ? patch(b) : b));
+  const notice = block.rerunNotice;
+
   const versionSwitch =
     versions.total > 1 && !running ? (
-      <span className="inline-flex items-center gap-0.5" aria-label="Answers to this question">
-        <ActionButton label={`Show answer ${versions.prev ?? ""}`} disabled={versions.prev === undefined} onClick={() => versions.prev !== undefined && update((b) => showAnswerVersion(b, versions.prev!))}>
-          <ChevronLeft className="h-3.5 w-3.5" />
+      <span className="inline-flex shrink-0 items-center gap-0.5 text-sm text-body" role="group" aria-label="Answers to this question">
+        <ActionButton
+          label={versions.prev !== undefined ? `Show answer ${versions.prev}` : "No earlier answer"}
+          disabled={versions.prev === undefined}
+          onClick={() => versions.prev !== undefined && update((b) => showAnswerVersion(b, versions.prev!))}
+        >
+          <ChevronLeft className="h-4 w-4" />
         </ActionButton>
-        <span className="label-caps text-[10px] text-muted">
+        <span className="whitespace-nowrap tabular-nums">
           Answer {versions.n} of {versions.total}
         </span>
-        <ActionButton label={`Show answer ${versions.next ?? ""}`} disabled={versions.next === undefined} onClick={() => versions.next !== undefined && update((b) => showAnswerVersion(b, versions.next!))}>
-          <ChevronRight className="h-3.5 w-3.5" />
+        <ActionButton
+          label={versions.next !== undefined ? `Show answer ${versions.next}` : "No later answer"}
+          disabled={versions.next === undefined}
+          onClick={() => versions.next !== undefined && update((b) => showAnswerVersion(b, versions.next!))}
+        >
+          <ChevronRight className="h-4 w-4" />
         </ActionButton>
       </span>
     ) : null;
+
+  const reassurance = "Re-running keeps this answer and your edits.";
 
   return (
     <div className="space-y-4">
@@ -1378,6 +1826,11 @@ function QueryBlock({
           <Textarea
             value={draft}
             autoFocus
+            onFocus={(e) => {
+              // The caret at the end, where a rewording usually starts.
+              const el = e.currentTarget;
+              el.setSelectionRange(el.value.length, el.value.length);
+            }}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void run();
@@ -1395,9 +1848,8 @@ function QueryBlock({
             <button
               type="button"
               onClick={() => void run()}
-              disabled={running || draft.trim().length === 0}
-              title={block.result ? "Asks again and adds the reply as a new answer. This one, with your edits, stays one click away." : undefined}
-              className="inline-flex items-center gap-1.5 bg-coral px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-white hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:opacity-30"
+              disabled={running || rerunning || draft.trim().length === 0}
+              className={cn(MONO_BTN, "border-coral bg-coral text-white hover:bg-coral-active disabled:opacity-30")}
             >
               {block.result ? "Re-run as new answer" : "Ask"}
             </button>
@@ -1408,33 +1860,48 @@ function QueryBlock({
                   update((b) => ({ ...b, question: draft.trim() }));
                   setEditing(false);
                 }}
-                title="Change the heading only; the answer stays as it is."
-                className="border border-ink bg-white px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ink hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                className={cn(MONO_BTN, "border-ink bg-white text-ink hover:bg-ink hover:text-white")}
               >
                 Save wording only
               </button>
             )}
-            {block.result && (
-              <button type="button" onClick={() => setEditing(false)} className="text-xs text-muted hover:text-ink">
+            {(block.result || block.state === "error") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(block.question);
+                  setEditing(false);
+                }}
+                className={cn(SMALL_BTN, "text-xs text-muted")}
+              >
                 Cancel
               </button>
             )}
-            <span className="text-[11px] text-muted">{typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl"}+Enter</span>
+            <span className="hidden text-[11px] text-muted [@media(hover:hover)]:inline">
+              {typeof navigator !== "undefined" && /Mac/.test(navigator.platform) ? "⌘" : "Ctrl"}+Enter
+            </span>
           </div>
+          {block.result && (
+            <p className="text-xs text-muted">
+              {reassurance} The reply is added beside it; “Save wording only” changes the heading and nothing else.
+            </p>
+          )}
         </div>
       ) : (
-        <div className="flex items-start gap-3">
-          <h2 className="flex-1 font-sans text-xl font-semibold leading-snug tracking-tight text-ink md:text-2xl">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+          <h2 className="min-w-0 flex-1 basis-[16rem] font-sans text-xl font-semibold leading-snug tracking-tight text-ink md:text-2xl">
             <button
               type="button"
+              data-edit-trigger
               disabled={running}
               onClick={() => setEditing(true)}
               title={running ? undefined : "Edit the question"}
-              className="-mx-1.5 w-[calc(100%+0.75rem)] cursor-text px-1.5 text-left transition-colors hover:bg-surface-soft/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:cursor-default disabled:hover:bg-transparent"
+              className="-mx-1.5 w-[calc(100%+0.75rem)] cursor-text px-1.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:cursor-default [@media(hover:hover)]:hover:bg-surface-soft/70 [@media(hover:hover)]:disabled:hover:bg-transparent"
             >
               {block.question || "Untitled question"}
             </button>
           </h2>
+          {versionSwitch}
         </div>
       )}
 
@@ -1443,35 +1910,87 @@ function QueryBlock({
           <p className="inline-flex flex-wrap items-center gap-2 text-sm text-muted" role="status">
             <Loader2 className="h-4 w-4 animate-spin" />
             {progress || "Finding the data…"}
-            {(block.versions?.length ?? 0) > 0 && (
-              <span className="text-xs">· The earlier answer is kept; switch back with the arrows once this finishes.</span>
-            )}
+            {(block.versions?.length ?? 0) > 0 && <span className="text-xs">· The earlier answer is kept.</span>}
           </p>
           {assistantText && <Answer text={assistantText} />}
         </div>
       )}
 
+      {block.state === "done" && block.result && notice && (
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-navy bg-surface-soft/60 px-3 py-2 text-sm text-ink">
+          {notice.kind === "new" ? (
+            <>
+              <span>
+                <span className="font-medium">New answer</span> · your earlier answer is kept
+              </span>
+              <button
+                type="button"
+                onClick={() => update((b) => showAnswerVersion(b, notice.previous))}
+                className={cn(SMALL_BTN, "font-medium text-navy underline decoration-coral/40 underline-offset-2")}
+              >
+                Go back
+              </button>
+            </>
+          ) : (
+            <>
+              <span>
+                <span className="font-medium">Same answer as before</span> · nothing was added
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  update(clearRerunNotice, { history: false });
+                  setEditing(true);
+                }}
+                className={cn(SMALL_BTN, "font-medium text-navy underline decoration-coral/40 underline-offset-2")}
+              >
+                Ask differently…
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => update(clearRerunNotice, { history: false })}
+            className={cn(SMALL_BTN, "ml-auto text-muted")}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {block.state === "done" && block.result && (
         <div className="space-y-3">
+          {editHint && (
+            <p className="inline-flex items-center gap-1.5 text-xs text-muted">
+              <Pencil className="h-3.5 w-3.5" aria-hidden /> {editHint} any sentence or number to edit
+            </p>
+          )}
           {(block.result.assistantText || edited) && (
             <EditableAnswer
               text={answerText(block)}
               original={originalAnswerText(block)}
-              onChange={(next) => update((b) => withAnswerText(b, next))}
+              onChange={(next) => {
+                update((b) => clearRerunNotice(withAnswerText(b, next)));
+                onAnswerEdited();
+              }}
               onChartTable={(id) => onAddChart(block.id, id)}
             />
           )}
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted">
             {edited && (
-              <span className="inline-flex items-center gap-1.5" title="This answer was changed by hand. Sources are for the answer as returned.">
+              <span className="inline-flex items-center gap-1.5">
                 <span className="label-caps border border-ink/60 px-1.5 py-0.5 text-[10px] text-ink">Edited</span>
                 <button
                   type="button"
-                  onClick={() => update(restoreOriginalAnswer)}
-                  className="font-mono text-[10px] uppercase tracking-[0.08em] underline decoration-hairline underline-offset-2 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                  onClick={() => {
+                    update(restoreOriginalAnswer);
+                    undoToast(`Original answer restored · ${editCount} edit${editCount === 1 ? "" : "s"} discarded`);
+                  }}
+                  className={cn(SMALL_BTN, "underline decoration-hairline underline-offset-2")}
                 >
-                  Restore original
+                  Restore original (discards {editCount} edit{editCount === 1 ? "" : "s"})
                 </button>
               </span>
             )}
@@ -1498,22 +2017,24 @@ function QueryBlock({
                 {block.result.packageIds?.map((p) => <DatasetChip key={p} packageId={p} title={titles[p]} />)}
               </span>
             )}
-            <span className="ml-auto inline-flex flex-wrap items-center justify-end gap-2">
-              {versionSwitch}
-              <button
-                type="button"
-                onClick={() => void run(block.question)}
-                title="Asks again and adds the reply as a new answer. This one, with your edits, stays one click away."
-                className="inline-flex items-center gap-1 px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
-              >
-                <RefreshCw className="h-3.5 w-3.5" /> Re-run as new answer
-              </button>
+            <span className="ml-auto inline-flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+              <span className="inline-flex flex-wrap items-center gap-x-1.5">
+                <button
+                  type="button"
+                  disabled={rerunning}
+                  onClick={() => void run(block.question)}
+                  className={cn(SMALL_BTN, "disabled:opacity-40")}
+                >
+                  <RefreshCw className={cn("h-3.5 w-3.5", rerunning && "animate-spin")} /> Re-run as new answer
+                </button>
+                <span className="text-[11px] text-muted">{reassurance}</span>
+              </span>
               {(rows.length > 0 || block.result.sql) && (
                 <button
                   type="button"
                   aria-expanded={showData}
                   onClick={() => setShowData((v) => !v)}
-                  className="inline-flex items-center gap-1 px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                  className={SMALL_BTN}
                 >
                   <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", showData && "rotate-90")} />
                   {showData ? "Hide data" : `Data${datasets.length > 1 ? ` (${datasets.length} tables)` : rows.length ? ` (${rows.length} rows)` : ""}`}
@@ -1523,13 +2044,62 @@ function QueryBlock({
                 <button
                   type="button"
                   onClick={() => onAddChart(block.id, datasets.at(-1)?.id)}
-                  className="inline-flex items-center gap-1 px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                  className={SMALL_BTN}
                 >
                   <ChartIcon className="h-3.5 w-3.5" /> Add chart
                 </button>
               )}
             </span>
           </div>
+
+          {rerunning && (
+            <div className="space-y-2 border-l-2 border-hairline pl-3">
+              <p className="inline-flex flex-wrap items-center gap-2 text-sm text-muted" role="status">
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Asking again{rerun.question !== block.question ? `: “${truncate(rerun.question, 80)}”` : ""} ·{" "}
+                {progress || "finding the data…"}
+              </p>
+              <p className="text-xs text-muted">The answer above stays as it is. The reply will appear here.</p>
+            </div>
+          )}
+
+          {rerun?.state === "error" && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-l-2 border-error/50 bg-error/5 px-3 py-2 text-sm text-ink" role="alert">
+              <span>
+                {readableRunError(rerun.errorMessage) === INTERRUPTED_MESSAGE
+                  ? "Asking again was interrupted"
+                  : `Asking again failed: ${readableRunError(rerun.errorMessage)}`}{" "}
+                · the answer above is unchanged
+              </span>
+              <button type="button" onClick={() => void run(rerun.question)} className={cn(SMALL_BTN, "font-medium text-error underline")}>
+                Try again
+              </button>
+              <button type="button" onClick={() => update(dismissRerun, { history: false })} className={cn(SMALL_BTN, "text-muted")}>
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {rerun?.state === "done" && rerun.result && (
+            <ProposedAnswer
+              question={rerun.question}
+              current={answerText(block)}
+              proposed={rerun.result.assistantText}
+              questionChanged={rerun.question !== block.question}
+              comparing={comparing}
+              onCompare={() => setComparing((v) => !v)}
+              onUse={() => {
+                update(acceptProposal);
+                setComparing(false);
+                undoToast("Using the new answer. Your edited answer is kept.");
+              }}
+              onDismiss={() => {
+                update(dismissRerun);
+                setComparing(false);
+                undoToast("New answer dismissed");
+              }}
+            />
+          )}
 
           {showData && (
             <div className="space-y-4">
@@ -1561,14 +2131,93 @@ function QueryBlock({
       )}
 
       {block.state === "error" && (
-        <div className="flex items-start justify-between gap-3 border border-error/30 bg-error/5 px-4 py-3 text-sm text-error" role="alert">
-          <span>{block.errorMessage ?? "The question could not be answered."}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-error/30 bg-error/5 px-4 py-3 text-sm text-ink" role="alert">
+          <span>
+            {readableRunError(block.errorMessage) === INTERRUPTED_MESSAGE ? (
+              <>This run was interrupted before it finished.</>
+            ) : (
+              <span className="text-error">{readableRunError(block.errorMessage)}</span>
+            )}
+          </span>
           <span className="inline-flex shrink-0 items-center gap-2 text-muted">
-            {versionSwitch}
-            <button type="button" onClick={() => void run(block.question)} className="text-xs text-error underline">
+            {(block.versions?.length ?? 0) > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const last = block.versions?.[block.versions.length - 1];
+                  if (last) update((b) => showAnswerVersion(b, last.n));
+                }}
+                className={cn(SMALL_BTN, "text-xs text-ink underline")}
+              >
+                Show the earlier answer
+              </button>
+            )}
+            <button type="button" onClick={() => void run(block.question)} className={cn(MONO_BTN, "border-error bg-white text-error hover:bg-error hover:text-white")}>
               Try again
             </button>
           </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A re-run's reply to an edited answer, waiting under it: the reader's
+ * answer stays on screen until they choose this one.
+ */
+function ProposedAnswer({
+  question,
+  current,
+  proposed,
+  questionChanged,
+  comparing,
+  onCompare,
+  onUse,
+  onDismiss,
+}: {
+  question: string;
+  current: string;
+  proposed: string;
+  questionChanged: boolean;
+  comparing: boolean;
+  onCompare: () => void;
+  onUse: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="border border-navy/40 bg-surface-soft/40" role="region" aria-label="Proposed answer">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-hairline px-3 py-2">
+        <p className="min-w-0 flex-1 text-sm text-ink">
+          <span className="font-medium">Proposed answer</span>
+          <span className="text-muted"> · from asking again{questionChanged ? `: “${truncate(question, 80)}”` : ""}. Your edited answer above is unchanged.</span>
+        </p>
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <button type="button" aria-pressed={comparing} onClick={onCompare} className={cn(MONO_BTN, "border-ink/40 bg-white text-ink hover:border-ink")}>
+            {comparing ? "Hide comparison" : "Compare"}
+          </button>
+          <button type="button" onClick={onUse} className={cn(MONO_BTN, "border-ink bg-ink text-white hover:bg-white hover:text-ink")}>
+            Use this one
+          </button>
+          <button type="button" onClick={onDismiss} className={cn(MONO_BTN, "border-transparent bg-transparent text-muted hover:text-ink")}>
+            Dismiss
+          </button>
+        </span>
+      </div>
+      {comparing ? (
+        <div className="grid gap-4 px-3 py-3 md:grid-cols-2">
+          <div className="min-w-0">
+            <p className="label-caps mb-1 text-[10px] text-muted">Yours (with edits)</p>
+            <Answer text={current} />
+          </div>
+          <div className="min-w-0 md:border-l md:border-hairline md:pl-4">
+            <p className="label-caps mb-1 text-[10px] text-muted">Proposed</p>
+            <Answer text={proposed} />
+          </div>
+        </div>
+      ) : (
+        <div className="max-h-64 overflow-hidden px-3 py-3 [mask-image:linear-gradient(to_bottom,black_75%,transparent)]">
+          <Answer text={proposed} />
         </div>
       )}
     </div>
