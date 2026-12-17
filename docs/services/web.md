@@ -1,9 +1,10 @@
 # web
 
-Next.js 15 App Router frontend for MapleQuery. Deployed to Vercel, hits the
-agent-service Cloud Run backend over SSE + REST. Stateless client; all
-conversation and notebook state lives in the browser's
-`localStorage`.
+Next.js App Router frontend for MapleQuery. Deployed to Vercel, hits the
+agent-service Cloud Run backend over SSE + REST. All conversation and
+notebook state lives in the browser's `localStorage`. Sign-in is
+optional ([Accounts](#accounts-sign-in)); syncing to an account is
+not built yet.
 
 Repo location: `/web` (repo root, not under `services/`; this isn't a
 Python service and doesn't fit the services layout).
@@ -20,6 +21,10 @@ web/
 │   ├── page.tsx         # Landing
 │   ├── chat/            # /chat and /chat/[conversationId]
 │   ├── notebook/        # /notebook and /notebook/[notebookId]
+│   ├── sign-in/         # optional sign-in (email one-time code)
+│   ├── api/mq/          # relay to agent-service (Node runtime)
+│   ├── api/auth/        # Neon Auth proxy; 404 when sign-in is off
+│   ├── api/me/          # who is signed in, for the masthead
 │   └── politicians/     # /politicians list + /politicians/[slug] profile
 ├── components/
 │   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …),
@@ -35,6 +40,7 @@ web/
 │   ├── notebook/        # NotebookContainer + ChartBlock + RichEditable
 │   │                    # + FormatBar + ProseToolbar (source mode)
 │   │                    # + chart downloads + MD/PDF/DOCX writers
+│   ├── auth/            # SignInForm, AccountMenu (masthead)
 │   └── marketing/       # Landing sections and static demos
 ├── lib/
 │   ├── api.ts           # REST wrappers (politicians; one dataset by id,
@@ -69,8 +75,13 @@ web/
 │   ├── history.ts       # append helpers + 200-message wall
 │   ├── highlight.ts     # shiki singleton for SQL highlighting
 │   ├── config.ts        # NEXT_PUBLIC_* env reading + bearer header builder
+│   ├── auth-client.ts   # browser Neon Auth client (same-origin /api/auth)
+│   ├── safe-next.ts     # post-sign-in redirect allowlist
 │   ├── utils.ts         # cn, uuid, formatters
 │   └── server/          # server-only; the only code that touches Postgres
+│       ├── auth.ts      # Neon Auth server, session → app user id
+│       ├── auth-settings.ts # when sign-in is on (pure)
+│       ├── relay.ts     # the /api/mq relay; builds upstream headers from scratch
 │       ├── db.ts        # Neon HTTP driver (DATABASE_URL) + outage classifier
 │       ├── envelope.ts  # the stored-document envelope check and size caps
 │       └── repo.ts      # ALL SQL on user data; owner_id in every statement
@@ -705,8 +716,9 @@ frame carries no call id of its own to key on.
 ## Configuration
 
 The browser never calls agent-service directly. `lib/config.ts` points
-every request at `/api/mq/*`, and `app/api/mq/[...path]/route.ts` (edge
-runtime) relays the paths the app uses (`chat`, `sql/run`,
+every request at `/api/mq/*`, and `app/api/mq/[...path]/route.ts` (Node
+runtime, `maxDuration = 300`, the Hobby maximum; logic in
+`lib/server/relay.ts`) relays the paths the app uses (`chat`, `sql/run`,
 `corpus/stats`, `datasets/...`) to Cloud Run, adding the bearer token
 server-side and streaming SSE straight through. Anything else is a 404.
 The token must never be a `NEXT_PUBLIC_` variable: those are inlined
@@ -722,6 +734,10 @@ Every env var is `NEXT_PUBLIC_*` because it needs to reach the browser. See
 | ------------------------------------ | ---------------------------------------- |
 | `MAPLEQUERY_API_BASE_URL`            | Cloud Run agent-service URL, no trailing `/`. Server-only. |
 | `MAPLEQUERY_API_TOKEN`               | Bearer token from Secret Manager (see below). Server-only. |
+| `DATABASE_URL`, `NEON_AUTH_BASE_URL` | Injected by the Neon integration (Production, Development). Server-only. See [INFRA](../INFRA.md#neon-postgres-web-accounts). |
+| `NEON_AUTH_COOKIE_SECRET`            | Signs the session cookie cache. Server-only, Sensitive, Production in Vercel; generate your own for local dev. |
+| `AUTH_GOOGLE_ENABLED`                | `1` shows "Continue with Google". Off until our own OAuth client is set up. |
+| `MQ_AUTH_DISABLED`                   | `1` turns sign-in off (kill switch). |
 | `NEXT_PUBLIC_MAPLEQUERY_ENV`         | `prod` / `preview` / `dev` label.        |
 | `NEXT_PUBLIC_POSTHOG_KEY`            | PostHog project key. Absent → capture no-ops, provider passes through. |
 | `NEXT_PUBLIC_POSTHOG_HOST`           | PostHog host (default `https://us.i.posthog.com`). |
@@ -783,6 +799,38 @@ update (or point preview builds at a local backend).
 
 ---
 
+## Accounts (sign-in)
+
+Optional sign-in through **Neon Auth** (Managed Better Auth), email
+one-time codes only for now ([design](../design/accounts-postgres.md#2-auth)).
+Everything works signed out, and nothing syncs yet (rollout PRs 3–5).
+
+- **When it's on.** `lib/server/auth-settings.ts`: only when
+  `NEON_AUTH_BASE_URL` and a 32+ char `NEON_AUTH_COOKIE_SECRET` are set,
+  `VERCEL_ENV` is not `preview`, and `MQ_AUTH_DISABLED` isn't `1`.
+  Off means `/api/auth/*` is 404, `/api/me` says `{enabled:false}`, the
+  masthead shows no account control and `/sign-in` says sign-in isn't
+  available. Previews are also not connected to the database in Vercel.
+- **Flow.** `/sign-in` (`components/auth/sign-in-form.tsx`): email →
+  `emailOtp.sendVerificationOtp({type:"sign-in"})` → code →
+  `signIn.emailOtp`. Codes come from Neon's shared sender
+  (`auth@mail.myneon.app`); they can be slow or land in spam. The
+  browser talks only to our same-origin `/api/auth/*` proxy. Email +
+  password is **disabled** in Neon Auth, so nobody can pre-register an
+  address with a password. Google: the button is ready behind
+  `AUTH_GOOGLE_ENABLED=1`.
+- **Session.** HttpOnly `__Secure-neon-auth.session_token` plus a signed
+  5-minute `session_data` cache. Without the token cookie the server
+  answers "signed out" itself, so anonymous traffic never reaches Neon.
+- **Identity to agent-service.** The relay builds upstream headers from
+  an empty object: `Content-Type`, `Accept`, the server's bearer token,
+  and `X-MQ-User: <app_users.id>` only when the server-side session has a
+  user (`app_users` row created lazily, idempotently). A browser-sent
+  `X-MQ-User`, `Authorization` or cookie never goes upstream
+  (`tests/relay.test.ts`). If the session or database lookup fails, the
+  question is still answered, anonymously, and `relay_user_unresolved`
+  is logged. agent-service doesn't read the header yet.
+
 ## Database (accounts)
 
 Optional accounts keep notebooks, chats and share links in Neon
@@ -841,8 +889,10 @@ regression protection.
 ## What this is not
 
 - Not a general BI tool. Charts are of what an answer read, not a free-form chart builder.
-- Not shared or collaborative. One user, one browser, one localStorage scope.
-- Not authenticated beyond the public bearer token baked into the bundle.
+- Not shared or collaborative. One user, one browser, one localStorage scope
+  (sync and share links are designed, not built).
+- Not synced. Sign-in is optional and, for now, only identifies the
+  user to agent-service; notebooks and chats stay in this browser.
 - Not mobile-optimized for notebook. Landing and `/politicians` (list
   and profiles) are responsive; chat works on a phone (thread + composer,
   no rails); notebook is desktop-first.

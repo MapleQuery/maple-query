@@ -43,6 +43,31 @@ Last updated: 2026-12-17
   the owner; a structural test enforces it
   ([web](services/web.md#database-accounts)).
 
+## User data (web accounts)
+
+Design: [accounts-postgres](design/accounts-postgres.md#6-security-and-privacy).
+
+- **What is stored.** Neon Auth keeps email, name, email-verified flag
+  and sessions (token, expiry, IP address, user agent) in the
+  `neon_auth` schema. Our `app_users` maps that user to an opaque id.
+  Notebooks, chats and share snapshots have tables but nothing writes
+  them yet. Data sits in `aws-us-east-1`.
+- **Sign-in.** Email one-time codes only. Email + password is disabled
+  in Neon Auth (a password sign-up could otherwise claim someone else's
+  address before they sign in). Trusted domains:
+  `https://maple-query.vercel.app` and localhost. Sign-in is off on
+  preview deployments.
+- **Sessions.** HttpOnly, Secure, signed cookies (`NEON_AUTH_COOKIE_SECRET`,
+  server-only, Sensitive in Vercel). Better Auth cookies are
+  `SameSite=Lax`; Neon Auth rejects requests from untrusted origins (403).
+- **Identity to the agent.** `X-MQ-User` is set only by the server
+  relay from the session, never copied from the browser; the bearer
+  token is what makes upstream trust it. A test pins this.
+- **Ownership.** Every statement on user tables filters by the owner,
+  enforced by a structural test ([web](services/web.md#database-accounts)).
+- **Logs** carry opaque ids and reasons, never emails, tokens or
+  document contents.
+
 ## Dependencies
 
 - New outbound dependencies are reviewed and noted in the PR
