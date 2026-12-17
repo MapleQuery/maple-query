@@ -1,14 +1,34 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { IBM_Plex_Mono, IBM_Plex_Sans, Source_Serif_4 } from "next/font/google";
 import "@/styles/globals.css";
 import { SiteHeader } from "@/components/layout/site-header";
+import { SiteFooter } from "@/components/layout/site-footer";
 import { ToastProvider } from "@/components/ui/toast";
 import { PostHogProvider } from "@/components/analytics/posthog-provider";
 
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+// Three families, one job each (docs/design/visual-language.md):
+// serif for headings and reading, sans for UI, mono for figures/labels.
+// latin-ext so accented names (Québec, Nunavut place names) set in the
+// same face rather than a fallback.
+const serif = Source_Serif_4({
+  subsets: ["latin", "latin-ext"],
+  style: ["normal", "italic"],
+  axes: ["opsz"],
+  variable: "--font-serif",
+  display: "swap",
+});
+
+const sans = IBM_Plex_Sans({
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "500", "600"],
   variable: "--font-sans",
+  display: "swap",
+});
+
+const mono = IBM_Plex_Mono({
+  subsets: ["latin", "latin-ext"],
+  weight: ["400", "500"],
+  variable: "--font-mono",
   display: "swap",
 });
 
@@ -17,11 +37,6 @@ export const metadata: Metadata = {
   description:
     "MapleQuery turns fragmented Canadian open data into a plain-language conversation. Every figure carries a footnote that traces to the original record.",
   metadataBase: new URL("https://maple-query.vercel.app"),
-  icons: {
-    icon: [{ url: "/brand/maple-leaf.webp", type: "image/webp" }],
-    shortcut: "/brand/maple-leaf.webp",
-    apple: "/brand/maple-leaf.webp",
-  },
   openGraph: {
     title: "MapleQuery",
     description:
@@ -37,14 +52,26 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html
+      lang="en"
+      className={`${serif.variable} ${sans.variable} ${mono.variable}`}
+    >
       <body className="min-h-screen bg-canvas font-sans text-body antialiased">
         <div aria-hidden="true" className="site-backdrop" />
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:bg-ink focus:px-3 focus:py-2 focus:text-sm focus:text-white"
+        >
+          Skip to content
+        </a>
         <PostHogProvider>
           <ToastProvider>
             <div className="relative flex min-h-screen flex-col">
               <SiteHeader />
-              <div className="flex-1">{children}</div>
+              <div id="main" className="flex-1">
+                {children}
+              </div>
+              <SiteFooter />
             </div>
           </ToastProvider>
         </PostHogProvider>

@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { Leaf } from "./logo";
 import { cn } from "@/lib/utils";
 
 export interface MapleLeafProps {
@@ -7,33 +7,26 @@ export interface MapleLeafProps {
   pulse?: boolean;
   /** Rendered size in px (drives both width and height). */
   size?: number;
+  /** Kept for API compatibility; the leaf is inline SVG and never lazy. */
   priority?: boolean;
 }
 
 /**
- * The brand mark. A single <Image> so Next can serve modern formats and
- * so every surface (header, favicon-adjacent contexts, loaders) shares
- * one source of truth.
+ * The flat red leaf. Inline SVG so it inherits colour, prints crisply,
+ * and costs no request.
  */
-export function MapleLeaf({
-  className,
-  pulse = false,
-  size = 32,
-  priority = false,
-}: MapleLeafProps) {
+export function MapleLeaf({ className, pulse = false, size = 32 }: MapleLeafProps) {
   return (
-    <Image
-      src="/brand/maple-leaf.webp"
-      alt=""
+    <span
       aria-hidden="true"
-      width={size}
-      height={size}
-      priority={priority}
+      style={{ width: size, height: size }}
       className={cn(
-        "select-none",
+        "inline-grid select-none place-items-center text-coral",
         pulse && "origin-center animate-leaf-pulse",
         className,
       )}
-    />
+    >
+      <Leaf className="h-full w-full" />
+    </span>
   );
 }
