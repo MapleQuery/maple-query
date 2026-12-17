@@ -90,7 +90,151 @@ exact totals or joins across its records.
 | Federal grants, contracts, travel, hospitality | **Mirrored nightly** (06:00 Toronto) to `facts.*` | `query_federal_spending` |
 | PM and 13 premiers: expenses, contracts, votes, contributions, ethics | **Mirrored weekly** (Mondays 10:00 Toronto) to `curated.politicians` … `source_coverage` | `politician_profile`, `/politicians` pages |
 | StatCan table titles | Embedding index `semantic.statcan_cubes`, rebuilt by an operator | `search_statcan_tables` (hybrid search) |
-| open.canada.ca CSVs (~3,700 datasets) | Old warehouse: `raw.rows` + `semantic.*` | Nothing in the web UI (the explorer and dataset browser were removed); the notebook scope picker still lists these datasets. The agent's warehouse SQL tools are **off by default** (`WHENRICH_AGENT_WAREHOUSE_TOOLS_ENABLED`). |
+| open.canada.ca CSVs (~3,700 datasets) | Old warehouse: `raw.rows` + `semantic.*` | Dormant archive. The web UI only looks up a dataset title by id (`GET /datasets/{id}`); the explorer, dataset browser and notebook scope picker were removed. The agent's warehouse SQL tools are **off by default** (`WHENRICH_AGENT_WAREHOUSE_TOOLS_ENABLED`). See [Where things live](#where-things-live). |
+
+## Where things live
+
+Every place MapleQuery runs or keeps data, and what calls what. Sizes
+and dates are from live metadata on 2026-12-17 (`bq show`,
+`gcloud storage du`, `gcloud run … list`); no table data was scanned.
+Dashed boxes are **planned** or **dormant**.
+
+```mermaid
+flowchart LR
+    subgraph BROWSER["User's browser"]
+        UI["MapleQuery pages"]
+        LS[("localStorage<br/>chats, notebooks, dataset titles")]
+        SS[("sessionStorage<br/>notebook undo")]
+    end
+
+    subgraph VERCEL["Vercel: project maple-query"]
+        WEB["Next.js site<br/>maple-query.vercel.app"]
+        RELAY["Relay /api/mq<br/>edge function"]
+        ENV[("Env vars<br/>API base URL, API token,<br/>PostHog key, Neon URLs")]
+    end
+
+    subgraph NEON["Neon Postgres: maplequery-db<br/>AWS us-east-1, via Vercel Marketplace"]
+        PG[("PLANNED tables<br/>app_users, notebooks, conversations,<br/>shares; trash = deleted_at")]
+    end
+
+    subgraph GCP["GCP project maplequery"]
+        AS["Cloud Run service agent-service<br/>us-central1, FastAPI<br/>replay cache in process memory"]
+        SCHED["Cloud Scheduler"]
+        FL["Cloud Run Job facts-load<br/>northamerica-northeast1"]
+        CP["Cloud Run Job curate-politicians<br/>us-central1"]
+        subgraph BQ["BigQuery, northamerica-northeast1"]
+            FACTS[("facts.*<br/>federal spending mirror")]
+            STG[("facts_staging<br/>per-run scratch")]
+            CUR[("curated.*<br/>PM and premier profiles")]
+            CUBES[("semantic.statcan_cubes<br/>StatCan title embeddings")]
+            OLD[("DORMANT archive<br/>raw.rows, raw.documents,<br/>semantic.datasets, semantic.columns")]
+        end
+        subgraph GCS["Cloud Storage, northamerica-northeast1"]
+            GFACTS[("gs://maplequery-facts<br/>bulk CSVs, 14-day delete")]
+            GPOL[("gs://maplequery-raw/politicians<br/>profile source files")]
+            GRAW[("DORMANT gs://maplequery-raw/raw<br/>open.canada.ca CSVs")]
+        end
+        SM[("Secret Manager<br/>4 secrets")]
+        AR[("Artifact Registry<br/>container images")]
+    end
+
+    subgraph DEPLOY["Deploys"]
+        GHA["GitHub Actions<br/>push to main"]
+        CB["Cloud Build<br/>operator scripts"]
+    end
+
+    OAI["OpenAI API<br/>gpt-5.4, gpt-5.4-mini,<br/>embeddings, hosted web search"]
+    OBS["Braintrust traces<br/>PostHog events"]
+
+    subgraph GOV["Government sources, called live"]
+        WDS["Statistics Canada WDS"]
+        CKAN["open.canada.ca<br/>CKAN and DataStore"]
+        PARL["ourcommons.ca, LEGISinfo,<br/>Hansard"]
+        GOVWEB["Allowlisted government websites"]
+    end
+
+    UI ---|"read and write"| LS
+    UI ---|"undo steps"| SS
+    UI -->|"HTTPS"| WEB
+    UI -->|"SSE /chat, /politicians"| RELAY
+    ENV -.->|"server-side only"| RELAY
+    RELAY -->|"bearer token, SSE /chat"| AS
+    WEB -.->|"planned: sync, share links, trash"| PG
+
+    SM -->|"secrets at startup"| AS
+    AS -->|"Responses API, embeddings"| OAI
+    OAI -->|"web_search, gov domains only"| GOVWEB
+    AS -->|"per question"| WDS
+    AS -->|"per question"| CKAN
+    AS -->|"per question"| PARL
+    AS -->|"fetch_gov_document"| GOVWEB
+    AS -->|"query_federal_spending"| FACTS
+    AS -->|"politician_profile, /politicians"| CUR
+    AS -->|"search_statcan_tables"| CUBES
+    AS -.->|"title lookup, hourly cache-key check"| OLD
+    AS -->|"traces, events"| OBS
+    UI -->|"product events"| OBS
+
+    SCHED -->|"nightly 06:00 ET"| FL
+    SCHED -->|"weekly, Mon 10:00 ET"| CP
+    FL -->|"download bulk CSVs"| CKAN
+    FL -->|"stream CSV"| GFACTS
+    FL -->|"load, check count"| STG
+    FL -->|"swap in if counts match"| FACTS
+    CP -->|"fetch disclosures"| GOVWEB
+    CP -->|"archive source file"| GPOL
+    CP -->|"write"| CUR
+
+    GHA -->|"docker push"| AR
+    GHA -->|"roll new revision"| AS
+    CB -->|"build image"| AR
+    AR -.->|"image"| FL
+    AR -.->|"image"| CP
+
+    classDef planned stroke-dasharray: 5 5
+    classDef dormant stroke-dasharray: 5 5
+    class PG planned
+    class OLD,GRAW dormant
+```
+
+Nothing calls the dormant warehouse on a normal turn except two light
+reads (dashed arrow above). `GET /datasets/{id}` backfills a dataset title
+the browser has never seen, and the replay-cache key includes
+`MAX(generated_at)` from `semantic.datasets` and `semantic.columns`,
+checked at most once an hour per instance. The agent's warehouse SQL
+tools over `raw.rows` are **off** unless
+`WHENRICH_AGENT_WAREHOUSE_TOOLS_ENABLED=true`.
+
+### Inventory
+
+One row per store. Sizes as of 2026-12-17.
+
+| Store | Platform, region | What's in it | Size | Written by | Read by | Refresh | Status |
+|---|---|---|---|---|---|---|---|
+| `facts.grants`, `contracts`, `travel`, `hospitality`, `load_manifest` | BigQuery, northamerica-northeast1 | Federal proactive disclosure, every column typed; one manifest row per table per run | grants 1.38M rows / 2.6 GB; contracts 1.34M / 0.8 GB; travel 159k / 0.1 GB; hospitality 69k / 34 MB | `facts-load` | agent `query_federal_spending` | Nightly 06:00 ET | Active |
+| `facts_staging` | BigQuery, northamerica-northeast1 | Per-run load tables checked before the swap; 3-day table expiry | Empty between runs | `facts-load` | `facts-load` | Nightly | Active (scratch) |
+| `curated.politicians`, `politician_names`, `office_terms`, `politician_records`, `source_coverage` | BigQuery, northamerica-northeast1 | The PM and 13 premiers: offices, names, records with a government `source_url`, status per source | 14 / 72 / 27 / 4,711 / 102 rows; ~4 MB | `curate-politicians` | agent `politician_profile`; `/politicians` pages | Weekly, Mon 10:00 ET | Active |
+| `semantic.statcan_cubes` | BigQuery, northamerica-northeast1 | One embedding per StatCan table title | 8,277 rows / 0.1 GB | `scripts/build_statcan_index.py` (operator) | agent `search_statcan_tables` | By hand; last 2026-12-16 | Active |
+| `semantic.datasets`, `semantic.columns` | BigQuery, northamerica-northeast1 | Descriptions and embeddings for ~3,700 open.canada.ca datasets and their columns | 3,689 + 68,405 rows / 0.9 GB | semantic-enrich (last 2026-07-07) | `GET /datasets/{id}` title backfill; replay-cache key check; warehouse tools (off) | None | Dormant archive |
+| `raw.rows`, `raw.documents`, `raw.column_index`, `raw.rows_staging` | BigQuery, northamerica-northeast1 | Every row of every ingested CSV as JSON strings; one row per file; column index | rows **278.9M / 86.8 GB**; documents 14,407; column_index 76,792; rows_staging empty | `warehouse-load` (last 2026-07-06) | Warehouse SQL tools only, off by default | None | Dormant archive |
+| `gs://maplequery-facts` (`source/`, `stage/`) | GCS, northamerica-northeast1 | Bulk CSVs downloaded each night, and staged copies | ~14 GB (13.0 + 1.0) | `facts-load` | `facts-load` | Nightly; objects deleted after 14 days | Active |
+| `gs://maplequery-raw/politicians/` | GCS, northamerica-northeast1 | Content-addressed copy of every file a profile record was read from | 0.8 GB | `curate-politicians` | Audits only; nothing at question time | Weekly | Active |
+| `gs://maplequery-raw/raw/`, `runlog/` | GCS, northamerica-northeast1 | Original open.canada.ca downloads and the ingest run log | ~63.7 GB | `ingest` (operator) | `warehouse-load` | None; `raw/` moves to Nearline at 90 days, Coldline at 365 | Dormant archive |
+| Replay cache (`ReplayCacheV2`) | agent-service process memory, Cloud Run us-central1 | Digests of answered turns, keyed by question + prompt hash + warehouse snapshot hash | At most 1,000 entries per instance, 1 h TTL | agent-service | agent-service | Per instance; emptied on restart or scale to zero (min instances is 0), never shared between instances | Active |
+| Secret Manager | GCP project `maplequery` | `openai-api-key`, `mqagent-api-token`, `braintrust-api-key`, `posthog-api-key` | 4 secrets | Operator | agent-service at startup | Rotated by hand | Active |
+| Artifact Registry | GCP: `agent-service` (us-central1), `curate` (us-central1), `facts-load` (northamerica-northeast1) | Container images | agent-service ~16.5 GB (103 images, no cleanup policy); curate 0.2 GB; facts-load 0.1 GB | GitHub Actions; Cloud Build | Cloud Run | Per deploy | Active |
+| Vercel env vars | Vercel project `maple-query` | `MAPLEQUERY_API_BASE_URL`, `MAPLEQUERY_API_TOKEN` (server only), `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `NEXT_PUBLIC_MAPLEQUERY_ENV`; the Neon integration injects `DATABASE_URL` and friends | — | Operator; Neon integration | `/api/mq` relay; the build | By hand | Active |
+| Neon `maplequery-db` | Neon, AWS us-east-1 (Vercel Marketplace, free plan) | `app_users`; `notebooks` and `conversations`, one jsonb document each, 30-day trash via `deleted_at`; `shares` (token hash + snapshot); `schema_migrations`; later `neon_auth.*` | Database exists; tables arrive with the accounts PRs | Web API routes (planned) | Web (planned) | 2 s after a notebook edit; when a chat turn ends | **Planned** ([design](docs/design/accounts-postgres.md)) |
+| Browser localStorage | User's browser | `mq:conversations:v1:*` and `mq:notebooks:v1:*` (50 most recent of each; older ones are evicted), `mq:dataset-titles:v1`, `mq:hint:*`, PostHog id | Browser quota (~5 MB) | Web app | Web app; chat `turn_records` are echoed to `/chat` | On every change | Active |
+| Browser sessionStorage | User's browser tab | `mq:notebook-history:v1:<id>`: up to 50 undo steps per notebook | — | Web app | Web app | Cleared when the tab closes | Active |
+| Braintrust, PostHog | SaaS | Traces of every OpenAI call (questions, prompts, answers); product events | — | agent-service; browser | The team | Continuous | Active |
+
+Also in the GCP project but not part of MapleQuery's data path:
+`gs://maplequery_cloudbuild` (Cloud Build source uploads, 0.9 GB) and
+the Cloud Build logs bucket. The Cloud Run service `ff-api`
+(northamerica-northeast2), the bucket `gs://ffdm-snapshots-maplequery`
+and the `cloud-run-source-deploy` image repositories belong to a separate
+project that shares this GCP project; nothing in this repo uses them.
 
 ## Stages
 
@@ -100,9 +244,9 @@ exact totals or joins across its records.
 | Web | `web` | Next.js on Vercel: chat with evidence rail, notebook, `/politicians`. |
 | Facts | `services/facts-load` | Nightly Cloud Run Job: bulk CSVs → typed `facts.*`. A table is swapped in only when its row count matches the publisher's. [facts-load](docs/services/facts-load.md) |
 | Politician profiles | `services/curate` (`curate politicians`) | Weekly Cloud Run Job: one adapter per government source → five `curated` tables. [Design](docs/design/politician-profiles.md) |
-| Ingest (M1) | `services/ingest` | CKAN `package_search` → GCS + run log. Run by an operator; CSV only. |
-| Extract (M2) | `services/warehouse-load` | Run log → `raw.documents`; CSV bodies → `raw.rows`. Run by an operator. |
-| Enrich | `services/semantic-enrich` | Dataset and column descriptions + embeddings → `semantic.datasets` / `semantic.columns`. |
+| Ingest (M1) | `services/ingest` | CKAN `package_search` → GCS + run log. Run by an operator; CSV only. Dormant: its output is the archive in `gs://maplequery-raw/raw/`. |
+| Extract (M2) | `services/warehouse-load` | Run log → `raw.documents`; CSV bodies → `raw.rows`. Run by an operator. Dormant: last load 2026-07-06. |
+| Enrich | `services/semantic-enrich` | Dataset and column descriptions + embeddings → `semantic.datasets` / `semantic.columns`. Dormant: last run 2026-07-07. |
 | People spine (M3) | `services/curate` (`curate people` / `contributions` / `expenses`) | In code but never run in production: its tables don't exist and the `person_record` tool is off. [Design](docs/design/people-spine.md) |
 
 ## Storage layers (the contracts between stages)
@@ -120,7 +264,7 @@ backward-compatible.
 | `gs://maplequery-raw/quarantine/...` | Ingest | Files that failed safety checks; 30-day TTL. |
 | `gs://maplequery-raw/sandbox/...` | (any) | Ad-hoc experiments; 7-day TTL. Never read by production code. |
 | `bq.raw.documents` | warehouse-load | One row per ingested file, keyed on `document_id` = sha256(source_url ‖ checksum). |
-| `bq.raw.rows` | warehouse-load | One row per CSV body row: `(document_id, row_index, row JSON)`, clustered by `document_id`, ~200 GB. Every value is a string. |
+| `bq.raw.rows` | warehouse-load | One row per CSV body row: `(document_id, row_index, row JSON)`, clustered by `document_id`; ~279M rows, ~87 GB. Every value is a string. Dormant. |
 | `bq.raw.column_index` | warehouse-load | `(col_name, file_count, document_ids)` over `raw.rows`. |
 | `bq.semantic.datasets` / `bq.semantic.columns` | semantic-enrich | Descriptions + embeddings per package / column. |
 

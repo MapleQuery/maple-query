@@ -2,6 +2,7 @@
 
 ## Architecture
 - [Top-level architecture](../ARCHITECTURE.md): how a question is answered, live vs. mirrored data, storage contracts, known gaps.
+- [Where things live](../ARCHITECTURE.md#where-things-live): diagram of every platform (Vercel, GCP, Neon, OpenAI, government APIs, the browser) and an inventory of every store: size, writer, reader, refresh, status.
 - [Infrastructure](INFRA.md): Terraform declares, `infra/scripts/apply_*.sh` create (never `terraform apply`); deploys and schedules.
 - [Evaluating agent changes](EVAL.md): `truth_eval.py`, checking sources are up, testing a branch on a tagged no-traffic revision.
 
@@ -17,7 +18,7 @@
 ## Design
 - [Politician profiles](design/politician-profiles.md): the PM and 13 premiers, from government sources only; source registry, coverage statuses, weekly job.
 - [People spine](design/people-spine.md) (**dormant**): a table of every MP to join contributions and expenses on. Built in code, never run in production; politician profiles is the live politician surface.
-- [Accounts and Postgres](design/accounts-postgres.md) (**design only, nothing provisioned**): optional sign-in (Neon Auth: email codes and Google), notebooks and chats synced to Neon Postgres as versioned jsonb, 30-day trash, snapshot share links.
+- [Accounts and Postgres](design/accounts-postgres.md) (**design; the Neon database `maplequery-db` exists, tables arrive with the accounts PRs**): optional sign-in (Neon Auth: email codes and Google), notebooks and chats synced to Neon Postgres as versioned jsonb, 30-day trash, snapshot share links.
 - [Visual language](design/visual-language.md): the web app's "Canadian paper" look; colour, type and chart-palette tokens other surfaces style against.
 
 ## Policy
