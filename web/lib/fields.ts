@@ -174,6 +174,53 @@ export function cellValue(row: Record<string, unknown>, key: string): unknown {
 }
 
 // ---------------------------------------------------------------------------
+// Magnitude carried in a column's name
+// ---------------------------------------------------------------------------
+
+/**
+ * Federal open-data tables often publish money in thousands and say so
+ * only in the column name: `operational_activities_kdollars`,
+ * `expenditures_thousands`, `budget_millions`, `Amount ($000)`, `Value
+ * (x 1,000)`. Read as plain numbers, $97,524 thousand prints as "$97.5K"
+ * instead of "$97.5M", which is wrong by a factor of a thousand. This
+ * says how much one stored unit is worth, so a chart can print the real
+ * magnitude.
+ *
+ * StatCan is not read here: its tool multiplies its scalar factor out
+ * before the rows leave the server (`statcan_tools.scale_value`), so
+ * applying "thousands" again would be wrong in the other direction.
+ */
+export interface ColumnMagnitude {
+  /** Base units per stored unit: 1000 for thousands. */
+  scale: number;
+  /** The name says dollars. */
+  money: boolean;
+}
+
+const THOUSANDS =
+  /(^|_)k(dollars|\$|cad)$|(^|[_\s(])(in_)?thousands?(_of_dollars)?($|[_\s)])|\(\s*\$?\s*000s?\s*\)|(^|_)000s?_?(dollars|cad|\$)?$|\(\s*x\s*1[,\s]?000\s*\)|\$\s*thousands?/i;
+const MILLIONS =
+  /(^|_)m(dollars|\$|cad)$|(^|[_\s(])(in_)?millions?(_of_dollars)?($|[_\s)])|\(\s*\$?\s*000[,\s]?000s?\s*\)|\(\s*x\s*1[,\s]?000[,\s]?000\s*\)|\$\s*millions?/i;
+const BILLIONS = /(^|[_\s(])(in_)?billions?(_of_dollars)?($|[_\s)])|(^|_)b(dollars|cad)$/i;
+const DOLLAR_HINT = /dollar|\$|cad|montant|amount|expend|spend|cost|budget|value/i;
+
+export function columnMagnitude(name: string): ColumnMagnitude {
+  const scale = BILLIONS.test(name) ? 1e9 : MILLIONS.test(name) ? 1e6 : THOUSANDS.test(name) ? 1e3 : 1;
+  return { scale, money: scale !== 1 && DOLLAR_HINT.test(name) };
+}
+
+/** "operational_activities_kdollars" → "operational_activities": the
+ * unit moves to the formatting, out of the label. */
+export function stripMagnitude(name: string): string {
+  return name
+    .replace(/_(k|m|b)(dollars|cad)$/i, "")
+    .replace(/_(in_)?(thousands|millions|billions)(_of_dollars)?$/i, "")
+    .replace(/_?000s?_?(dollars|cad)?$/i, "")
+    .replace(/_dollars$/i, "")
+    .replace(/\s*\((\$?\s*000s?|x\s*1[,\s]?000([,\s]?000)?|\$?\s*(thousands|millions))\)\s*$/i, "");
+}
+
+// ---------------------------------------------------------------------------
 // Labels
 // ---------------------------------------------------------------------------
 
@@ -190,6 +237,8 @@ export function fieldLabel(name: string): string {
     return `${what} (${of})`;
   }
   if (KNOWN_LABELS[name]) return KNOWN_LABELS[name];
+  const bare = stripMagnitude(name);
+  if (bare !== name && bare) return fieldLabel(bare);
   const gen = /^__col_(\d+)$/.exec(name);
   if (gen && isGeneratedColumnName(name)) return `Column ${gen[1]} (unnamed)`;
   const sum = /^sum_(.+)$/.exec(name);
@@ -222,7 +271,7 @@ export function profileField(
   const base = {
     name,
     label: fieldLabel(name),
-    money: MONEY_NAME.test(name) && !/count/i.test(name),
+    money: (MONEY_NAME.test(name) || columnMagnitude(name).money) && !/count/i.test(name),
     distinct,
     filled: values.length,
     empty: values.length === 0,

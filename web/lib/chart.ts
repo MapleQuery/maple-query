@@ -33,6 +33,7 @@ import {
   isNoiseField,
   latestAmendments,
   fieldLabel,
+  columnMagnitude,
   parseDerived,
   profileFields,
   temporalKey,
@@ -41,11 +42,12 @@ import {
 } from "./fields";
 import { CHART_THEME, seriesColor } from "./chart-theme";
 import {
+  formatAs,
   formatExact,
   formatPeriod,
-  formatTicks,
-  formatValue,
+  formatTicksAs,
   niceTicks,
+  type NumberFormat,
   type Unit,
 } from "./number-format";
 
@@ -86,6 +88,15 @@ export interface ChartContext {
   flags?: Record<string, string>;
   /** Display names for coded category values. */
   categoryNames?: Record<string, string>;
+  /** Base units per stored unit, by column: 1000 for a `_kdollars`
+   * column. Applied to every number before it is drawn or exported. */
+  scales?: Record<string, number>;
+}
+
+/** A short note pinned to one category (a bar, a column, a point). */
+export interface ChartAnnotation {
+  category: string;
+  text: string;
 }
 
 /**
@@ -114,6 +125,22 @@ export interface ChartOverrides {
   showValues?: boolean;
   showLegend?: boolean;
   size?: ChartSize;
+  /** Bars across (default for names) or up ("columns", default for time). */
+  orientation?: "horizontal" | "vertical";
+  /** Only these categories, by their key in the rows. Empty or absent: all. */
+  include?: string[];
+  /** Categories left out, by key. */
+  exclude?: string[];
+  /** A time axis's first and last period kept, inclusive. */
+  periodFrom?: string;
+  periodTo?: string;
+  numberFormat?: NumberFormat;
+  /** One category drawn in red, the rest in ink. */
+  highlight?: string;
+  annotations?: ChartAnnotation[];
+  legendPosition?: "top" | "bottom";
+  /** Caption under the category axis. Empty or absent: none. */
+  categoryAxisLabel?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -241,6 +268,7 @@ export function columnUnit(
   if (column === COUNT_COLUMN) return "count";
   const known = ctx?.units?.[column];
   if (known) return known;
+  if (columnMagnitude(column).money) return "cad";
   if (field?.money) return "cad";
   if (/(^|_)(count|n|number)$/i.test(column)) return "count";
   if (/(rate|percent|pct|share)/i.test(column)) return "percent";
@@ -278,19 +306,49 @@ export function valueOptions(
   ];
 }
 
+/** A cell as a number in base units: `97524` in a `_kdollars` column is 97,524,000. */
+export function scaledNumber(row: Record<string, unknown>, column: string, ctx?: ChartContext): number | null {
+  const n = toNumber(row[column]);
+  if (n === null) return null;
+  const scale = ctx?.scales?.[column] ?? 1;
+  return scale === 1 ? n : n * scale;
+}
+
+/** Columns holding a whole that `sum_*` parts may add up to. */
+const TOTAL_COLUMN = /^(value|total|amount|amount_cad|total_value|total_amount)$/i;
+
 /**
- * Columns that are parts of one whole: `sum_airfare`, `sum_lodging`… or
- * several StatCan series in one unit. Only the ones with any non-zero
- * value — an all-zero part draws nothing and still takes a legend slot.
+ * Columns that are parts of one whole: `sum_airfare`, `sum_lodging`…
+ * Stacking draws them end to end, which claims they add up, so they
+ * stack only when the rows prove it: a total column beside them that
+ * they sum to in every row. Columns that merely share a prefix (travel
+ * *by purpose* beside travel *by minister*) are not parts of anything.
+ * Only parts with a non-zero value are kept: an all-zero part draws
+ * nothing and still takes a legend slot.
  */
-function componentColumns(
+export function componentColumns(
   rows: Record<string, unknown>[],
   fields: FieldProfile[],
+  ctx?: ChartContext,
 ): string[] {
   const nonZero = (c: string) => rows.some((r) => (toNumber(r[c]) ?? 0) !== 0);
   const sums = fields.filter((f) => f.kind === "measure" && /^sum_/i.test(f.name)).map((f) => f.name);
-  if (sums.length >= 2) return sums.filter(nonZero);
-  return [];
+  if (sums.length < 2) return [];
+  const total = fields.find((f) => f.kind === "measure" && TOTAL_COLUMN.test(f.name))?.name;
+  if (!total) return [];
+  const additive = rows.every((r) => {
+    const t = scaledNumber(r, total, ctx);
+    if (t === null) return true;
+    const parts = sums.reduce((a, c) => a + (scaledNumber(r, c, ctx) ?? 0), 0);
+    return Math.abs(parts - t) <= Math.max(1, Math.abs(t) * 0.005);
+  });
+  return additive ? sums.filter(nonZero) : [];
+}
+
+/** Whether adding rows of this unit together means anything: dollars
+ * and counts do; rates, percentages and index points do not. */
+export function isAdditiveUnit(unit: Unit): boolean {
+  return unit === "cad" || unit === "count";
 }
 
 /** StatCan pivots: every measure column is a series in one unit. */
@@ -350,7 +408,7 @@ export function inferChartSpec(
     };
   }
 
-  const parts = componentColumns(rows, fields);
+  const parts = componentColumns(rows, fields, ctx);
   if (parts.length >= 2 && !hasNegative(rows, parts)) {
     const totals = parts.map((c) => rows.reduce((n, r) => n + (toNumber(r[c]) ?? 0), 0));
     const whole = totals.reduce((a, b) => a + b, 0);
@@ -390,7 +448,7 @@ export function availableTypes(
     out.push("line");
   }
   const fields = profileFields(rows);
-  const parts = componentColumns(rows, fields);
+  const parts = componentColumns(rows, fields, ctx);
   const multi = seriesMeasureColumns(fields, ctx);
   const stackable = parts.length >= 2 ? parts : multi.length >= 2 ? multi : [];
   if (stackable.length >= 2 && !hasNegative(rows, stackable)) out.push("stacked");
@@ -453,7 +511,7 @@ export function resolveChartSpec(
   let seriesColumns: string[];
   if (type === "stacked") {
     const fields = profileFields(rows);
-    const parts = componentColumns(rows, fields);
+    const parts = componentColumns(rows, fields, ctx);
     const multi = seriesMeasureColumns(fields, ctx);
     seriesColumns = (parts.length >= 2 ? parts : multi).slice(0, MAX_SERIES);
     if (seriesColumns.length < 2) {
@@ -524,6 +582,16 @@ export interface ChartModel {
   sort: SortOrder;
   topN: number;
   totalGroups: number;
+  /** Groups the user's include/exclude/period filter left out. */
+  filteredOut: number;
+  aggregate: Aggregate;
+  numberFormat: NumberFormat;
+  /** Category key drawn in red; the rest are ink. */
+  highlight?: string;
+  /** Notes on shown categories only. */
+  annotations: ChartAnnotation[];
+  legendPosition: "top" | "bottom";
+  categoryAxisLabel: string;
 }
 
 /** "Contract value", "Total contract value", "Average salary", "Number of records". */
@@ -580,7 +648,7 @@ export function buildChartModel(
       unusable += 1;
       return;
     }
-    const nums = visible.map((s) => (counting ? 1 : toNumber(row[s.key])));
+    const nums = visible.map((s) => (counting ? 1 : scaledNumber(row, s.key, ctx)));
     if (nums.every((n) => n === null)) {
       unusable += 1;
       return;
@@ -603,14 +671,26 @@ export function buildChartModel(
 
   const temporal =
     groups.size > 0 && Array.from(groups.keys()).every((k) => temporalKey(k) !== null);
-  const parsed = Array.from(groups.values()).map((g) => ({
+  const grouped = Array.from(groups.values()).map((g) => ({
     ...g,
     values: g.sums.map((s, i) =>
       g.ns[i] === 0 ? null : spec.aggregate === "avg" && !counting ? s / g.ns[i] : s,
     ),
     time: temporalKey(g.key),
   }));
-  const combined = kept.length - unusable > parsed.length;
+  const combined = kept.length - unusable > grouped.length;
+  // The user's filter: categories in or out, and a period window.
+  const include = overrides.include?.length ? new Set(overrides.include) : null;
+  const exclude = new Set(overrides.exclude ?? []);
+  const fromKey = overrides.periodFrom ? temporalKey(overrides.periodFrom) : null;
+  const toKey = overrides.periodTo ? temporalKey(overrides.periodTo) : null;
+  const parsed = grouped.filter(
+    (g) =>
+      (!include || include.has(g.key)) &&
+      !exclude.has(g.key) &&
+      (!temporal || g.time === null || ((fromKey === null || g.time >= fromKey) && (toKey === null || g.time <= toKey))),
+  );
+  const filteredOut = grouped.length - parsed.length;
 
   const sort: SortOrder =
     overrides.sort ?? (temporal ? "source" : spec.type === "line" ? "source" : "desc");
@@ -659,7 +739,7 @@ export function buildChartModel(
   const multi = visible.length > 1;
   return {
     type: spec.type,
-    orientation: temporal ? "vertical" : "horizontal",
+    orientation: overrides.orientation ?? (temporal ? "vertical" : "horizontal"),
     temporal,
     categories: shown.map((g) => ({
       key: g.key,
@@ -698,6 +778,13 @@ export function buildChartModel(
     sort,
     topN,
     totalGroups: parsed.length,
+    filteredOut,
+    aggregate: counting ? "count" : spec.aggregate,
+    numberFormat: overrides.numberFormat ?? "auto",
+    highlight: overrides.highlight && shown.some((g) => g.key === overrides.highlight) ? overrides.highlight : undefined,
+    annotations: (overrides.annotations ?? []).filter((a) => a.text.trim() && shown.some((g) => g.key === a.category)),
+    legendPosition: overrides.legendPosition ?? "top",
+    categoryAxisLabel: overrides.categoryAxisLabel?.trim() ?? "",
   };
 }
 
@@ -726,9 +813,14 @@ export function modelNotes(model: ChartModel): string[] {
       `Showing ${model.categories.length} of ${model.totalGroups} ${model.temporal ? "periods" : "groups"}.`,
     );
   }
+  if (model.filteredOut > 0) {
+    const kind = model.temporal ? "periods" : "groups";
+    notes.push(`Filtered: ${model.totalGroups} of ${model.totalGroups + model.filteredOut} ${kind} included.`);
+  }
   if (model.combined) {
+    const how = model.aggregate === "avg" ? "averaged" : model.aggregate === "count" ? "counted" : "added up";
     notes.push(
-      `${model.rows.toLocaleString("en-CA")} ${model.amendmentsCollapsed ? "agreements (latest amendment of each)" : "records"} added up into ${model.totalGroups} groups.`,
+      `${model.rows.toLocaleString("en-CA")} ${model.amendmentsCollapsed ? "agreements (latest amendment of each)" : "records"} ${how} into ${model.totalGroups + model.filteredOut} groups.`,
     );
   }
   if (model.cumulativeExcluded > 0) {
@@ -830,12 +922,14 @@ function text(
     anchor?: "start" | "middle" | "end";
     weight?: number;
     numeric?: boolean;
+    italic?: boolean;
   } = {},
 ): string {
   const size = opts.size ?? 12;
   return (
     `<text x="${r(x)}" y="${r(y)}" font-size="${size}"` +
     `${opts.weight ? ` font-weight="${opts.weight}"` : ""}` +
+    `${opts.italic ? ` font-style="italic"` : ""}` +
     ` fill="${opts.fill ?? T.muted}"${opts.anchor && opts.anchor !== "start" ? ` text-anchor="${opts.anchor}"` : ""}` +
     `${opts.numeric ? ` style="${NUM_STYLE}"` : ""}>${escapeXml(body)}</text>`
   );
@@ -933,7 +1027,8 @@ export function renderChartSvg(model: ChartModel, options: RenderOptions = {}): 
 
   const blocks: Part[] = [];
   if (options.frame) blocks.push(frameHeader(options.frame, inner));
-  if (model.showLegend && model.series.length > 1) blocks.push(legend(model, inner));
+  const withLegend = model.showLegend && model.series.length > 1;
+  if (withLegend && model.legendPosition === "top") blocks.push(legend(model, inner));
   blocks.push(
     model.type === "line"
       ? lineChart(model, inner)
@@ -941,13 +1036,14 @@ export function renderChartSvg(model: ChartModel, options: RenderOptions = {}): 
         ? horizontalBars(model, inner)
         : verticalBars(model, inner),
   );
+  if (withLegend && model.legendPosition === "bottom") blocks.push(legend(model, inner));
   if (options.frame) {
     const foot = frameFooter(options.frame, inner);
     if (foot.height > 0) blocks.push(foot);
   }
 
   let y = pad;
-  const body: string[] = [hatchDefs(model.series.map((s) => s.color))];
+  const body: string[] = [hatchDefs([...model.series.map((s) => s.color), ...(model.highlight ? [T.highlight, T.rest] : [])])];
   blocks.forEach((b, i) => {
     body.push(`<g transform="translate(${pad} ${r(y)})">${b.body}</g>`);
     y += b.height + (i < blocks.length - 1 ? 14 : 0);
@@ -1028,6 +1124,24 @@ function tip(label: string, s: ChartSeries, v: number | null, unit: Unit, multi:
   return `<title>${escapeXml(`${label}${multi ? ` · ${s.label}` : ""}: ${value}${flag ? ` (${flag})` : ""}`)}</title>`;
 }
 
+/** A single-series mark's colour: the series colour, or red for the
+ * highlighted category and ink for the rest. */
+function markColor(model: ChartModel, c: ChartCategory, s: ChartSeries): string {
+  if (!model.highlight || model.series.length > 1) return s.color;
+  return c.key === model.highlight ? T.highlight : T.rest;
+}
+
+function markFill(model: ChartModel, c: ChartCategory, s: ChartSeries): string {
+  const color = markColor(model, c, s);
+  return c.flag ? `url(#${hatchId(color)})` : color;
+}
+
+function annotationFor(model: ChartModel, c: ChartCategory): string {
+  return model.annotations.find((a) => a.category === c.key)?.text.trim() ?? "";
+}
+
+const NOTE_STYLE = { size: 11, fill: T.muted, italic: true } as const;
+
 function horizontalBars(model: ChartModel, width: number): Part {
   const { categories, series, unit } = model;
   const stacked = model.type === "stacked";
@@ -1039,7 +1153,7 @@ function horizontalBars(model: ChartModel, width: number): Part {
   const valueText = (i: number, s?: ChartSeries): string => {
     const v = s ? s.values[i] : endValues[i];
     if (v === null || v === undefined) return "";
-    return `${formatValue(v, unit)}${categories[i].flag ? "*" : ""}`;
+    return `${formatAs(v, unit, model.numberFormat)}${categories[i].flag ? "*" : ""}`;
   };
   const valueGutter = model.showValues
     ? Math.max(
@@ -1053,7 +1167,12 @@ function horizontalBars(model: ChartModel, width: number): Part {
   const longest = Math.max(...categories.map((c) => textWidth(c.label, 12)));
   const labelGutter = Math.min(Math.max(80, longest + 4), width * 0.4);
   const plotLeft = labelGutter + 10;
-  const plotWidth = Math.max(40, width - plotLeft - valueGutter);
+  // Notes sit in their own column after the value labels.
+  const notes = categories.map((c) => annotationFor(model, c));
+  const noteGutter = notes.some(Boolean)
+    ? Math.min(width * 0.3, Math.max(...notes.map((n) => textWidth(`— ${n}`, 11))) + 12)
+    : 0;
+  const plotWidth = Math.max(40, width - plotLeft - valueGutter - noteGutter);
 
   const all = stacked ? totals : series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const max = Math.max(0, ...all);
@@ -1087,10 +1206,17 @@ function horizontalBars(model: ChartModel, width: number): Part {
       if (model.showValues) {
         parts.push(text(xAt(acc) + 6, cy + 4, valueText(i), { size: 12, fill: T.ink, numeric: true }));
       }
+      if (notes[i]) {
+        parts.push(text(width - noteGutter + 6, cy + 4, truncateToWidth(`— ${notes[i]}`, 11, noteGutter - 6), NOTE_STYLE));
+      }
       return;
     }
     const n = series.length;
     const each = n === 1 ? groupH : (groupH - (n - 1) * 2) / n;
+    if (notes[i]) {
+      const nx = width - noteGutter + 6;
+      parts.push(text(nx, cy + 4, truncateToWidth(`— ${notes[i]}`, 11, noteGutter - 6), NOTE_STYLE));
+    }
     series.forEach((s, j) => {
       const v = s.values[i];
       if (v === null) return;
@@ -1098,7 +1224,7 @@ function horizontalBars(model: ChartModel, width: number): Part {
       const xv = xAt(v);
       const x = Math.min(zeroX, xv);
       const w = Math.max(1, Math.abs(xv - zeroX));
-      const fill = c.flag ? `url(#${hatchId(s.color)})` : s.color;
+      const fill = markFill(model, c, s);
       parts.push(`<g>${tip(c.label, s, v, unit, n > 1, c.flag)}${barRect(x, y, w, each, fill, v < 0 ? "left" : "right")}</g>`);
       if (model.showValues) {
         const t = valueText(i, n === 1 ? undefined : s);
@@ -1119,7 +1245,7 @@ function horizontalBars(model: ChartModel, width: number): Part {
   if (!model.showValues) {
     // Without labels at the tips, a value axis carries the numbers.
     const ticks = niceTicks(min, max, 4).filter((t) => t >= min && t <= max);
-    const labels = formatTicks(ticks, unit);
+    const labels = formatTicksAs(ticks, unit, model.numberFormat);
     ticks.forEach((t, i) => {
       const x = xAt(t);
       parts.push(
@@ -1127,9 +1253,13 @@ function horizontalBars(model: ChartModel, width: number): Part {
         text(x, plotH + 16, labels[i], { size: 11, anchor: "middle", numeric: true }),
       );
     });
-    return { body: parts.join(""), height: plotH + 20 };
   }
-  return { body: parts.join(""), height: plotH };
+  let height = plotH + (model.showValues ? 0 : 20);
+  if (model.categoryAxisLabel) {
+    height += 18;
+    parts.push(text(labelGutter, height - 4, truncateToWidth(model.categoryAxisLabel, 11, labelGutter), { size: 11, anchor: "end" }));
+  }
+  return { body: parts.join(""), height };
 }
 
 /** Category labels along a horizontal axis, thinned so they never collide. */
@@ -1161,8 +1291,9 @@ function yAxis(
   yAt: (v: number) => number,
   left: number,
   right: number,
+  format: NumberFormat = "auto",
 ): string[] {
-  const labels = formatTicks(ticks, unit);
+  const labels = formatTicksAs(ticks, unit, format);
   return ticks.flatMap((t, i) => [
     `<line x1="${r(left)}" y1="${r(yAt(t))}" x2="${r(right)}" y2="${r(yAt(t))}" stroke="${t === 0 ? T.axis : T.grid}" stroke-width="1"/>`,
     text(left - 8, yAt(t) + 4, labels[i], { size: 11, anchor: "end", numeric: true }),
@@ -1175,7 +1306,7 @@ function verticalBars(model: ChartModel, width: number): Part {
   // screen they would run together, and the y axis already reads.
   const tickLeft = 56;
   const roughBand = (width - tickLeft) / Math.max(1, categories.length);
-  const labelW = (v: number | null, flag?: string) => (v === null ? 0 : textWidth(`${formatValue(v, unit)}${flag ? "*" : ""}`, 11));
+  const labelW = (v: number | null, flag?: string) => (v === null ? 0 : textWidth(`${formatAs(v, unit, model.numberFormat)}${flag ? "*" : ""}`, 11));
   const fits = series.length === 1 || model.type === "stacked"
     ? categories.every((c, i) => labelW(model.type === "stacked" ? series.reduce((a, x) => a + (x.values[i] ?? 0), 0) : series[0].values[i], c.flag) <= roughBand - 6)
     : false;
@@ -1183,13 +1314,14 @@ function verticalBars(model: ChartModel, width: number): Part {
   const stacked = model.type === "stacked";
   const plotH = PLOT_HEIGHT[model.size];
   const caption = model.axisLabel ? 18 : 0;
-  const top = caption + (showValues ? 18 : 6);
+  const noteRoom = categories.some((c) => annotationFor(model, c)) ? 16 : 0;
+  const top = caption + noteRoom + (showValues ? 18 : 6);
   const totals = categories.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
   const all = stacked ? totals : series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const ticks = niceTicks(Math.min(0, ...all), Math.max(0, ...all), 5);
   const lo = ticks[0];
   const hi = ticks[ticks.length - 1];
-  const tickLabels = formatTicks(ticks, unit);
+  const tickLabels = formatTicksAs(ticks, unit, model.numberFormat);
   const left = Math.max(...tickLabels.map((t) => textWidth(t, 11))) + 12;
   const plotW = width - left - 4;
   const band = plotW / categories.length;
@@ -1197,7 +1329,7 @@ function verticalBars(model: ChartModel, width: number): Part {
   const yAt = (v: number) => top + plotH - ((v - lo) / (hi - lo || 1)) * plotH;
   const xMid = (i: number) => left + band * i + band / 2;
 
-  const parts: string[] = yAxis(ticks, unit, yAt, left, left + plotW);
+  const parts: string[] = yAxis(ticks, unit, yAt, left, left + plotW, model.numberFormat);
   if (caption) parts.push(text(0, 11, truncateToWidth(model.axisLabel, 11, width), { size: 11 }));
   categories.forEach((c, i) => {
     if (stacked) {
@@ -1214,7 +1346,7 @@ function verticalBars(model: ChartModel, width: number): Part {
         parts.push(`<g>${tip(c.label, s, s.values[i], unit, true, c.flag)}${barRect(xMid(i) - groupW / 2, y0 + (j === last ? 0 : 2), groupW, h, fill, "up", j === last)}</g>`);
       });
       if (showValues) {
-        parts.push(text(xMid(i), yAt(acc) - 6, `${formatValue(totals[i], unit)}${c.flag ? "*" : ""}`, { size: 11, fill: T.ink, anchor: "middle", numeric: true }));
+        parts.push(text(xMid(i), yAt(acc) - 6, `${formatAs(totals[i], unit, model.numberFormat)}${c.flag ? "*" : ""}`, { size: 11, fill: T.ink, anchor: "middle", numeric: true }));
       }
       return;
     }
@@ -1226,11 +1358,11 @@ function verticalBars(model: ChartModel, width: number): Part {
       const x = xMid(i) - groupW / 2 + j * (each + 2);
       const y0 = yAt(Math.max(0, v));
       const h = Math.max(1, Math.abs(yAt(v) - yAt(0)));
-      const fill = c.flag ? `url(#${hatchId(s.color)})` : s.color;
+      const fill = markFill(model, c, s);
       parts.push(`<g>${tip(c.label, s, v, unit, n > 1, c.flag)}${barRect(x, y0, each, h, fill, v < 0 ? "down" : "up")}</g>`);
       if (showValues && n === 1) {
         parts.push(
-          text(x + each / 2, v < 0 ? yAt(v) + 14 : y0 - 6, `${formatValue(v, unit)}${c.flag ? "*" : ""}`, {
+          text(x + each / 2, v < 0 ? yAt(v) + 14 : y0 - 6, `${formatAs(v, unit, model.numberFormat)}${c.flag ? "*" : ""}`, {
             size: 11,
             fill: T.ink,
             anchor: "middle",
@@ -1240,15 +1372,25 @@ function verticalBars(model: ChartModel, width: number): Part {
       }
     });
   });
+  categories.forEach((c, i) => {
+    const note = annotationFor(model, c);
+    if (!note) return;
+    const peak = stacked ? totals[i] : Math.max(0, ...series.map((s) => s.values[i] ?? 0));
+    const y = yAt(peak) - (showValues ? 22 : 8);
+    const room = Math.max(band * 1.8, 90);
+    const anchor = i === 0 ? "start" : i === categories.length - 1 ? "end" : "middle";
+    const x = anchor === "start" ? xMid(i) - groupW / 2 : anchor === "end" ? xMid(i) + groupW / 2 : xMid(i);
+    parts.push(text(x, y, truncateToWidth(note, 11, room), { ...NOTE_STYLE, anchor }));
+  });
   parts.push(...xLabels(categories.map((c) => c.label), xMid, top + plotH + 16, left, left + plotW));
-  return { body: parts.join(""), height: top + plotH + 22 };
+  return withCategoryCaption(model, parts, top + plotH + 22, left + plotW / 2);
 }
 
 function lineChart(model: ChartModel, width: number): Part {
   const { categories, series, unit } = model;
   const plotH = PLOT_HEIGHT[model.size];
   const caption = model.axisLabel ? 18 : 0;
-  const top = caption + 10;
+  const top = caption + 10 + (categories.some((c) => annotationFor(model, c)) ? 16 : 0);
   const values = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
   const dataMin = Math.min(...values);
   const dataMax = Math.max(...values);
@@ -1258,7 +1400,7 @@ function lineChart(model: ChartModel, width: number): Part {
   const ticks = niceTicks(zoom ? dataMin : Math.min(0, dataMin), Math.max(0, dataMax), 5);
   const lo = ticks[0];
   const hi = ticks[ticks.length - 1];
-  const tickLabels = formatTicks(ticks, unit);
+  const tickLabels = formatTicksAs(ticks, unit, model.numberFormat);
   const left = Math.max(...tickLabels.map((t) => textWidth(t, 11))) + 12;
 
   // End labels: the value for one series, the series name for several.
@@ -1271,8 +1413,8 @@ function lineChart(model: ChartModel, width: number): Part {
     const v = i >= 0 ? (s.values[i] as number) : 0;
     const flag = i >= 0 && categories[i].flag ? "*" : "";
     return series.length === 1
-      ? `${formatValue(v, unit)}${flag}`
-      : `${truncateToWidth(s.label, 12, 150)} ${formatValue(v, unit)}${flag}`;
+      ? `${formatAs(v, unit, model.numberFormat)}${flag}`
+      : `${truncateToWidth(s.label, 12, 150)} ${formatAs(v, unit, model.numberFormat)}${flag}`;
   };
   const right = Math.max(...series.map((s) => textWidth(endLabel(s), 12))) + 14;
   const plotW = Math.max(60, width - left - right);
@@ -1280,7 +1422,7 @@ function lineChart(model: ChartModel, width: number): Part {
   const xAt = (i: number) => (n === 1 ? left + plotW / 2 : left + (i / (n - 1)) * plotW);
   const yAt = (v: number) => top + plotH - ((v - lo) / (hi - lo || 1)) * plotH;
 
-  const parts: string[] = yAxis(ticks, unit, yAt, left, left + plotW);
+  const parts: string[] = yAxis(ticks, unit, yAt, left, left + plotW, model.numberFormat);
   if (caption) parts.push(text(0, 11, truncateToWidth(model.axisLabel, 11, width), { size: 11 }));
   series.forEach((s) => {
     let d = "";
@@ -1306,7 +1448,7 @@ function lineChart(model: ChartModel, width: number): Part {
     series.forEach((s) => {
       s.values.forEach((v, i) => {
         if (v === null || i === lastIdx(s)) return;
-        parts.push(text(xAt(i), yAt(v) - 8, formatValue(v, unit), { size: 10, fill: T.body, anchor: "middle", numeric: true }));
+        parts.push(text(xAt(i), yAt(v) - 8, formatAs(v, unit, model.numberFormat), { size: 10, fill: T.body, anchor: "middle", numeric: true }));
       });
     });
   }
@@ -1334,8 +1476,36 @@ function lineChart(model: ChartModel, width: number): Part {
     }
     parts.push(text(x + 9, e.y + 4, endLabel(e.s), { size: 12, fill: T.ink, numeric: true }));
   }
+  // The highlighted period: a red point on every series.
+  const marked = model.highlight ? categories.findIndex((c) => c.key === model.highlight) : -1;
+  if (marked >= 0) {
+    series.forEach((s) => {
+      const v = s.values[marked];
+      if (v === null) return;
+      parts.push(`<circle cx="${r(xAt(marked))}" cy="${r(yAt(v))}" r="5" fill="${T.highlight}" stroke="${T.surface}" stroke-width="2"/>`);
+    });
+  }
+  categories.forEach((c, i) => {
+    const note = annotationFor(model, c);
+    if (!note) return;
+    const v = Math.max(...series.map((s) => s.values[i] ?? -Infinity));
+    if (!Number.isFinite(v)) return;
+    const x = xAt(i);
+    const anchor = x - left < 60 ? "start" : left + plotW - x < 60 ? "end" : "middle";
+    parts.push(
+      `<line x1="${r(x)}" y1="${r(yAt(v) - 6)}" x2="${r(x)}" y2="${r(yAt(v) - 14)}" stroke="${T.muted}" stroke-width="1"/>`,
+      text(x, yAt(v) - 18, truncateToWidth(note, 11, 180), { ...NOTE_STYLE, anchor }),
+    );
+  });
   parts.push(...xLabels(categories.map((c) => c.label), xAt, top + plotH + 18, left, left + plotW));
-  return { body: parts.join(""), height: top + plotH + 24 };
+  return withCategoryCaption(model, parts, top + plotH + 24, left + plotW / 2);
+}
+
+/** The category-axis caption, centred under the axis labels. */
+function withCategoryCaption(model: ChartModel, parts: string[], height: number, cx: number): Part {
+  if (!model.categoryAxisLabel) return { body: parts.join(""), height };
+  parts.push(text(cx, height + 14, model.categoryAxisLabel, { size: 11, anchor: "middle" }));
+  return { body: parts.join(""), height: height + 18 };
 }
 
 /**

@@ -157,3 +157,39 @@ export function formatRange(start?: string | null, end?: string | null): string 
   if (a && b && a !== b) return `${a} to ${b}`;
   return a || b;
 }
+
+/**
+ * How a chart writes its numbers, as the editor's "Number format" picks:
+ * `auto` is `formatValue`; `compact` abbreviates every value (`$4.9K`);
+ * `full` writes every digit (`$3,747,243`); `percent` reads the values as
+ * percentages. Only the writing changes, never the value.
+ */
+export type NumberFormat = "auto" | "compact" | "full" | "percent";
+
+export function formatAs(value: number, unit: Unit, format: NumberFormat = "auto"): string {
+  if (!Number.isFinite(value)) return "";
+  if (format === "percent") return formatValue(value, "percent");
+  if (format === "full") {
+    if (unit === "percent") return formatExact(value, unit);
+    const sign = value < 0 ? "-" : "";
+    const abs = Math.abs(value);
+    const body = abs.toLocaleString("en-CA", { maximumFractionDigits: abs < 100 && !Number.isInteger(abs) ? 2 : 0 });
+    return `${sign}${unit === "cad" ? "$" : ""}${body}`;
+  }
+  if (format === "compact" && unit !== "percent") {
+    const sign = value < 0 ? "-" : "";
+    const abs = Math.abs(value);
+    const hit = SCALES.find(([d]) => abs >= d);
+    if (hit) {
+      const n = abs / hit[0];
+      return `${sign}${unit === "cad" ? "$" : ""}${n.toFixed(n >= 100 ? 0 : 1)}${hit[1]}`;
+    }
+  }
+  return formatValue(value, unit);
+}
+
+export function formatTicksAs(values: number[], unit: Unit, format: NumberFormat = "auto"): string[] {
+  if (format === "percent") return formatTicks(values, "percent");
+  if (format === "full") return values.map((v) => formatAs(v, unit, "full"));
+  return formatTicks(values, unit);
+}

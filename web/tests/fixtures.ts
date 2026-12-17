@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { SourceFrame } from "../lib/datasets";
+import { datasetsFromFrames, type SourceFrame } from "../lib/datasets";
+import { chartBlocksFor } from "../lib/turn-to-block";
+import { resolveChart, type ResolvedChart } from "../lib/notebook";
+import type { StoredNotebookBlock, StoredNotebookBlockChart, StoredNotebookBlockQuery } from "../lib/storage";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -44,4 +47,30 @@ export function answerText(name: string): string {
     .filter((f) => f.event === "message_delta")
     .map((f) => String(f.data.delta))
     .join("");
+}
+
+/** The question the fixture answers, as the turn record stored it. */
+export function questionOf(name: string): string {
+  const rec = readSse(name).find((f) => f.event === "turn_record");
+  const q = (rec?.data.record as { question?: string } | undefined)?.question;
+  return q ?? name;
+}
+
+/** The notebook a fixture answer lands as: its question block and auto charts. */
+export function landed(name: string): { blocks: StoredNotebookBlock[]; charts: ResolvedChart[] } {
+  const datasets = datasetsFromFrames(sourceFrames(name), []);
+  const q: StoredNotebookBlockQuery = {
+    type: "query",
+    id: "q",
+    question: questionOf(name),
+    conversationId: "c",
+    state: "done",
+    result: { assistantText: answerText(name), sql: "", rows: datasets.at(-1)?.rows ?? [], packageIds: [], datasets },
+  };
+  const blocks: StoredNotebookBlock[] = [q, ...chartBlocksFor(q)];
+  const charts = blocks
+    .filter((b): b is StoredNotebookBlockChart => b.type === "chart")
+    .map((b) => resolveChart(b, blocks))
+    .filter((c): c is ResolvedChart => c !== null);
+  return { blocks, charts };
 }

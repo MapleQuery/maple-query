@@ -7,6 +7,10 @@
  */
 
 import { humanSeriesTitle } from "./datasets";
+import { answerTableDataset, parseMarkdownTables } from "./answer-tables";
+import { columnMagnitude } from "./fields";
+import { citedSources } from "./turn-to-block";
+import type { Unit } from "./number-format";
 import { uuid } from "./utils";
 import type {
   StoredNotebook,
@@ -130,6 +134,7 @@ export function chartDataset(
   const sets = result.datasets ?? [];
   const picked = datasetId ? sets.find((d) => d.id === datasetId) : undefined;
   if (picked) return picked;
+  if (datasetId?.startsWith("answer:")) return answerDatasets(source).find((d) => d.id === datasetId) ?? null;
   if (!datasetId && sets.length > 0 && result.rows === sets[sets.length - 1]?.rows) {
     return sets[sets.length - 1];
   }
@@ -154,7 +159,38 @@ export function chartContext(d: ResultDataset | null): ChartContext | undefined 
     d.source === "statcan" && d.labels?.value && !/^\d+ series$/.test(d.label)
       ? { ...d.labels, value: humanSeriesTitle(d.label, d.title) }
       : d.labels;
-  return { source: d.source, units: d.units, labels, flags: d.flags, categoryNames: d.categoryNames };
+  // Magnitude in a column's name ("_kdollars"): every number is drawn
+  // in base units, and money columns are money. Read from the names at
+  // every resolve, so notebooks saved before this get it too. StatCan
+  // values arrive already multiplied out (see `columnMagnitude`).
+  const scales: Record<string, number> = {};
+  const units: Record<string, Unit> = { ...(d.units ?? {}) };
+  if (d.source !== "statcan" && d.source !== "answer") {
+    for (const c of Object.keys(d.rows[0] ?? {})) {
+      const m = columnMagnitude(c);
+      if (m.scale !== 1) scales[c] = m.scale;
+      if (m.money && !units[c]) units[c] = "cad";
+    }
+  }
+  return {
+    source: d.source,
+    units: Object.keys(units).length > 0 ? units : undefined,
+    labels,
+    flags: d.flags,
+    categoryNames: d.categoryNames,
+    scales: Object.keys(scales).length > 0 ? scales : undefined,
+  };
+}
+
+/** The tables printed in a block's answer, as datasets (`answer:<n>`),
+ * cited to the first source the answer cites. */
+export function answerDatasets(block: StoredNotebookBlockQuery | null): ResultDataset[] {
+  const result = block?.result;
+  if (!result?.assistantText) return [];
+  const cited = citedSources(result.assistantText, result.sources ?? [])[0];
+  return parseMarkdownTables(result.assistantText)
+    .map((t, i) => answerTableDataset(t, i, cited ? { title: cited.title, url: cited.url, source: cited.source } : undefined))
+    .filter((d): d is ResultDataset => d !== null);
 }
 
 export interface ResolvedChart {
