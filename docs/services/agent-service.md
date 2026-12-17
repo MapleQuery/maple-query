@@ -68,6 +68,7 @@ Two settings layers:
 - **v2 SSE event types** (additive; unknown types are skipped by v1-era consumers): `phase_start {phase}`, `guard_result {blocked, method, elapsed_ms, reason}`, `tool_started {tool, label}` (progress line shown beside the loader), `tool_result {tool, source, status, coverage, urls}`, `answer_check {links_stripped, unsupported_numbers, repaired, sentences_dropped, absolutes_scoped, coverage_line, citations}`, `plan_hint {records_used}`, `cache_hit {cache_key_prefix}`, `turn_record {record}`. `triage_result`, `verification`, `reformulation` and `suggestions` are no longer emitted.
 - **Rollback procedure** — any correctness incident: redeploy with `WHENRICH_AGENT_LOOP_IMPL=v1` (minutes). The system guard alone: `WHENRICH_AGENT_GUARD_MODE=off`. Every deploy routes 100% of traffic to the new revision (`update-traffic --to-latest` in the deploy workflow), so a rollback is a redeploy or `update-traffic --to-revisions=<old>=100`.
 - **PostHog (server-side)** — when `POSTHOG_API_KEY` (or `MQAGENT_POSTHOG_API_KEY`) is set, the service fires `chat_turn_finished` (per drained SSE stream) and `sql_run_finished` (per `POST /sql/run`) events. Host defaults to `https://us.i.posthog.com`; override via `MQAGENT_POSTHOG_HOST`. Missing key → capture calls no-op.
+- **Signed-in user (`X-MQ-User`)** — the web relay adds this header from the server-side session only ([design](../design/accounts-postgres.md)); the bearer token is what makes it trustworthy. `/chat` accepts it only as a canonical UUID (`app_users.id`, `telemetry.parse_user_header`) and ignores anything else. A valid id becomes the PostHog `distinct_id` of `chat_turn_finished` (otherwise the `conversation_id`, as before; the event's `signed_in` property says which) and the `user_id` field of the `turn_finished` log. It is never passed into `ChatRequest`, so it cannot reach an answer, a prompt sent to OpenAI or a Braintrust trace (`tests/test_user_header.py`).
 
 ## Deployment
 
@@ -102,6 +103,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/datasets | jq .
 - `test_sql_route.py` — `SELECT 1` → `ok`; `INSERT` → `guard_rejected` with no BQ dry-run.
 - `test_datasets_route.py` — scan / vector-search / column listing / 404 on unknown package.
 - `test_healthz_readyz.py` — healthz always 200; readyz 503 on any canary failure.
+- `test_user_header.py` — `X-MQ-User` shape check, PostHog id and log field when valid, fallback when absent or malformed, never in the turn pipeline.
 - `test_startup_config.py` — missing `MQAGENT_OPENAI_API_KEY` / `MQAGENT_GCP_PROJECT_ID` refuses to start.
 
 ## Continuous deployment
@@ -162,5 +164,5 @@ From that point on, every push to `main` (touching the service trees) triggers t
 ## Observability
 
 - **Cloud Run stdout logs** → Cloud Logging as structlog JSON. `resource.type="cloud_run_revision"`.
-- **Structured event of note**: `turn_finished` at the end of every `/chat`, carrying `{conversation_id, tool_calls, dollars, elapsed_ms, terminal_state}`. Grep this to spot-check demo sessions.
+- **Structured event of note**: `turn_finished` at the end of every `/chat`, carrying `{conversation_id, tool_calls, dollars, elapsed_ms, terminal_state, user_id}` (`user_id` is null for anonymous turns). Grep this to spot-check demo sessions.
 - **Cloud Run built-ins**: request count / latency / instance count. No custom metrics for M4.

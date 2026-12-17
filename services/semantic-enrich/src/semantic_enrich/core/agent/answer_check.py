@@ -316,8 +316,8 @@ def repair_prompt(bad: list[Num], absolutes: bool) -> str:
         listed = ", ".join(sorted({b.text for b in bad}))
         parts.append(
             f"These figures do not appear in any tool result from this turn: {listed}. "
-            "Replace each with the exact figure from a tool result, compute it with "
-            "`calculate`-style arithmetic you can show from tool values, or remove it."
+            "Replace each with the figure from a tool result (a `calculate` result "
+            "counts), or remove it. Do not write out arithmetic in the answer."
         )
     if absolutes:
         parts.append(

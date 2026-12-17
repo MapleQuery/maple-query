@@ -46,6 +46,22 @@ def test_supported_is_scale_and_rounding_aware() -> None:
     assert not ac.supported(bad, corpus)
 
 
+def test_readable_prose_matches_exact_calculate_result() -> None:
+    """Prose says "$2.23 billion"; the tool output has the exact sum."""
+    corpus = ac.corpus_values(['{"total": {"value": 2225545586.34}}'])
+    for txt in ("$2.23 billion", "$2.2 billion", "$2.226 billion", "$2,225,545,586.34"):
+        (n,) = ac.answer_numbers(f"Together they received {txt}.")
+        assert ac.supported(n, corpus), txt
+    (bad,) = ac.answer_numbers("Together they received $2.3 billion.")
+    assert not ac.supported(bad, corpus)
+
+
+def test_repair_prompt_asks_for_results_not_working() -> None:
+    (bad,) = ac.answer_numbers("x $9.9 billion y")
+    prompt = ac.repair_prompt([bad], absolutes=False)
+    assert "Do not write out arithmetic" in prompt
+
+
 def test_web_quote_magnitudes_count_as_tool_values() -> None:
     corpus = ac.corpus_values(['{"quote": "an investment of $4.3 billion over five years"}'])
     (n,) = ac.answer_numbers("It invests $4.3B.")
