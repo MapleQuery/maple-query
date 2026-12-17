@@ -3,7 +3,8 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, Copy, Check, Download, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Copy, Check, Download } from "lucide-react";
+import { ErrorNotice, PageHeader, SectionHeading } from "@/components/ui/page";
 import { getDataset, getDatasetColumns, getDatasetDocuments } from "@/lib/api";
 import {
   countGeneratedColumns,
@@ -66,58 +67,66 @@ export default function DatasetDetailPage() {
   }, [packageId]);
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-10 md:px-6">
+    <main className="mx-auto max-w-6xl px-4 py-10 md:px-6 md:py-14">
       <Link
         href="/datasets"
-        className="mb-6 inline-flex items-center gap-1 text-sm text-muted hover:text-ink"
+        className="label-caps mb-6 inline-flex items-center gap-1.5 text-[10px] text-muted hover:text-ink"
       >
-        <ArrowLeft className="h-4 w-4" />
+        <ArrowLeft className="h-3.5 w-3.5" />
         All datasets
       </Link>
 
       {loading ? (
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+        <div aria-busy="true" aria-label="Loading dataset">
+          <div className="rule-double"><div className="skeleton h-3 w-40" /></div>
+          <div className="skeleton mt-8 h-10 w-3/4" />
+          <div className="skeleton mt-4 h-4 w-full max-w-3xl" />
+          <div className="skeleton mt-2 h-4 w-2/3" />
+          <div className="skeleton mt-8 h-24" />
+          <div className="skeleton mt-10 h-72" />
         </div>
       ) : error ? (
-        <div className="rounded-lg border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">
-          {error}
-        </div>
+        <ErrorNotice title="Couldn't load this dataset">{error}</ErrorNotice>
       ) : summary ? (
         <>
-          <header className="mb-8">
-            <div className="mb-3 flex items-center gap-2">
+          <PageHeader
+            eyebrow={`Dataset${summary.grain ? ` · ${summary.grain}` : ""}`}
+            aside="open.canada.ca"
+            title={summary.title || packageId}
+            lede={summary.summary || undefined}
+            actions={
+              <Link
+                href={`/chat?ctx=${encodeURIComponent(packageId)}`}
+                className="label-caps inline-flex h-10 items-center gap-1.5 bg-coral px-4 text-white transition-colors hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2"
+              >
+                Ask about this <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            }
+          >
+            <div className="mt-5">
               <PackageIdChip packageId={packageId} />
-              {summary.grain && (
-                <span className="rounded bg-navy/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-navy">
-                  {summary.grain}
-                </span>
-              )}
             </div>
-            <h1 className="font-display text-3xl font-medium tracking-tight text-ink md:text-4xl">
-              {summary.title || packageId}
-            </h1>
-            {summary.summary && (
-              <p className="mt-3 max-w-3xl text-body">{summary.summary}</p>
-            )}
             <MetaGrid
               summary={summary}
               columnCount={columns.length}
               fileCount={documents.length}
             />
-          </header>
+          </PageHeader>
 
           {documents.length > 0 && (
             <section>
-              <h2 className="mb-3 font-display text-lg font-medium text-ink">
-                Source files
-                <span className="ml-2 font-sans text-xs text-muted">
-                  {documents.length} file{documents.length === 1 ? "" : "s"}
-                </span>
-              </h2>
-              <div className="overflow-hidden rounded-xl border border-hairline bg-white">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b border-hairline bg-surface-soft">
+              <SectionHeading
+                folio="01"
+                title="Source files"
+                meta={
+                  <span className="font-mono text-[11px] text-muted">
+                    {documents.length} file{documents.length === 1 ? "" : "s"}
+                  </span>
+                }
+              />
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-left text-sm">
+                  <thead className="border-b border-rule">
                     <tr>
                       <Th>Title</Th>
                       <Th>Format</Th>
@@ -130,9 +139,9 @@ export default function DatasetDetailPage() {
                     {documents.map((d) => (
                       <tr
                         key={d.document_id}
-                        className="border-b border-hairline/60 last:border-0 hover:bg-surface-soft/60"
+                        className="border-b border-hairline hover:bg-white/60"
                       >
-                        <td className="max-w-md px-4 py-3 text-body">
+                        <td className="max-w-md px-4 py-3 text-ink">
                           {d.title || `${d.document_id.slice(0, 8)}…`}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] uppercase text-muted">
@@ -166,20 +175,24 @@ export default function DatasetDetailPage() {
             </section>
           )}
 
-          <section className="mt-8">
-            <h2 className="mb-3 font-display text-lg font-medium text-ink">
-              Columns
-              <span className="ml-2 font-sans text-xs text-muted">
-                {columns.length} tagged
-              </span>
-            </h2>
+          <section className="mt-14">
+            <SectionHeading
+              folio={documents.length > 0 ? "02" : "01"}
+              title="Columns"
+              className="mb-4"
+              meta={
+                <span className="font-mono text-[11px] text-muted">
+                  {columns.length} tagged
+                </span>
+              }
+            />
             {unnamedCount > 0 && (
               // Said once, here, instead of once per row. The enrichment
               // wrote a description for every unnamed column from its
               // values alone, which produced six near-identical
               // paragraphs that read as information and are not; those
               // are suppressed below.
-              <p className="mb-3 rounded-lg border border-amber/40 bg-amber/10 px-4 py-3 text-[13px] leading-relaxed text-body">
+              <p className="mb-4 border-l-[3px] border-amber bg-white px-4 py-3 text-[13px] leading-relaxed text-body">
                 <span className="font-medium text-ink">
                   {unnamedCount === columns.length
                     ? "This dataset's columns have no names."
@@ -193,9 +206,42 @@ export default function DatasetDetailPage() {
                 from the values alone and say nothing the samples do not.
               </p>
             )}
-            <div className="overflow-hidden rounded-xl border border-hairline bg-white">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-hairline bg-surface-soft">
+            <ul className="divide-y divide-hairline border-b border-ink md:hidden">
+              {columns.map((c) => {
+                const unnamed = isGeneratedColumnName(c.column_name);
+                return (
+                  <li key={c.column_name} className="py-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="break-all font-mono text-[12.5px] font-medium text-ink">
+                        {c.column_name}
+                      </span>
+                      {c.semantic_type && (
+                        <span className="border border-navy/25 bg-navy/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-navy">
+                          {c.semantic_type}
+                        </span>
+                      )}
+                      {unnamed && (
+                        <span className="border border-hairline px-1.5 py-0.5 text-[10px] text-muted">unnamed</span>
+                      )}
+                    </div>
+                    {!unnamed && c.description && (
+                      <p className="mt-1.5 text-[13px] leading-relaxed text-body">{c.description}</p>
+                    )}
+                    {(c.sample_values ?? []).length > 0 && (
+                      <p className="mt-1.5 break-words font-mono text-[11px] text-muted">
+                        {(c.sample_values ?? []).slice(0, 3).map((v) => String(v)).join(", ")}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+              {columns.length === 0 && (
+                <li className="py-6 text-center text-sm text-muted">No column metadata indexed yet.</li>
+              )}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[720px] border-b border-ink text-left text-sm">
+                <thead className="border-b border-rule">
                   <tr>
                     <Th>Name</Th>
                     <Th>Semantic type</Th>
@@ -209,19 +255,19 @@ export default function DatasetDetailPage() {
                     return (
                     <tr
                       key={c.column_name}
-                      className="border-b border-hairline/60 last:border-0 hover:bg-surface-soft/60"
+                      className="border-b border-hairline align-top last:border-0 hover:bg-white/60"
                     >
                       <td className="whitespace-nowrap px-4 py-3 font-mono text-[12.5px] font-medium text-ink">
                         {c.column_name}
                         {unnamed && (
-                          <span className="ml-2 rounded bg-surface-soft px-1.5 py-0.5 font-sans text-[10px] font-normal text-muted">
+                          <span className="ml-2 border border-hairline px-1.5 py-0.5 font-sans text-[10px] font-normal text-muted">
                             unnamed
                           </span>
                         )}
                       </td>
                       <td className="whitespace-nowrap px-4 py-3">
                         {c.semantic_type ? (
-                          <span className="rounded-full bg-coral/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-navy">
+                          <span className="border border-navy/25 bg-navy/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-navy">
                             {c.semantic_type}
                           </span>
                         ) : null}
@@ -254,21 +300,21 @@ export default function DatasetDetailPage() {
             </div>
           </section>
 
-          <section className="mt-8">
-            <div className="flex items-center justify-between rounded-xl border border-hairline bg-white p-5">
+          <section className="mt-14">
+            <div className="flex flex-col gap-4 border border-ink bg-white p-6 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h3 className="font-display text-lg font-medium text-ink">
+                <h3 className="font-serif text-2xl font-medium text-ink">
                   Ready to query?
                 </h3>
-                <p className="text-sm text-muted">
+                <p className="mt-1 text-sm text-muted">
                   Open the chat with this dataset as the starting frame.
                 </p>
               </div>
               <Link
                 href={`/chat?ctx=${encodeURIComponent(packageId)}`}
-                className="rounded-md bg-coral px-4 py-2 text-sm font-medium text-ink transition-colors hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                className="label-caps inline-flex h-11 shrink-0 items-center justify-center gap-1.5 bg-coral px-5 text-white transition-colors hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2"
               >
-                Ask a question
+                Ask a question <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
           </section>
@@ -288,17 +334,18 @@ function PackageIdChip({ packageId }: { packageId: string }) {
         setCopied(true);
         setTimeout(() => setCopied(false), 1400);
       }}
-      className="inline-flex items-center gap-1.5 rounded-md border border-hairline bg-white px-2 py-1 font-mono text-[11px] text-muted transition-colors hover:text-ink"
+      title="Copy package id"
+      className="inline-flex max-w-full items-center gap-1.5 border border-hairline bg-white px-2 py-1 font-mono text-[11px] text-muted transition-colors hover:border-ink hover:text-ink"
     >
       {copied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-      {packageId}
+      <span className="truncate">{copied ? "Copied" : packageId}</span>
     </button>
   );
 }
 
 function Th({ children }: { children: React.ReactNode }) {
   return (
-    <th className="px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+    <th className="label-caps px-4 py-2.5 text-[10px] font-medium text-muted">
       {children}
     </th>
   );
@@ -359,16 +406,14 @@ function MetaGrid({
   ].filter((t) => t.always || t.value !== "");
 
   return (
-    <dl className="mt-6 grid gap-px overflow-hidden rounded-xl border border-hairline bg-hairline sm:grid-cols-2 lg:grid-cols-3">
+    <dl className="mt-8 flex flex-wrap gap-px border border-hairline bg-hairline">
       {tiles.map((t) => (
-        <div key={t.label} className="bg-white px-4 py-3">
-          <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            {t.label}
-          </dt>
-          <dd className="mt-1 truncate font-mono text-sm text-ink">
+        <div key={t.label} className="min-w-0 flex-[1_1_180px] bg-white px-4 py-3.5">
+          <dt className="label-caps text-[10px] text-muted">{t.label}</dt>
+          <dd className="mt-2 truncate font-serif text-lg text-ink" title={t.value}>
             {t.value || "—"}
           </dd>
-          <p className="mt-1 text-[11px] leading-tight text-muted/80">
+          <p className="mt-1 text-[11px] leading-tight text-muted">
             {t.hint}
           </p>
         </div>
