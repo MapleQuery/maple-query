@@ -59,15 +59,21 @@ export function TurnActions({
 
   const add = (target: { notebookId: string } | { newTitle?: string }, go: boolean) => {
     const existing = "notebookId" in target ? notebooks.load(target.notebookId) : null;
-    const nb =
-      existing && notebookHasTurn(existing, turn)
-        ? existing
-        : addTurnsToNotebook([turn], target, { conversationId, title: conversationTitle });
+    const already = existing && notebookHasTurn(existing, turn);
+    const nb = already ? existing : addTurnsToNotebook([turn], target, { conversationId, title: conversationTitle });
+    // The block this answer is in: an existing notebook opens scrolled
+    // to it, flashing once, instead of at the top with no sign of where
+    // it went.
+    const landed = already
+      ? existing.blocks.find(
+          (b) => b.type === "query" && b.question === turn.question && b.result?.assistantText === turn.assistantText,
+        )
+      : nb.blocks[existing?.blocks.length ?? 0];
     setAdded({ id: nb.id, title: nb.title });
     onAdded({ id: nb.id, title: nb.title });
     setOpen(false);
     track("chat_turn_added_to_notebook", { new_notebook: !("notebookId" in target), opened: go });
-    if (go) router.push(`/notebook/${nb.id}`);
+    if (go) router.push(existing && landed ? `/notebook/${nb.id}?focus=${landed.id}` : `/notebook/${nb.id}`);
   };
 
   const primaryTarget = linked ? { notebookId: linked.id } : { newTitle: conversationTitle };

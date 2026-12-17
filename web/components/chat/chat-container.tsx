@@ -390,7 +390,7 @@ export function ChatContainer({
                 className="inline-flex shrink-0 items-center gap-1.5 border border-ink bg-white px-2.5 py-1 text-xs font-medium text-ink hover:bg-ink hover:text-white disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
               >
                 <BookOpen className="h-3.5 w-3.5" />
-                {linkedNotebook ? "Open notebook" : "Open as notebook"}
+                Open in notebook
               </button>
             </div>
           )}

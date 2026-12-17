@@ -10,8 +10,7 @@ export default function NotebookIndexPage() {
   const router = useRouter();
   React.useEffect(() => {
     const list = notebooks.list();
-    const target = list[0]?.id ?? uuid();
-    router.replace(`/notebook/${target}`);
+    router.replace(list[0] ? `/notebook/${list[0].id}` : `/notebook/${uuid()}?new=1`);
   }, [router]);
 
   return <PageLoader />;

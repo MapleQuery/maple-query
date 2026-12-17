@@ -20,7 +20,7 @@
  */
 
 import { parseMarkdownTables } from "./answer-tables";
-import type { StoredAnswerVersion, StoredNotebookBlockQuery } from "./storage";
+import type { StoredAnswerVersion, StoredNotebook, StoredNotebookBlockQuery } from "./storage";
 
 // ---------------------------------------------------------------------------
 // Edited text
@@ -257,6 +257,8 @@ export function beginRerun(b: StoredNotebookBlockQuery, question: string): Store
   const highest = Math.max(answerNumber(b), ...(b.versions ?? []).map((v) => v.n));
   const rest = { ...b };
   delete rest.editedText;
+  delete rest.rerun;
+  delete rest.rerunNotice;
   return {
     ...rest,
     question,
@@ -278,6 +280,7 @@ export function showAnswerVersion(b: StoredNotebookBlockQuery, n: number): Store
   const versions = [...(b.versions ?? []).filter((v) => v.n !== n), ...(keep ? [keep] : [])].sort((x, y) => x.n - y.n);
   const rest = { ...b };
   delete rest.editedText;
+  delete rest.rerunNotice;
   return {
     ...rest,
     question: target.question,
@@ -288,6 +291,176 @@ export function showAnswerVersion(b: StoredNotebookBlockQuery, n: number): Store
     versions,
     answerNo: target.n,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Re-run beside the answer, not over it
+// ---------------------------------------------------------------------------
+//
+// The rule (agreed by all three notebook auditors):
+//
+// - The answer on screen stays on screen while the question is asked
+//   again. The re-run streams into `rerun`, beside it.
+// - Edited answer: the reply waits under it as a *proposed* answer, to
+//   compare, use, or dismiss. Nothing the reader wrote moves.
+// - Unedited answer: the reply takes its place, the earlier answer is
+//   kept as a version, and the block says so ("Go back").
+// - A reply word for word the same as the answer on screen (the server's
+//   replay cache makes this common) adds nothing: no version, a note.
+
+export type RerunOutcome = "same" | "new" | "proposed" | "stale";
+
+/** The result type a run produces. */
+export type AnswerResult = NonNullable<StoredNotebookBlockQuery["result"]>;
+
+/**
+ * The block asking `question` again. With no answer to keep (first run,
+ * or a failed one) it runs in place; otherwise beside the answer.
+ */
+export function startRerun(b: StoredNotebookBlockQuery, question: string, id: string): StoredNotebookBlockQuery {
+  if (!b.result || b.state !== "done") return beginRerun(b, question);
+  const rest = { ...b };
+  delete rest.rerunNotice;
+  return { ...rest, rerun: { id, question, state: "running" } };
+}
+
+/** True when a reply says exactly what the answer already says. */
+export function sameAnswer(a: string, b: string): boolean {
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+  return norm(a) === norm(b);
+}
+
+/** The re-run's reply becomes the answer; the one on screen, with any
+ * edits, is kept as a version. */
+function adoptRerun(b: StoredNotebookBlockQuery, question: string, result: AnswerResult): StoredNotebookBlockQuery {
+  const previous = answerNumber(b);
+  const keep = currentVersion(b);
+  const highest = Math.max(previous, ...(b.versions ?? []).map((v) => v.n));
+  const rest = { ...b };
+  delete rest.editedText;
+  delete rest.rerun;
+  return {
+    ...rest,
+    question,
+    state: "done",
+    errorMessage: undefined,
+    result,
+    versions: [...(b.versions ?? []), ...(keep ? [keep] : [])],
+    answerNo: highest + 1,
+    rerunNotice: { kind: "new", previous },
+  };
+}
+
+/** Where a finished re-run lands; see the rule above. */
+export function finishRerun(
+  b: StoredNotebookBlockQuery,
+  id: string,
+  result: AnswerResult,
+): { block: StoredNotebookBlockQuery; outcome: RerunOutcome } {
+  const run = b.rerun;
+  if (!run || run.id !== id || run.state !== "running") return { block: b, outcome: "stale" };
+  if (run.question === b.question && sameAnswer(result.assistantText, originalAnswerText(b))) {
+    const rest = { ...b };
+    delete rest.rerun;
+    return { block: { ...rest, rerunNotice: { kind: "same" } }, outcome: "same" };
+  }
+  if (isAnswerEdited(b)) {
+    return { block: { ...b, rerun: { ...run, state: "done", result } }, outcome: "proposed" };
+  }
+  return { block: adoptRerun(b, run.question, result), outcome: "new" };
+}
+
+export function failRerun(b: StoredNotebookBlockQuery, id: string, message: string): StoredNotebookBlockQuery {
+  if (!b.rerun || b.rerun.id !== id || b.rerun.state !== "running") return b;
+  return { ...b, rerun: { ...b.rerun, state: "error", errorMessage: message } };
+}
+
+/** "Use this one": the proposed answer replaces the edited one, which is
+ * kept, with its edits, as a version. */
+export function acceptProposal(b: StoredNotebookBlockQuery): StoredNotebookBlockQuery {
+  if (b.rerun?.state !== "done" || !b.rerun.result) return b;
+  return adoptRerun(b, b.rerun.question, b.rerun.result);
+}
+
+/** "Dismiss": the proposed (or failed) re-run goes; the answer stays. */
+export function dismissRerun(b: StoredNotebookBlockQuery): StoredNotebookBlockQuery {
+  if (!b.rerun && !b.rerunNotice) return b;
+  const rest = { ...b };
+  delete rest.rerun;
+  delete rest.rerunNotice;
+  return rest;
+}
+
+export function clearRerunNotice(b: StoredNotebookBlockQuery): StoredNotebookBlockQuery {
+  if (!b.rerunNotice) return b;
+  const rest = { ...b };
+  delete rest.rerunNotice;
+  return rest;
+}
+
+/**
+ * How many separate places the edited answer differs from the answer as
+ * returned: each changed paragraph, list or heading counts once, each
+ * changed table cell once. Said by "Restore original" before it discards
+ * them.
+ */
+export function countAnswerEdits(b: StoredNotebookBlockQuery): number {
+  if (!isAnswerEdited(b)) return 0;
+  const before = answerChunks(originalAnswerText(b));
+  const after = answerChunks(answerText(b));
+  let n = 0;
+  const len = Math.max(before.length, after.length);
+  for (let i = 0; i < len; i++) {
+    const x = before[i];
+    const y = after[i];
+    if (!x || !y) {
+      n += 1;
+      continue;
+    }
+    if (x.source === y.source) continue;
+    if (x.kind === "table" && y.kind === "table") {
+      const a = parseTableChunk(x.source);
+      const c = parseTableChunk(y.source);
+      const rows = [a.header, ...a.rows];
+      const rows2 = [c.header, ...c.rows];
+      for (let r = 0; r < Math.max(rows.length, rows2.length); r++) {
+        const w = Math.max(rows[r]?.length ?? 0, rows2[r]?.length ?? 0);
+        for (let col = 0; col < w; col++) if ((rows[r]?.[col] ?? "") !== (rows2[r]?.[col] ?? "")) n += 1;
+      }
+    } else n += 1;
+  }
+  return Math.max(1, n);
+}
+
+export const INTERRUPTED_MESSAGE = "This run was interrupted";
+
+/**
+ * A run cut off by a reload has no stream left to finish it. Shown as
+ * "This run was interrupted · Try again" (with any earlier answer still
+ * on screen) rather than a spinner that never stops, or the browser's
+ * "TypeError: network error". Not written back: the next edit saves it.
+ */
+export function settleInterruptedRuns(nb: StoredNotebook): StoredNotebook {
+  const stuck = (b: StoredNotebook["blocks"][number]) =>
+    b.type === "query" && (b.state === "running" || b.rerun?.state === "running");
+  if (!nb.blocks.some(stuck)) return nb;
+  return {
+    ...nb,
+    blocks: nb.blocks.map((b) => {
+      if (b.type !== "query" || !stuck(b)) return b;
+      if (b.state === "running") return { ...b, state: "error", errorMessage: INTERRUPTED_MESSAGE };
+      return { ...b, rerun: { ...b.rerun!, state: "error", errorMessage: INTERRUPTED_MESSAGE } };
+    }),
+  };
+}
+
+/** A run's error as a reader should see it: a dropped connection is an
+ * interruption, not a "TypeError". */
+export function readableRunError(message: string | undefined): string {
+  if (!message) return "The question could not be answered.";
+  if (message === INTERRUPTED_MESSAGE) return message;
+  if (/network|failed to fetch|load failed|stream closed|aborted|TypeError/i.test(message)) return INTERRUPTED_MESSAGE;
+  return message;
 }
 
 // ---------------------------------------------------------------------------
@@ -319,6 +492,9 @@ function wrap(marker: string, inner: string): string {
 function inlineOf(c: MdNode): string {
   if (c.nodeType === TEXT) return (c.textContent ?? "").replace(/\u00a0/g, " ").replace(/\s*\n\s*/g, " ");
   if (c.nodeType !== ELEMENT) return "";
+  // Controls drawn inside an editable (a link's "open" arrow) are not
+  // part of the text.
+  if (c.getAttribute?.("data-md-skip") != null) return "";
   const tag = c.nodeName.toUpperCase();
   if (tag === "STRONG" || tag === "B") return wrap("**", inlineMarkdown(c));
   if (tag === "EM" || tag === "I") return wrap("*", inlineMarkdown(c));

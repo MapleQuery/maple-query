@@ -65,16 +65,17 @@ export function loadEntry<T>(c: Collection, id: string): T | null {
 export function saveEntry<T extends { id: string; title: string; updatedAt: string }>(
   c: Collection,
   entry: T,
-): void {
-  if (!isBrowser()) return;
+): boolean {
+  if (!isBrowser()) return false;
   const payload = JSON.stringify(entry);
   const stored = attemptWrite(c, entry.id, payload);
-  if (!stored) return;
+  if (!stored) return false;
 
   let idx = getIndex(c).filter((e) => e.id !== entry.id);
   idx.unshift({ id: entry.id, title: entry.title, updatedAt: entry.updatedAt });
   idx = enforceCap(c, idx);
   writeIndex(c, idx);
+  return true;
 }
 
 function attemptWrite(c: Collection, id: string, payload: string): boolean {
@@ -246,7 +247,30 @@ export interface StoredNotebookBlockQuery extends StoredNotebookBlockBase {
   /** Earlier (or later) answers to this block, kept when it is re-run or
    * another version is shown. Absent: never re-run. */
   versions?: StoredAnswerVersion[];
+  /** A re-run of an answer that is already on screen. It runs beside the
+   * answer rather than over it; see `startRerun` in `lib/answer-edit.ts`.
+   * Absent: no re-run pending. */
+  rerun?: StoredRerun;
+  /** What the last re-run did, said in the block until dismissed.
+   * Absent: nothing to say. */
+  rerunNotice?: StoredRerunNotice;
 }
+
+/** A re-run in progress, or its answer waiting to be compared and
+ * accepted (when the answer on screen has edits). */
+export interface StoredRerun {
+  /** Which run this is: a late reply from an undone run must not land. */
+  id: string;
+  question: string;
+  state: "running" | "done" | "error";
+  result?: NonNullable<StoredNotebookBlockQuery["result"]>;
+  errorMessage?: string;
+}
+
+/** `new`: the re-run's answer replaced an unedited one, kept as answer
+ * `previous`. `same`: the re-run came back word for word the same, so
+ * nothing was added. */
+export type StoredRerunNotice = { kind: "new"; previous: number } | { kind: "same" };
 
 /** One answer to a question block, kept aside by a re-run. */
 export interface StoredAnswerVersion {
@@ -301,4 +325,7 @@ export const notebooks = {
   load: (id: string) => loadEntry<StoredNotebook>("notebooks", id),
   save: (n: StoredNotebook) => saveEntry("notebooks", n),
   remove: (id: string) => deleteEntry("notebooks", id),
+  /** The localStorage key a notebook is saved under, for the `storage`
+   * event another tab's save fires. */
+  storageKey: (id: string) => entryKey("notebooks", id),
 };
