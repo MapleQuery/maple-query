@@ -6,8 +6,8 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AUTH_CHANGED, announceAuthChange, authClient } from "@/lib/auth-client";
 import { getMe, type Me } from "@/lib/account";
-import { notebookSync } from "@/lib/notebook-sync-client";
-import { OPEN_IMPORT } from "@/components/sync/import-offer";
+import { chatSync, notebookSync } from "@/lib/sync-client";
+import { OPEN_IMPORT, describeItems, pendingImport } from "@/components/sync/import-offer";
 
 /**
  * The masthead's account control: "Sign in" when signed out, the account
@@ -23,7 +23,7 @@ export function AccountMenu() {
   const [busy, setBusy] = React.useState(false);
   /** Notebooks with changes the account hasn't got, found when signing out. */
   const [unsynced, setUnsynced] = React.useState(0);
-  const [pending, setPending] = React.useState(0);
+  const [pending, setPending] = React.useState("");
   const ref = React.useRef<HTMLDivElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = React.useState<{ top: number; right: number } | null>(null);
@@ -79,10 +79,11 @@ export function AccountMenu() {
   async function signOut(keepUnsynced = false) {
     setBusy(true);
     try {
-      const sync = notebookSync();
+      const engines = [notebookSync(), chatSync()];
       if (!keepUnsynced) {
-        await sync.flush();
-        const left = sync.unsynced(user.id).length;
+        await engines[0].flush();
+        await engines[1].flush();
+        const left = engines.reduce((n, e) => n + e.unsynced(user.id).length, 0);
         if (left > 0) {
           setUnsynced(left);
           return;
@@ -93,7 +94,7 @@ export function AccountMenu() {
         console.warn("sign-out failed:", error.status ?? error.message);
         return;
       }
-      sync.signedOut(user.id);
+      for (const e of engines) e.signedOut(user.id);
       setUnsynced(0);
       setOpen(false);
       announceAuthChange();
@@ -112,7 +113,7 @@ export function AccountMenu() {
           setAnchor({ top: r.bottom + 8, right: window.innerWidth - r.right });
           setOpen((o) => !o);
           setUnsynced(0);
-          setPending(notebookSync().pendingImport().length);
+          setPending(describeItems(pendingImport()));
         }}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -136,9 +137,9 @@ export function AccountMenu() {
             {user.email}
           </p>
           <p className="mt-3 text-[13px] leading-relaxed text-muted">
-            Notebooks sync to your account. Chats stay on this device for now.
+            Notebooks and chats sync to your account. Signing out removes the synced copies from this browser.
           </p>
-          {pending > 0 && (
+          {pending && (
             <button
               type="button"
               role="menuitem"
@@ -148,13 +149,13 @@ export function AccountMenu() {
               }}
               className="label-caps mt-3 inline-flex h-9 w-full items-center justify-center border border-rule text-ink transition-colors hover:border-ink"
             >
-              Add {pending} notebook{pending === 1 ? "" : "s"} from this device
+              Add {pending} from this device
             </button>
           )}
           {unsynced > 0 ? (
             <div role="alert" className="mt-4 border-t border-hairline pt-3">
               <p className="text-[13px] leading-relaxed text-ink">
-                {unsynced} notebook{unsynced === 1 ? " has" : "s have"} changes your account doesn&apos;t have yet.
+                {unsynced} notebook{unsynced === 1 ? " or chat has" : "s or chats have"} changes your account doesn&apos;t have yet.
               </p>
               <button
                 type="button"

@@ -72,7 +72,10 @@ web/
 │   ├── storage.ts       # localStorage, per-collection recency index; soft cap 50,
 │   │                    # never evicts silently (see "Notebook sync")
 │   ├── sync-state.ts    # mq:sync:v1:<kind>:<id> records: owner, baseRevision, dirty
-│   ├── notebook-sync.ts # notebook sync engine (push, open, conflicts, import, Trash)
+│   ├── doc-sync.ts      # sync engine per kind (push, open, conflicts, import, Trash)
+│   ├── notebook-sync.ts # notebook policy: ask Keep mine / Use theirs / Keep both
+│   ├── conversation-sync.ts # chat policy: fast-forward or fork, never ask
+│   ├── sync-client.ts   # the page's engines, wired to localStorage and /api/me
 │   ├── dataset-titles.ts # package_id → title cache + backfill hook
 │   ├── history.ts       # append helpers + 200-message wall
 │   ├── highlight.ts     # shiki singleton for SQL highlighting
@@ -805,8 +808,7 @@ update (or point preview builds at a local backend).
 
 Optional sign-in through **Neon Auth** (Managed Better Auth), email
 one-time codes only for now ([design](../design/accounts-postgres.md#2-auth)).
-Everything works signed out. Signed in, notebooks sync (below); chats
-sync in a later PR.
+Everything works signed out. Signed in, notebooks and chats sync (below).
 
 - **When it's on.** `lib/server/auth-settings.ts`: only when
   `NEON_AUTH_BASE_URL` and a 32+ char `NEON_AUTH_COOKIE_SECRET` are set,
@@ -887,14 +889,17 @@ mutating route. Database outages answer `503 {reason: db_unavailable |
 db_suspended}` with `Retry-After`; refusals log `notebook_rejected` /
 `conversation_rejected` with the owner id, document id, bytes and reason.
 
-## Notebook sync
+## Notebook and chat sync
 
 Signed in, `localStorage` stays the working copy and the account is the
 durable one ([design §4](../design/accounts-postgres.md#4-sync-model)).
-The engine is `lib/notebook-sync.ts` (pure, tested with a fake server in
-`tests/notebook-sync.test.ts`), wired to the browser by
-`lib/notebook-sync-client.ts` and started from the root layout
-(`components/sync/account-sync.tsx`).
+One engine, `lib/doc-sync.ts` (pure, tested with a fake server in
+`tests/notebook-sync.test.ts` and `tests/conversation-sync.test.ts`),
+configured per kind by `lib/notebook-sync.ts` and
+`lib/conversation-sync.ts`, wired to the browser by `lib/sync-client.ts`
+and started from the root layout (`components/sync/account-sync.tsx`).
+Notebooks are described below; chats differ only where noted under
+**Chats**.
 
 - **What syncs.** A notebook made while signed in, or added through the
   import offer. Each has a record `mq:sync:v1:notebooks:<id>` =
@@ -930,7 +935,18 @@ The engine is `lib/notebook-sync.ts` (pure, tested with a fake server in
   the same. `components/sync/storage-notice.tsx` names the oldest
   entries, offers a JSON download, and removes them only after that and
   a click (`tests/storage-evict.test.ts`).
-- **Not yet.** Chats don't sync (next PR); a signed-out Trash in
+- **Chats.** A chat is saved (and pushed, 0.3 s later) once per
+  finished turn and when it's linked to a notebook; a streaming turn is
+  never pushed. Both copies changed → merged by their user messages, no
+  banner: one a prefix of the other → keep the longer (notebook link
+  merged, newer title); diverged → the account's copy stays and this
+  device's is saved as a new chat "… (continued on this device)", with a
+  toast linking it. `history` and `evidenceByTurnId` are never
+  rewritten. Over 2 MB → "too long to sync", kept here, with Open as
+  notebook / start a new chat. The chat list adds the account's chats
+  and a Trash, like notebooks. The import offer and sign-out cover both
+  (notebooks first, so a chat's notebook link resolves).
+- **Not yet.** A signed-out Trash in
   localStorage isn't built (delete still removes at once when signed
   out); `/notebook` opens the newest *local* notebook.
 
@@ -964,8 +980,7 @@ regression protection.
 - Not a general BI tool. Charts are of what an answer read, not a free-form chart builder.
 - Not shared or collaborative. One user per notebook; no live
   co-editing (share links are designed, not built).
-- Chats are not synced yet. Signed-in notebooks are; signed out,
-  everything stays in this browser.
+- Not synced when signed out: everything stays in this browser.
 - Not mobile-optimized for notebook. Landing and `/politicians` (list
   and profiles) are responsive; chat works on a phone (thread + composer,
   no rails); notebook is desktop-first.

@@ -3,7 +3,8 @@
 Status: **being built** (2026-12-17). The Neon project is provisioned;
 PRs 1–2 (schema, migrations, repository; optional email-code sign-in)
 are live, PR 3 adds the notebook and chat API and the trash purge, and
-PR 4 adds notebook sync (§4, `docs/services/web.md` "Notebook sync");
+PR 4 adds notebook sync and PR 5 chat sync (§4, `docs/services/web.md`
+"Notebook and chat sync");
 see [INFRA](../INFRA.md#neon-postgres-web-accounts) for what exists.
 The provisioning steps in [Rollout](#9-rollout) record how it was set up. Every question
 for the user has been answered; see [section 10](#10-questions-for-the-user-all-resolved).

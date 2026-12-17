@@ -23,6 +23,10 @@ import { appendUserTurn, isAtMessageCap } from "@/lib/history";
 import { useToast } from "@/components/ui/toast";
 import { truncate, uuid } from "@/lib/utils";
 import { track } from "@/lib/analytics";
+import { CHATS_CHANGED, CHAT_FORKED, chatSync } from "@/lib/sync-client";
+import type { ServerSummary } from "@/lib/doc-sync";
+import { SyncStatusLine, useSyncStatus } from "@/components/sync/sync-status";
+import { TrashList } from "@/components/sync/trash-list";
 
 const SUGGESTIONS = [
   "How much has grocery inflation outpaced overall inflation since 2020?",
@@ -81,6 +85,11 @@ export function ChatContainer({
     setIndex(conversations.list());
   }, []);
 
+  /** Bumped when sync replaced this chat's stored copy: read it again. */
+  const [reloadTick, setReloadTick] = React.useState(0);
+  /** The account's chats this device hasn't got (signed in). */
+  const [accountOnly, setAccountOnly] = React.useState<ServerSummary[]>([]);
+
   // Restore on mount / when conversationId changes.
   React.useEffect(() => {
     const stored = conversations.load(conversationId);
@@ -106,7 +115,7 @@ export function ChatContainer({
     }
     setCurrentTurnId(null);
     setInspectedTurnId(null);
-  }, [conversationId, refreshIndex]);
+  }, [conversationId, refreshIndex, reloadTick]);
 
   const linkedNotebook = React.useMemo(() => {
     const id = conversation?.notebookId;
@@ -155,6 +164,64 @@ export function ChatContainer({
       // effect below picks it up.
     },
   });
+
+  // Signed in: bring this chat in line with the account's copy
+  // (lib/doc-sync.ts `open`; chats merge by themselves, see
+  // lib/conversation-sync.ts). Not while a turn streams: its save comes
+  // after `done` and is pushed then.
+  const streamingRef = React.useRef(false);
+  React.useEffect(() => {
+    streamingRef.current = state.status === "streaming";
+  }, [state.status]);
+  React.useEffect(() => {
+    let live = true;
+    void chatSync()
+      .open(conversationId)
+      .then((o) => {
+        if (!live || streamingRef.current) return;
+        if (o === "replaced" || o === "fetched") setReloadTick((n) => n + 1);
+        if (o === "trashed") {
+          toast.show("This chat is in Trash.", "info", {
+            label: "Restore",
+            onClick: () => void chatSync().restore(conversationId).then(() => setReloadTick((n) => n + 1)),
+          });
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [conversationId, toast]);
+
+  // The chat list: this device's plus the account's not here yet.
+  React.useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      void chatSync()
+        .reconcile()
+        .then((missing) => {
+          if (!live) return;
+          setAccountOnly(missing);
+          refreshIndex();
+        });
+    refresh();
+    const onForked = (e: Event) => {
+      const { forkId } = (e as CustomEvent<{ id: string; forkId: string }>).detail;
+      toast.show("This chat was continued on another device too. Your turns here are saved as a new chat.", "info", {
+        label: "Open it",
+        onClick: () => router.push(`/chat/${forkId}`),
+      });
+      setReloadTick((n) => n + 1);
+    };
+    window.addEventListener(CHATS_CHANGED, refresh);
+    window.addEventListener(CHAT_FORKED, onForked);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      window.removeEventListener(CHATS_CHANGED, refresh);
+      window.removeEventListener(CHAT_FORKED, onForked);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [refreshIndex, router, toast]);
 
   // Live-mirror the streaming turn into the visible thread.
   React.useEffect(() => {
@@ -353,8 +420,14 @@ export function ChatContainer({
     router.push(`/chat/${id}`);
   };
 
-  const handleDelete = (id: string) => {
-    conversations.remove(id);
+  /** Signed in and in the account: to Trash (30 days). Otherwise removed from this device. */
+  const handleDelete = async (id: string) => {
+    const r = await chatSync().trash(id);
+    if (r === "failed" || r === "conflict") {
+      toast.show("Couldn't reach your account, so it wasn't deleted. Try again in a moment.", "error");
+      return;
+    }
+    if (r === "trashed") toast.show("Moved to Trash. It stays there 30 days.", "info");
     refreshIndex();
     if (id === conversationId) {
       handleNewConversation();
@@ -370,7 +443,9 @@ export function ChatContainer({
         currentId={conversationId}
         index={index}
         onNew={handleNewConversation}
-        onDelete={handleDelete}
+        onDelete={(id) => void handleDelete(id)}
+        accountOnly={accountOnly}
+        footer={<TrashList kind="conversations" onRestored={(id) => router.push(`/chat/${id}`)} />}
       />
 
       <div className="flex min-w-0 flex-1 border-r border-hairline">
@@ -380,6 +455,7 @@ export function ChatContainer({
               <p className="min-w-0 flex-1 truncate font-serif text-[15px] text-ink">
                 {conversationTitle}
               </p>
+              <SyncStatusLine id={conversationId} kind="conversations" />
               <button
                 type="button"
                 onClick={openAsNotebook}
@@ -394,6 +470,7 @@ export function ChatContainer({
               </button>
             </div>
           )}
+          <ChatTooLarge id={conversationId} onOpenAsNotebook={openAsNotebook} onNew={handleNewConversation} />
           <div
             ref={threadRef}
             className="flex-1 space-y-8 overflow-y-auto px-4 py-8 md:px-6 lg:px-8"
@@ -545,4 +622,26 @@ function buildHistoryFromTurns(turns: Turn[]): HistoryMessage[] {
     }
   }
   return h;
+}
+
+/**
+ * A chat over 2 MB is quarantined, not dropped: it stays here, and the
+ * person can carry its answers on in a notebook or start a new chat.
+ */
+function ChatTooLarge({ id, onOpenAsNotebook, onNew }: { id: string; onOpenAsNotebook: () => void; onNew: () => void }) {
+  const s = useSyncStatus(id, "conversations");
+  if (s.state !== "rejected" || s.reason !== "too_large") return null;
+  return (
+    <div role="status" className="border-b border-hairline bg-amber/10 px-4 py-2 text-sm text-ink md:px-6 lg:px-8">
+      This chat is too long to sync to your account (2 MB); it stays on this device.{" "}
+      <button type="button" onClick={onOpenAsNotebook} className="underline underline-offset-2 hover:text-coral">
+        Open as notebook
+      </button>{" "}
+      or{" "}
+      <button type="button" onClick={onNew} className="underline underline-offset-2 hover:text-coral">
+        start a new chat
+      </button>
+      .
+    </div>
+  );
 }

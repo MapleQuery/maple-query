@@ -157,7 +157,7 @@ flowchart LR
     end
 
     UI ---|"read and write"| LS
-    LS -.->|"signed in: notebook sync"| API
+    LS -.->|"signed in: notebook and chat sync"| API
     UI ---|"undo steps"| SS
     UI -->|"HTTPS"| WEB
     UI -->|"SSE /chat, /politicians"| RELAY
@@ -231,7 +231,7 @@ One row per store. Sizes as of 2026-12-17.
 | Secret Manager | GCP project `maplequery` | `openai-api-key`, `mqagent-api-token`, `braintrust-api-key`, `posthog-api-key` | 4 secrets | Operator | agent-service at startup | Rotated by hand | Active |
 | Artifact Registry | GCP: `agent-service` (us-central1), `curate` (us-central1), `facts-load` (northamerica-northeast1) | Container images | agent-service ~16.5 GB (103 images, no cleanup policy); curate 0.2 GB; facts-load 0.1 GB | GitHub Actions; Cloud Build | Cloud Run | Per deploy | Active |
 | Vercel env vars | Vercel project `maple-query` | `MAPLEQUERY_API_BASE_URL`, `MAPLEQUERY_API_TOKEN`, `NEON_AUTH_COOKIE_SECRET`, `CRON_SECRET` (server only, Sensitive); `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST`, `NEXT_PUBLIC_MAPLEQUERY_ENV`; the Neon integration injects `DATABASE_URL`, `NEON_AUTH_BASE_URL` and friends (Production and Development only) | — | Operator; Neon integration | `/api/mq` relay; the build | By hand | Active |
-| Neon `maplequery-db` | Neon, AWS us-east-1 (Vercel Marketplace, free plan) | `app_users`; `notebooks` and `conversations`, one jsonb document each, 30-day trash via `deleted_at`; `shares` (token hash + snapshot); `schema_migrations` (migration `0001` applied 2026-12-17); `neon_auth.*` (users and sessions, managed by Neon Auth) | Tables created; holds only signed-in users' data | Account API routes (`web/lib/server/repo.ts`, owner-scoped); Neon Auth; the daily purge cron | Account API; the `/api/mq` relay (user id only) | Notebooks: 2 s after an edit when signed in (chats: later PR); purge daily | **Active** ([design](docs/design/accounts-postgres.md), [INFRA](docs/INFRA.md#neon-postgres-web-accounts)) |
+| Neon `maplequery-db` | Neon, AWS us-east-1 (Vercel Marketplace, free plan) | `app_users`; `notebooks` and `conversations`, one jsonb document each, 30-day trash via `deleted_at`; `shares` (token hash + snapshot); `schema_migrations` (migration `0001` applied 2026-12-17); `neon_auth.*` (users and sessions, managed by Neon Auth) | Tables created; holds only signed-in users' data | Account API routes (`web/lib/server/repo.ts`, owner-scoped); Neon Auth; the daily purge cron | Account API; the `/api/mq` relay (user id only) | Signed in: notebooks 2 s after an edit, chats when a turn ends; purge daily | **Active** ([design](docs/design/accounts-postgres.md), [INFRA](docs/INFRA.md#neon-postgres-web-accounts)) |
 | Browser localStorage | User's browser | `mq:conversations:v1:*` and `mq:notebooks:v1:*` (soft cap 50 each: only copies the account holds unchanged are evicted; otherwise the page asks to export and remove), `mq:sync:v1:*` sync records, `mq:dataset-titles:v1`, `mq:hint:*`, PostHog id | Browser quota (~5 MB) | Web app | Web app; chat `turn_records` are echoed to `/chat` | On every change | Active |
 | Browser sessionStorage | User's browser tab | `mq:notebook-history:v1:<id>`: up to 50 undo steps per notebook | — | Web app | Web app | Cleared when the tab closes | Active |
 | Braintrust, PostHog | SaaS | Traces of every OpenAI call (questions, prompts, answers); product events | — | agent-service; browser | The team | Continuous | Active |
