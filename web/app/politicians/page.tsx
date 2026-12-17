@@ -43,6 +43,7 @@ export default function PoliticiansPage() {
         </ErrorNotice>
       )}
 
+      {(loading || items.length > 0) && (
       <ul className="grid border-l border-t border-ink sm:grid-cols-2 lg:grid-cols-3">
         {loading
           ? Array.from({ length: 6 }).map((_, i) => (
@@ -59,6 +60,7 @@ export default function PoliticiansPage() {
             ))
           : items.map((p, i) => <LeaderCard key={p.slug} p={p} n={i + 1} />)}
       </ul>
+      )}
     </main>
   );
 }
