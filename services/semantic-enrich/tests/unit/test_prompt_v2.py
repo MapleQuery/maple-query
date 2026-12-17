@@ -45,6 +45,20 @@ def test_best_effort_contract_present() -> None:
         assert phrase in prompt, phrase
 
 
+def test_results_in_prose_not_working() -> None:
+    """Derived figures are stated as results; the working stays in the
+    `calculation` event. Large dollars read as "$2.23 billion" in prose,
+    which the answer check matches against the exact tool value."""
+    prompt = _rendered()
+    assert "show the arithmetic" not in prompt
+    for phrase in (
+        "State the\n  result in prose",
+        "Never write\n  the expression or the working into the answer",
+        "Tables keep\n  the exact figures",
+    ):
+        assert phrase in prompt, phrase
+
+
 def test_refusal_prose_is_gone() -> None:
     prompt = _rendered().lower()
     for phrase in (

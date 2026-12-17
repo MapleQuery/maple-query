@@ -21,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from agent_service.auth import BearerAuth
 from agent_service.deps import AppState, get_app_state
 from agent_service.sse import sse_stream
-from agent_service.telemetry import capture
+from agent_service.telemetry import USER_HEADER, capture, parse_user_header
 
 router = APIRouter()
 _log = structlog.get_logger("agent_service.routes.chat")
@@ -76,6 +76,10 @@ async def chat(
         state.session_spans.get_or_create, body.conversation_id
     )
     events = state.run_turn(chat_request, session_parent=session_parent)
+    # Signed-in app user, for analytics and logs only. Deliberately not
+    # passed into `ChatRequest`: the turn pipeline behaves the same with
+    # or without it, and it never reaches a prompt or a trace.
+    user_id = parse_user_header(request.headers.get(USER_HEADER))
 
     started = time.monotonic()
     tool_calls_total = 0
@@ -109,10 +113,12 @@ async def chat(
                 dollars=round(dollars_total, 6),
                 elapsed_ms=elapsed_ms,
                 terminal_state=terminal_state,
+                user_id=user_id,
             )
             capture(
                 state.posthog,
-                distinct_id=body.conversation_id,
+                # Anonymous turns keep today's per-conversation id.
+                distinct_id=user_id or body.conversation_id,
                 event="chat_turn_finished",
                 properties={
                     "conversation_id": body.conversation_id,
@@ -122,6 +128,7 @@ async def chat(
                     "terminal_state": terminal_state,
                     "question_length": len(body.question),
                     "history_length": len(body.history),
+                    "signed_in": user_id is not None,
                 },
             )
 
