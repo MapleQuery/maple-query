@@ -313,7 +313,10 @@ export function buildReport(
     if (b.result?.sql) push({ kind: "code", lines: b.result.sql.trim().split("\n") });
     const cited = [
       // Cited from the answer as returned: an edit cannot add or drop a source.
-      ...citedSources(originalAnswerText(b), b.result?.sources ?? []).map((src) => `${sourceCitation(src)}, ${src.url}`),
+      // A share snapshot's sources were cited and frozen when it was made (lib/share.ts).
+      ...(b.shared ? (b.result?.sources ?? []) : citedSources(originalAnswerText(b), b.result?.sources ?? [])).map(
+        (src) => `${sourceCitation(src)}, ${src.url}`,
+      ),
       ...(b.result?.packageIds ?? []).map(name),
     ];
     if (cited.length > 0) push({ kind: "note", text: `Sources: ${cited.join("; ")}` });

@@ -131,6 +131,7 @@ import { NOTEBOOKS_CHANGED, notebookSync } from "@/lib/sync-client";
 import type { ServerSummary } from "@/lib/notebook-sync";
 import { SyncConflictBanner, SyncStatusLine } from "@/components/sync/sync-status";
 import { TrashList } from "@/components/sync/trash-list";
+import { ShareMenu } from "@/components/share/share-menu";
 import {
   attachChart,
   detachChart,
@@ -905,6 +906,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
             <IconButton label={coarse ? "Redo" : `Redo (${mod}⇧Z)`} disabled={!history.canRedo} onClick={redo} keys="Meta+Shift+Z">
               <Redo2 className="h-4 w-4" />
             </IconButton>
+            <ShareMenu notebookId={nb.id} disabled={nb.blocks.length === 0} />
             <ExportMenu
               onExportMarkdown={() => void exportAs("md")}
               onExportPdf={() => void exportAs("pdf")}
@@ -2321,6 +2323,9 @@ function QueryBlock({
             {edited && (
               <span className="inline-flex items-center gap-1.5">
                 <span className="label-caps border border-ink/60 px-1.5 py-0.5 text-[10px] text-ink">Edited</span>
+                {/* A copy of a shared notebook has no original to go back to,
+                    only the edits made since it was copied. */}
+                {block.editedText !== undefined && (
                 <button
                   type="button"
                   onClick={() => {
@@ -2331,6 +2336,7 @@ function QueryBlock({
                 >
                   Restore original (discards {editCount} edit{editCount === 1 ? "" : "s"})
                 </button>
+                )}
               </span>
             )}
             {cited.length > 0 && (

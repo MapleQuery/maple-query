@@ -3,8 +3,11 @@
 Status: **being built** (2026-12-17). The Neon project is provisioned;
 PRs 1–2 (schema, migrations, repository; optional email-code sign-in)
 are live, PR 3 adds the notebook and chat API and the trash purge, and
-PR 4 adds notebook sync and PR 5 chat sync (§4, `docs/services/web.md`
-"Notebook and chat sync");
+PR 4 adds notebook sync, PR 5 chat sync (§4, `docs/services/web.md`
+"Notebook and chat sync") and PR 6 share links (§5, "Share links";
+the page renders the export's document, `buildReport`, rather than the
+notebook's components in a read-only mode, and `proxy.ts` makes a dead
+link an HTTP 404);
 see [INFRA](../INFRA.md#neon-postgres-web-accounts) for what exists.
 The provisioning steps in [Rollout](#9-rollout) record how it was set up. Every question
 for the user has been answered; see [section 10](#10-questions-for-the-user-all-resolved).
@@ -680,8 +683,9 @@ Decided: deleting moves an item to Trash for 30 days.
   `app_users`), never from the request body or URL.
 - **The rule is mechanical.** A `node --test` structural test parses
   `repo.ts` and fails if any SQL string that names `notebooks`,
-  `conversations` or `shares` lacks `owner_id`. One function is allowlisted:
-  `getSharedNotebook(tokenHash)`, which joins through `shares`. A
+  `conversations` or `shares` lacks `owner_id`. Allowlisted by name:
+  `getSharedNotebook(tokenHash)` and `shareIsLive(tokenHash)`, which
+  look up through `shares`, and the purge. A
   second test fails if any module outside `lib/server/` imports the
   database driver.
 - **Server-only.** No `"use client"` module may import from

@@ -432,6 +432,23 @@ export function createRepo(db: Db) {
     },
 
     /**
+     * ALLOWLISTED (no owner): whether a share link opens, without reading
+     * its snapshot. The same conditions as getSharedNotebook; proxy.ts
+     * uses it so a dead link is an HTTP 404, not a 200 "not found" page.
+     */
+    async shareIsLive(tokenSha256Hex: string): Promise<boolean> {
+      if (!/^[0-9a-f]{64}$/.test(tokenSha256Hex)) return false;
+      const rows = await db.query(
+        `SELECT 1
+           FROM shares s
+           JOIN notebooks n ON n.owner_id = s.owner_id AND n.id = s.notebook_id
+          WHERE s.token_sha256 = decode($1, 'hex') AND s.revoked_at IS NULL AND n.deleted_at IS NULL`,
+        [tokenSha256Hex],
+      );
+      return rows.length > 0;
+    },
+
+    /**
      * ALLOWLISTED (no owner): the daily trash purge. Deletes only by age, so
      * a second run the same day deletes nothing.
      */

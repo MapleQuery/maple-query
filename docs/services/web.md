@@ -25,6 +25,8 @@ web/
 │   ├── api/mq/          # relay to agent-service (Node runtime)
 │   ├── api/auth/        # Neon Auth proxy; 404 when sign-in is off
 │   ├── api/me/          # who is signed in, for the masthead
+│   ├── api/shares/      # share links: create, list, update copy, revoke
+│   ├── s/[token]/       # a shared notebook, read-only (see "Share links")
 │   └── politicians/     # /politicians list + /politicians/[slug] profile
 ├── components/
 │   ├── ui/              # shadcn-style primitives (Button, Input, Toast, …),
@@ -76,6 +78,7 @@ web/
 │   ├── notebook-sync.ts # notebook policy: ask Keep mine / Use theirs / Keep both
 │   ├── conversation-sync.ts # chat policy: fast-forward or fork, never ask
 │   ├── sync-client.ts   # the page's engines, wired to localStorage and /api/me
+│   ├── share.ts         # projectForShare: what a share link may show
 │   ├── dataset-titles.ts # package_id → title cache + backfill hook
 │   ├── history.ts       # append helpers + 200-message wall
 │   ├── highlight.ts     # shiki singleton for SQL highlighting
@@ -847,8 +850,8 @@ Anonymous use never touches the database.
   Functions on notebooks, chats and shares take `ownerId`
   (`app_users.id`, from the session, never from the request) first, and
   every statement filters `owner_id = $1`. Keys are `(owner_id, id)`.
-  `getSharedNotebook` (by token hash) and `purgeTrash` (cron) are the
-  two allowlisted exceptions.
+  `getSharedNotebook` and `shareIsLive` (by token hash) and `purgeTrash`
+  (cron) are the allowlisted exceptions.
 - **Mechanical.** `tests/db-structure.test.ts` parses `repo.ts` and fails
   on a statement without `owner_id = $1`, on a driver import outside
   `lib/server/` and `scripts/`, and on a `"use client"` module importing
@@ -973,13 +976,46 @@ verified independently. What ships:
 Formal unit/component/E2E coverage is a follow-up when the workflow demands
 regression protection.
 
+## Share links
+
+Signed in, a notebook's **Share** (`components/share/share-menu.tsx`)
+makes a read-only link ([design §5](../design/accounts-postgres.md#5-share-links)).
+
+- **What's shared** is a snapshot made on the server, from the
+  account's copy, by `projectForShare` (`lib/share.ts`): the document
+  as exported (hidden blocks and parts gone, edits applied and marked
+  Edited, sources frozen to the cited ones), without chat ids, earlier
+  versions or the original wording of an edited answer. `FIELDS` in
+  `lib/share.ts` classifies every stored field; `tests/share.test.ts`
+  fails when a field is added to `lib/storage.ts` without a decision.
+  Sharing a notebook that's only on this device adds it to the account
+  first.
+- **The link** is 32 random bytes; the server keeps only its SHA-256
+  and returns the URL once. This browser keeps the tokens it was given
+  (`mq:shares:v1:<notebookId>`) so **Copy link** works again here; a
+  link made on another device is listed and can be updated or revoked.
+  **Update shared copy** replaces the snapshot behind the same URL;
+  **Revoke** ends it. 50 active links per account.
+- **The page** (`app/s/[token]/page.tsx`) renders the snapshot with
+  `buildReport`, the document the PDF and Word exports build, as HTML
+  (`components/share/shared-report.tsx`): text is escaped, only http(s)
+  links are kept, charts are `data:` SVG images. Readers can download
+  PDF, Word or Markdown and **Copy to my notebooks** (a new local
+  notebook; the Edited marks travel, with nothing to restore).
+- **Headers** (`next.config.js`): `Cache-Control: private, no-store`,
+  `X-Robots-Tag: noindex, nofollow`, `Referrer-Policy: no-referrer`.
+- **Dead links are a real 404.** The root `app/loading.tsx` makes pages
+  stream, so `notFound()` in the page would answer 200. `proxy.ts`
+  (matching `/s/*` only) asks `shareIsLive` first and rewrites a revoked,
+  trashed or unknown token to the site's 404; all three look the same.
+
 ---
 
 ## What this is not
 
 - Not a general BI tool. Charts are of what an answer read, not a free-form chart builder.
-- Not shared or collaborative. One user per notebook; no live
-  co-editing (share links are designed, not built).
+- Not collaborative. One user per notebook; no live co-editing. A
+  share link is a read-only snapshot.
 - Not synced when signed out: everything stays in this browser.
 - Not mobile-optimized for notebook. Landing and `/politicians` (list
   and profiles) are responsive; chat works on a phone (thread + composer,
