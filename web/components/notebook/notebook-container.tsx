@@ -356,13 +356,13 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
         <div className="p-3">
           <Link
             href={`/notebook/${uuid()}`}
-            className="flex w-full items-center justify-center gap-2 rounded-md border border-hairline bg-white px-3 py-2 text-sm font-medium text-ink hover:border-ink/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+            className="flex w-full items-center justify-center gap-2 border border-ink bg-white px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ink transition-colors hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
           >
-            <Plus className="h-4 w-4" /> New notebook
+            <Plus className="h-3.5 w-3.5" /> New notebook
           </Link>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3">
-          <p className="mb-1 px-2 text-[11px] font-medium text-muted">Notebooks</p>
+          <p className="label-caps mb-1 px-2 text-[10px] text-muted">Notebooks</p>
           {index.length === 0 ? (
             <p className="px-2 py-6 text-center text-xs text-muted">No saved notebooks.</p>
           ) : (
@@ -371,7 +371,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                 <li
                   key={entry.id}
                   className={cn(
-                    "group flex items-center gap-1 rounded-md px-2 py-1.5 transition-colors hover:bg-white/70",
+                    "group flex items-center gap-1 px-2 py-1.5 transition-colors hover:bg-white/70",
                     entry.id === notebookId && "bg-white",
                   )}
                 >
@@ -400,7 +400,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
         {/* Sticky document bar: undo, export. */}
         <div className="sticky top-0 z-20 border-b border-hairline bg-canvas/90 backdrop-blur">
           <div className="mx-auto flex w-full max-w-4xl items-center gap-2 px-4 py-2 md:px-6">
-            <p className="min-w-0 flex-1 truncate text-xs text-muted">
+            <p className="label-caps min-w-0 flex-1 truncate text-[10px] text-muted">
               {nb.blocks.length} block{nb.blocks.length === 1 ? "" : "s"}
               {hiddenCount > 0 && ` · ${hiddenCount} not exported`}
               <span className="hidden sm:inline"> · edited {new Date(nb.updatedAt).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })}</span>
@@ -422,8 +422,14 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
 
         <div className="mx-auto w-full max-w-4xl flex-1 px-3 pb-16 pt-6 md:px-6 md:pt-10">
           {/* The sheet: the document as it will be exported. */}
-          <article className="rounded-sm border border-hairline bg-white px-4 py-8 shadow-[0_1px_2px_rgba(0,0,0,0.04)] sm:px-10 md:px-14 md:py-12">
+          <article className="border border-hairline bg-white px-4 py-8 sm:px-10 md:px-14 md:py-12">
             <header className="mb-8">
+              <div className="rule-double mb-6 flex items-center justify-between gap-4">
+                <span className="label-caps text-[10px] text-muted">Notebook</span>
+                <span className="label-caps text-right text-[10px] text-muted">
+                  {new Date(nb.createdAt).toLocaleDateString("en-CA", { dateStyle: "long" })}
+                </span>
+              </div>
               {titleEditing ? (
                 <input
                   autoFocus
@@ -441,7 +447,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                       setTitleEditing(false);
                     }
                   }}
-                  className="w-full border-b border-hairline bg-transparent font-sans text-3xl font-semibold tracking-tight text-ink focus:border-navy focus:outline-none md:text-[40px] md:leading-tight"
+                  className="w-full border-b border-hairline bg-transparent font-sans text-3xl font-light tracking-[-0.015em] text-ink focus:border-navy focus:outline-none md:text-[40px] md:leading-tight"
                 />
               ) : (
                 <button
@@ -452,7 +458,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                   }}
                   className="group/title flex w-full items-start gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
                 >
-                  <h1 className="font-sans text-3xl font-semibold tracking-tight text-ink md:text-[40px] md:leading-tight">
+                  <h1 className="font-sans text-3xl font-light leading-[1.08] tracking-[-0.015em] text-ink md:text-[44px]">
                     {nb.title || "Untitled notebook"}
                   </h1>
                   <Pencil className="mt-3 h-4 w-4 shrink-0 text-muted opacity-0 group-hover/title:opacity-100" />
@@ -546,7 +552,7 @@ function IconButton({
       title={label}
       aria-label={label}
       aria-keyshortcuts={keys}
-      className="rounded-md p-2 text-muted hover:bg-white hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30 disabled:hover:bg-transparent"
+      className=" p-2 text-muted hover:bg-white hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30 disabled:hover:bg-transparent"
     >
       {children}
     </button>
@@ -566,7 +572,7 @@ function AskBar({ onAsk, autoFocus }: { onAsk: (q: string) => void; autoFocus?: 
   };
   return (
     <form
-      className="mt-6 flex items-end gap-2 rounded-lg border border-hairline bg-white p-2 shadow-sm focus-within:border-ink/30"
+      className="mt-6 flex items-end gap-2 border border-ink bg-white p-2 focus-within:ring-2 focus-within:ring-navy/30"
       onSubmit={(e) => {
         e.preventDefault();
         submit();
@@ -591,7 +597,7 @@ function AskBar({ onAsk, autoFocus }: { onAsk: (q: string) => void; autoFocus?: 
       <button
         type="submit"
         disabled={!q.trim()}
-        className="rounded-md bg-ink px-3.5 py-2 text-sm font-medium text-white hover:bg-ink/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:opacity-30"
+        className="bg-coral px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-white hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:opacity-30"
       >
         Ask
       </button>
@@ -620,10 +626,10 @@ function NotebookEmpty({
         </p>
         <AskBar onAsk={onAsk} autoFocus />
         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted">
-          <button type="button" onClick={() => onAdd("prose")} className="inline-flex items-center gap-1 rounded px-1.5 py-1 hover:text-ink">
+          <button type="button" onClick={() => onAdd("prose")} className="inline-flex items-center gap-1 px-1.5 py-1 hover:text-ink">
             <FileText className="h-3.5 w-3.5" /> Start with text
           </button>
-          <button type="button" onClick={() => onAdd("query")} className="inline-flex items-center gap-1 rounded px-1.5 py-1 hover:text-ink">
+          <button type="button" onClick={() => onAdd("query")} className="inline-flex items-center gap-1 px-1.5 py-1 hover:text-ink">
             <MessageSquare className="h-3.5 w-3.5" /> Draft a question
           </button>
         </div>
@@ -681,7 +687,7 @@ function BlockInsert({
         onAdd(kind);
         setOpen(false);
       }}
-      className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none"
+      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-ink hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none"
     >
       {icon} {label}
     </button>
@@ -703,7 +709,7 @@ function BlockInsert({
           <Plus className="h-3.5 w-3.5" />
         </button>
         {open && (
-          <div className="absolute top-7 z-10 flex gap-0.5 rounded-lg border border-hairline bg-white p-1 shadow-lg">
+          <div className="absolute top-7 z-10 flex gap-0.5 border border-hairline bg-white p-1 shadow-md">
             {item("prose", <FileText className="h-3.5 w-3.5" />, "Text")}
             {item("query", <MessageSquare className="h-3.5 w-3.5" />, "Question")}
             {canChart && item("chart", <ChartIcon className="h-3.5 w-3.5" />, "Chart")}
@@ -783,7 +789,7 @@ function NotebookBlock({
         onDragOverHalf(e.clientY > rect.top + rect.height / 2);
       }}
       className={cn(
-        "group relative -mx-3 rounded-lg px-3 py-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-navy sm:-mx-5 sm:px-5",
+        "group relative -mx-3 px-3 py-3 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-navy sm:-mx-5 sm:px-5",
         "hover:bg-surface-soft/30 focus-within:bg-surface-soft/30",
         block.hidden && "border border-dashed border-hairline",
         dragging && "opacity-40",
@@ -791,7 +797,7 @@ function NotebookBlock({
       )}
     >
       <div className="absolute -top-3 right-2 z-10 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 group-[.is-active]:opacity-100">
-        <div className="flex items-center gap-0.5 rounded-md border border-hairline bg-white p-0.5 shadow-sm">
+        <div className="flex items-center gap-0.5 border border-hairline bg-white p-0.5 shadow-sm">
           <span
             draggable
             onDragStart={(e) => {
@@ -801,7 +807,7 @@ function NotebookBlock({
             }}
             onDragEnd={onDragEnd}
             title="Drag to move (or Alt+↑ / Alt+↓)"
-            className="cursor-grab rounded p-1 text-muted hover:bg-surface-soft hover:text-ink active:cursor-grabbing"
+            className="cursor-grab p-1 text-muted hover:bg-surface-soft hover:text-ink active:cursor-grabbing"
           >
             <GripVertical className="h-3.5 w-3.5" />
           </span>
@@ -851,7 +857,7 @@ function NotebookBlock({
         )}
       </div>
       {block.hidden && (
-        <p className="mt-3 inline-flex items-center gap-1.5 rounded bg-surface-soft px-2 py-1 text-[11px] text-muted">
+        <p className="mt-3 inline-flex items-center gap-1.5 bg-surface-soft px-2 py-1 text-[11px] text-muted">
           <EyeOff className="h-3 w-3" /> Working notes · not exported
         </p>
       )}
@@ -883,7 +889,7 @@ function ActionButton({
       aria-label={label}
       aria-pressed={pressed}
       className={cn(
-        "rounded p-1 text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30",
+        " p-1 text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:opacity-30",
         danger ? "hover:bg-error/10 hover:text-error" : "hover:bg-surface-soft hover:text-ink",
         pressed && "text-navy",
       )}
@@ -1165,7 +1171,7 @@ function QueryBlock({
               type="button"
               onClick={() => void run()}
               disabled={running || draft.trim().length === 0}
-              className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-sm font-medium text-white hover:bg-ink/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:opacity-30"
+              className="inline-flex items-center gap-1.5 bg-coral px-3 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-white hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy focus-visible:ring-offset-2 disabled:opacity-30"
             >
               {block.result ? "Ask again" : "Ask"}
             </button>
@@ -1220,7 +1226,7 @@ function QueryBlock({
                     target="_blank"
                     rel="noopener noreferrer"
                     title={c.label}
-                    className="max-w-full truncate rounded-full border sm:max-w-[22rem] border-hairline px-2 py-0.5 text-[11px] text-body hover:border-ink/30 hover:text-ink"
+                    className="inline-block max-w-full truncate border sm:max-w-[22rem] border-hairline px-2 py-0.5 text-[11px] text-body hover:border-ink/30 hover:text-ink"
                   >
                     {c.label}
                   </a>
@@ -1239,7 +1245,7 @@ function QueryBlock({
                   type="button"
                   aria-expanded={showData}
                   onClick={() => setShowData((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                  className="inline-flex items-center gap-1 px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
                 >
                   <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", showData && "rotate-90")} />
                   {showData ? "Hide data" : `Data${datasets.length > 1 ? ` (${datasets.length} tables)` : rows.length ? ` (${rows.length} rows)` : ""}`}
@@ -1249,7 +1255,7 @@ function QueryBlock({
                 <button
                   type="button"
                   onClick={() => onInsertChart(block.id)}
-                  className="inline-flex items-center gap-1 rounded px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                  className="inline-flex items-center gap-1 px-1 py-0.5 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
                 >
                   <ChartIcon className="h-3.5 w-3.5" /> Chart this
                 </button>
@@ -1277,7 +1283,7 @@ function QueryBlock({
       )}
 
       {block.state === "error" && (
-        <div className="flex items-start justify-between gap-3 rounded-lg border border-error/30 bg-error/5 px-4 py-3 text-sm text-error" role="alert">
+        <div className="flex items-start justify-between gap-3 border border-error/30 bg-error/5 px-4 py-3 text-sm text-error" role="alert">
           <span>{block.errorMessage ?? "The question could not be answered."}</span>
           <button type="button" onClick={() => void run(block.question)} className="shrink-0 text-xs underline">
             Try again

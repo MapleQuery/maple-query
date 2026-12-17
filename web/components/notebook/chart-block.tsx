@@ -106,7 +106,7 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
   };
 
   return (
-    <figure className="space-y-3" aria-label={chart.title}>
+    <figure className="relative space-y-3" aria-label={chart.title}>
       <Toolbar
         chart={chart}
         block={block}
@@ -116,7 +116,7 @@ export function ChartBlock({ block, blocks, onChangeSource, onChangeOverrides }:
         onAddSubtitle={chart.subtitle ? undefined : () => setAddingSubtitle(true)}
       />
 
-      <header className="space-y-0.5">
+      <header className="space-y-0.5 [@media(hover:hover)]:!mt-0">
         <InlineText
           key={`t:${o.title ?? ""}`}
           value={o.title ?? ""}
@@ -227,9 +227,10 @@ function Toolbar({
     <div
       role="toolbar"
       aria-label="Chart controls"
-      // Pointer: fades in on hover/focus, holding its space so nothing
-      // jumps. Touch: absent until the chart is tapped.
-      className="flex flex-wrap items-center gap-1.5 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:none)]:hidden [@media(hover:none)]:group-focus-within:flex [@media(hover:none)]:group-[.is-active]:flex"
+      // Pointer: floats in the space above the chart on hover/focus, so
+      // it takes no room in the document and nothing jumps. Touch: in
+      // the flow, absent until the chart is tapped.
+      className="flex flex-wrap items-center gap-1.5 transition-opacity [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:absolute [@media(hover:hover)]:-top-10 [@media(hover:hover)]:left-0 [@media(hover:hover)]:right-40 [@media(hover:hover)]:z-20 [@media(hover:hover)]:flex-nowrap [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:pointer-events-auto [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:none)]:hidden [@media(hover:none)]:group-focus-within:flex [@media(hover:none)]:group-[.is-active]:flex"
     >
       <Segmented label="Chart type">
         {types.map((t) => {
@@ -237,7 +238,7 @@ function Toolbar({
           return (
             <SegButton key={t} active={model.type === t} onClick={() => set({ type: t })} title={TYPE_META[t].label}>
               <Icon className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{TYPE_META[t].label}</span>
+              <span className="sr-only">{TYPE_META[t].label}</span>
             </SegButton>
           );
         })}
@@ -277,7 +278,7 @@ function Toolbar({
         <Segmented label="Labels">
           <SegButton active={model.showValues} onClick={() => set({ showValues: !model.showValues })} title="Value labels">
             <Hash className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Values</span>
+            <span className="sr-only">Values</span>
           </SegButton>
           {model.allSeries.length > 1 && (
             <SegButton
@@ -301,17 +302,17 @@ function Toolbar({
         </Segmented>
       )}
 
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 [@media(hover:none)]:ml-auto">
         {onAddSubtitle && (
           <button type="button" onClick={onAddSubtitle} className={GHOST} title="Add a subtitle">
             <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Subtitle</span>
+            <span className="sr-only">Subtitle</span>
           </button>
         )}
         {touched && (
           <button type="button" onClick={reset} className={GHOST} title="Back to the automatic chart">
             <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Reset</span>
+            <span className="sr-only">Reset</span>
           </button>
         )}
         <Menu
@@ -526,7 +527,7 @@ function InlineText({
       }}
       className={cn(
         // Grows to its text (wraps on a phone instead of clipping).
-        "-mx-1 block w-[calc(100%+0.5rem)] resize-none overflow-hidden [field-sizing:content] rounded border border-transparent bg-transparent px-1 py-0.5 hover:border-hairline focus:border-navy focus:outline-none",
+        "-mx-1 block w-[calc(100%+0.5rem)] resize-none overflow-hidden [field-sizing:content] border border-transparent bg-transparent px-1 py-0.5 hover:border-hairline focus:border-navy focus:outline-none",
         // An empty optional field says so only when you reach for it:
         // a finished notebook shows no "Add a subtitle" prompts.
         dimPlaceholder
@@ -562,7 +563,7 @@ function SeriesChips({
           title={s.hidden ? `Show ${s.label}` : `Hide ${s.label}`}
           onClick={() => onChange(s.hidden ? hidden.filter((h) => h !== s.key) : [...hidden, s.key])}
           className={cn(
-            "inline-flex max-w-[260px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:cursor-default",
+            "inline-flex max-w-[260px] items-center gap-1.5 border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy disabled:cursor-default",
             s.hidden ? "border-dashed border-hairline text-muted line-through" : "border-hairline bg-white text-ink hover:border-ink/30",
           )}
         >
@@ -625,7 +626,7 @@ function Empty({
   onPick: (id: string) => void;
 }) {
   return (
-    <div className="flex flex-wrap items-start gap-2 rounded-lg border border-dashed border-hairline bg-surface-soft/40 px-4 py-5 text-sm text-muted">
+    <div className="flex flex-wrap items-start gap-2 border border-dashed border-hairline bg-surface-soft/40 px-4 py-5 text-sm text-muted">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
       <span className="flex-1">{message}</span>
       {options.length > 0 && (
@@ -651,7 +652,7 @@ function Empty({
 
 function Segmented({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-md border border-hairline bg-white p-0.5">
+    <div role="group" aria-label={label} className="inline-flex shrink-0 border border-hairline bg-white p-0.5">
       {children}
     </div>
   );
@@ -676,7 +677,7 @@ function SegButton({
       aria-label={title}
       onClick={onClick}
       className={cn(
-        "inline-flex h-7 items-center gap-1.5 rounded px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy",
+        "inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap px-2 font-mono text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy",
         active ? "bg-ink text-white" : "text-muted hover:bg-surface-soft hover:text-ink",
       )}
     >
@@ -741,7 +742,7 @@ function Menu({
           ref={listRef}
           role="menu"
           className={cn(
-            "absolute z-30 mt-1 min-w-[12rem] rounded-lg border border-hairline bg-white p-1 shadow-lg",
+            "absolute z-30 mt-1 min-w-[12rem] border border-hairline bg-white p-1 shadow-md",
             align === "right" ? "right-0" : "left-0",
           )}
         >
@@ -755,7 +756,7 @@ function Menu({
                   it.onSelect();
                 }}
                 className={cn(
-                  "flex w-full items-baseline justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none",
+                  "flex w-full items-baseline justify-between gap-3 px-2.5 py-1.5 text-left text-sm hover:bg-surface-soft focus-visible:bg-surface-soft focus-visible:outline-none",
                   it.active ? "font-medium text-ink" : "text-body",
                 )}
               >
@@ -789,10 +790,10 @@ function useWidth<T extends HTMLElement>(): [React.RefCallback<T>, number] {
 }
 
 const GHOST =
-  "inline-flex h-8 items-center gap-1.5 rounded-md border border-hairline bg-white px-2 text-xs text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy";
+  "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border border-hairline bg-white px-2 font-mono text-[11px] text-muted transition-colors hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy";
 
 const SELECT =
-  "max-w-[220px] truncate rounded-md border border-hairline bg-white px-1.5 py-1 text-xs text-ink focus:border-navy focus:outline-none";
+  "max-w-[220px] truncate border border-hairline bg-white px-1.5 py-1 text-xs text-ink focus:border-navy focus:outline-none";
 
 /** The icon the insert menu and the query block's action share. */
 export const ChartIcon = BarChart3;

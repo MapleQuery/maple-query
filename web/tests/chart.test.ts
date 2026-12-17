@@ -36,7 +36,7 @@ test("rankings become sorted horizontal bars, top 10, in dollars", () => {
   assert.equal(dept.model.categories.length, 10);
   const values = dept.model.series[0].values as number[];
   assert.deepEqual(values, [...values].sort((a, b) => b - a), "largest first");
-  assert.ok(dept.notes.some((n) => /Showing 10 of/.test(n)), "says it is a top 10");
+  assert.ok(dept.notes.some((n) => /Showing 10 of|top 10 groups/.test(n)), "says it is a top 10");
   // Not a pie: shares of a whole are offered as bars or a table only.
   assert.ok(!availableTypes(dept.dataset.rows, dept.spec, dept.ctx).includes("line"));
 });

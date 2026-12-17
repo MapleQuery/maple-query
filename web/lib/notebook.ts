@@ -217,7 +217,14 @@ export function resolveChart(
     title: block.overrides?.title?.trim() || autoTitle(model),
     subtitle: block.overrides?.subtitle ?? autoSubtitle,
     source: sourceLine,
-    notes: [...modelNotes(model), ...(dataset.notes ?? []).map(sentenceCase)],
+    notes: [
+      ...modelNotes(model),
+      // The tool's "showing 10 of the groups" is about its query, and
+      // reads as a contradiction beside the chart's own "Showing 5 of 10".
+      ...(dataset.notes ?? []).map((n) =>
+        sentenceCase(n.replace(/^showing (\d+) of the groups; totals cover all of them\.?$/i, "the source query returned the top $1 groups")),
+      ),
+    ],
   };
 }
 
