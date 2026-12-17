@@ -314,6 +314,21 @@
     font-size: inherit;
   }
 
+  /* Answers read in serif; their tables, code and figures stay in the
+     UI faces so numbers line up. */
+  .prose-answer table,
+  .prose-answer pre,
+  .prose-answer code {
+    font-family: var(--font-sans), system-ui, sans-serif;
+  }
+  .prose-answer pre,
+  .prose-answer code {
+    font-family: var(--font-mono), ui-monospace, monospace;
+  }
+  .prose-answer table {
+    font-size: 0.82em;
+  }
+
   .shiki-block {
     background: #1d1b17;
     color: #f1eadb;

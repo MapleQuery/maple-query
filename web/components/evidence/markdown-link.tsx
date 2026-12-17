@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 
 const LINK_CLASS =
-  "text-navy underline decoration-coral/40 underline-offset-2 hover:decoration-coral";
+  "text-navy underline decoration-coral/45 decoration-1 underline-offset-[3px] transition-colors hover:decoration-coral";
 
 /** In-app citations route client-side; sources open in a new tab. */
 export function MarkdownLink({

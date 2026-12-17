@@ -18,7 +18,7 @@ export function CostBadge({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center gap-3 rounded-lg border border-hairline bg-white px-3 py-2 text-[11px] text-muted",
+        "flex w-fit flex-wrap items-center gap-x-4 gap-y-1 border-y border-hairline py-1.5 text-[11px] text-muted",
         className,
       )}
     >
@@ -45,7 +45,7 @@ export function CostBadge({
         </div>
       )}
       {cached && (
-        <span className="rounded-full bg-teal/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-teal">
+        <span className="border border-teal/40 px-1.5 py-px font-mono text-[10px] text-teal">
           Cached
         </span>
       )}

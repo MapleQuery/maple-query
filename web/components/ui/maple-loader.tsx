@@ -47,9 +47,9 @@ export function MapleLoader({
   layout = "stack",
   intervalMs = 1600,
 }: MapleLoaderProps) {
-  const [verbIdx, setVerbIdx] = React.useState(() =>
-    Math.floor(Math.random() * CANADIAN_VERBS.length),
-  );
+  // Deterministic first verb: a random one differs between the server
+  // render and hydration, which React reports as a mismatch.
+  const [verbIdx, setVerbIdx] = React.useState(0);
 
   React.useEffect(() => {
     if (!withVerb) return;
@@ -71,7 +71,7 @@ export function MapleLoader({
     >
       <MapleLeaf pulse size={size} />
       {withVerb && (
-        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-navy">
+        <span className="label-caps text-[10px] text-muted">
           {CANADIAN_VERBS[verbIdx]}
         </span>
       )}
@@ -86,9 +86,9 @@ export function PageLoader({ label }: { label?: string }) {
   return (
     <div className="grid min-h-[calc(100vh-4rem)] place-items-center">
       <div className="flex flex-col items-center gap-4">
-        <MapleLoader size={56} />
+        <MapleLoader size={44} />
         {label && (
-          <span className="text-sm text-muted">{label}</span>
+          <span className="font-serif text-base text-body">{label}</span>
         )}
       </div>
     </div>

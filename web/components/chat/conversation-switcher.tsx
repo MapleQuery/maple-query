@@ -19,18 +19,18 @@ export function ConversationSwitcher({
   index,
 }: ConversationSwitcherProps) {
   return (
-    <aside className="hidden w-64 shrink-0 border-r border-hairline bg-surface-soft/70 lg:flex lg:flex-col">
+    <aside className="hidden w-64 shrink-0 border-r border-rule bg-surface-soft/50 lg:flex lg:flex-col">
       <div className="border-b border-hairline p-3">
         <button
           type="button"
           onClick={onNew}
-          className="flex w-full items-center gap-2 rounded-md bg-coral px-3 py-2 text-sm font-medium text-ink transition-colors hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+          className="label-caps flex h-10 w-full items-center justify-center gap-2 border border-ink bg-white text-ink transition-colors hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
         >
           <Plus className="h-4 w-4" /> New conversation
         </button>
       </div>
       <div className="flex-1 overflow-y-auto p-2">
-        <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-muted">
+        <p className="label-caps mb-2 px-2 pt-1 text-[10px] text-muted">
           Recent
         </p>
         {index.length === 0 ? (
@@ -38,15 +38,15 @@ export function ConversationSwitcher({
             No conversations yet. Ask something to get started.
           </p>
         ) : (
-          <ul className="space-y-1">
+          <ul className="space-y-px">
             {index.map((c) => (
               <li key={c.id}>
                 <div
                   className={cn(
-                    "group flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors",
+                    "group flex items-center gap-2 border-l-2 px-2 py-2 transition-colors",
                     currentId === c.id
-                      ? "bg-white shadow-sm"
-                      : "hover:bg-white/70",
+                      ? "border-coral bg-white"
+                      : "border-transparent hover:bg-white/60",
                   )}
                 >
                   <Link

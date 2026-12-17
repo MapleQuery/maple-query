@@ -377,7 +377,7 @@ export function ChatContainer({
         <div className="flex min-w-0 flex-1 flex-col">
           {turns.length > 0 && (
             <div className="flex items-center gap-3 border-b border-hairline bg-canvas/80 px-4 py-2 backdrop-blur md:px-6 lg:px-8">
-              <p className="min-w-0 flex-1 truncate text-sm font-medium text-ink">
+              <p className="min-w-0 flex-1 truncate font-serif text-[15px] text-ink">
                 {conversationTitle}
               </p>
               <button
@@ -387,7 +387,7 @@ export function ChatContainer({
                   !linkedNotebook &&
                   !turns.some((t) => t.status === "complete" && t.assistantText)
                 }
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-hairline bg-white px-2.5 py-1 text-xs font-medium text-ink shadow-sm hover:border-navy hover:text-navy disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
+                className="inline-flex shrink-0 items-center gap-1.5 border border-ink bg-white px-2.5 py-1 text-xs font-medium text-ink hover:bg-ink hover:text-white disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy"
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 {linkedNotebook ? "Open notebook" : "Open as notebook"}
@@ -438,9 +438,9 @@ export function ChatContainer({
                               type="button"
                               onClick={() => setInspectedTurnId(t.id)}
                               aria-pressed={railTurnId === t.id}
-                              className={`hidden items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs shadow-sm lg:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy ${
+                              className={`hidden items-center gap-1.5 border px-2.5 py-1 text-xs lg:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy ${
                                 railTurnId === t.id
-                                  ? "border-navy/40 bg-navy/5 text-navy"
+                                  ? "border-ink bg-ink text-white"
                                   : "border-hairline bg-white text-muted hover:text-ink"
                               }`}
                             >
@@ -472,7 +472,7 @@ export function ChatContainer({
                     />
                   )}
                 {t.status === "error" && (
-                  <div className="rounded-lg border border-error/30 bg-error/10 px-4 py-3 text-sm text-error">
+                  <div role="alert" className="mx-auto w-full max-w-3xl border border-error/40 border-l-[3px] border-l-error bg-white px-4 py-3 text-sm text-error">
                     {t.errorMessage ?? "Something went wrong. Try again."}
                   </div>
                 )}
@@ -491,7 +491,7 @@ export function ChatContainer({
         </div>
       </div>
 
-      <aside className="hidden w-[420px] shrink-0 bg-surface-soft/70 lg:block">
+      <aside className="hidden w-[420px] shrink-0 bg-surface-soft/50 lg:block">
         <EvidenceRail
           cards={
             turns.find((t) => t.id === railTurnId)?.cards.map(storedToCard) ??
@@ -507,15 +507,12 @@ export function ChatContainer({
 
 function EmptyState() {
   return (
-    <div className="mx-auto max-w-2xl pt-16 text-center">
-      <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-hairline bg-white px-3 py-1 text-xs font-medium text-muted">
-        <span className="h-1.5 w-1.5 rounded-full bg-coral" />
-        Chat + evidence rail
-      </p>
-      <h1 className="font-display text-3xl font-medium tracking-tight text-ink md:text-4xl">
+    <div className="mx-auto max-w-2xl pt-10 text-center md:pt-16">
+      <span className="stamp">Government sources only</span>
+      <h1 className="mt-7 font-serif text-[2.1rem] font-medium leading-tight tracking-[-0.015em] text-ink md:text-5xl">
         What do you want to know about Canada?
       </h1>
-      <p className="mt-3 text-body">
+      <p className="mx-auto mt-4 max-w-xl leading-relaxed text-body">
         Ask in plain language. MapleQuery reads Statistics Canada&apos;s official
         tables live and queries thousands of federal open datasets, then
         cites every number. The trace on the right shows each source and
