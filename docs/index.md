@@ -17,6 +17,7 @@
 ## Design
 - [Politician profiles](design/politician-profiles.md): the PM and 13 premiers, from government sources only; source registry, coverage statuses, weekly job.
 - [People spine](design/people-spine.md) (**dormant**): a table of every MP to join contributions and expenses on. Built in code, never run in production; politician profiles is the live politician surface.
+- [Accounts and Postgres](design/accounts-postgres.md) (**design only, nothing provisioned**): optional sign-in (Neon Auth: email codes and Google), notebooks and chats synced to Neon Postgres as versioned jsonb, 30-day trash, snapshot share links.
 - [Visual language](design/visual-language.md): the web app's "Canadian paper" look; colour, type and chart-palette tokens other surfaces style against.
 
 ## Policy
