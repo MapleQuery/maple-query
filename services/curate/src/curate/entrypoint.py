@@ -2,6 +2,7 @@
 
 curate people                 # people, person_names, person_terms
 curate contributions          # person_contributions (after people)
+curate politicians            # PM + premier profiles (politicians, records, coverage, ...)
 curate people --dry-run --out /tmp/curate   # JSONL, no BigQuery
 """
 
@@ -14,10 +15,11 @@ import typer
 
 from curate.clients.bq import RealBqClient
 from curate.clients.gcs import RealGcsClient
+from curate.clients.http import GcsArchiver, RealHttpClient
 from curate.clients.openparliament import RealOpenParliamentClient
 from curate.clients.ourcommons import RealOurCommonsClient
 from curate.config.settings import Settings
-from curate.core.runner import Deps, Plan, run_contributions, run_expenses, run_people
+from curate.core.runner import Deps, Plan, run_contributions, run_expenses, run_people, run_politicians
 from curate.providers.logging import configure_logging, get_logger
 
 app = typer.Typer(name="curate", help="MapleQuery Normalize (M3): build curated.* tables.")
@@ -112,3 +114,36 @@ def expenses(
         max_quarters=max_quarters,
     )
     typer.echo(json.dumps({"run_id": settings.run_id, **summary}))
+
+
+@app.command()
+def politicians(
+    dry_run: bool = typer.Option(False, "--dry-run", help="Write JSONL to --out instead of BigQuery."),
+    out: Path | None = typer.Option(None, "--out", help="Directory for --dry-run output."),
+    only: list[str] = typer.Option([], "--only", help="Run only these source keys; carry the rest forward."),
+    previous: Path | None = typer.Option(
+        None, "--previous", help="Dry runs: a previous --out directory to carry failed sources from."
+    ),
+    no_archive: bool = typer.Option(False, "--no-archive", help="Do not archive fetched files to GCS."),
+    skip_roster_check: bool = typer.Option(False, "--skip-roster-check", help="Development only."),
+    allow_shrink: bool = typer.Option(False, "--allow-shrink", help="Override the >50% shrink guardrail."),
+) -> None:
+    """Build the PM + premier profiles: politicians, politician_names,
+    office_terms, politician_records, source_coverage."""
+    configure_logging()
+    settings = Settings()
+    deps = _deps(settings, dry_run=dry_run, need_op=False, need_gcs=False)
+    archiver = (
+        None
+        if (dry_run or no_archive)
+        else GcsArchiver(project_id=settings.gcp_project_id, bucket=settings.gcs_bucket)
+    )
+    deps.http = RealHttpClient(timeout_s=settings.politicians_timeout_seconds, archiver=archiver)
+    summary = run_politicians(
+        deps,
+        Plan(dry_run=dry_run, out_dir=out, allow_shrink=allow_shrink),
+        only=set(only) or None,
+        previous_dir=previous if previous is not None else (out if dry_run else None),
+        roster_check=not skip_roster_check,
+    )
+    typer.echo(json.dumps({"run_id": settings.run_id, **summary}, default=str))

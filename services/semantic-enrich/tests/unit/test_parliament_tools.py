@@ -1,122 +1,107 @@
-"""Parliament tools over a fake openparliament.ca: MP lookup, bill
-parsing, ballots joined to votes, speech filtering, and the tool
-contract (events, refs, named errors)."""
+"""Parliament tools over fixture bytes captured from the official sources
+(ourcommons.ca members / votes / Hansard XML, parl.ca LEGISinfo JSON;
+see tests/fixtures/parliament/): MP lookup and resolution, ballots joined
+to divisions, per-party breakdowns, bill status, Hansard speech scanning,
+and the tool contract (official URLs only, events, refs, named errors)."""
 
 from __future__ import annotations
 
+import json
+import urllib.request
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from semantic_enrich.clients.parliament import ParliamentError
+from semantic_enrich.clients.parliament import (
+    ParliamentError,
+    ParliamentNotFoundError,
+    _NoErrorPageRedirect,
+)
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import agent_events, agent_tools, parliament_tools
 
-MPS = [
-    {
-        "name": "Pierre Poilievre",
-        "url": "/politicians/pierre-poilievre/",
-        "current_party": {"short_name": {"en": "Conservative"}},
-        "current_riding": {"province": "AB", "name": {"en": "Battle River—Crowfoot"}},
-    },
-    {
-        "name": "Ziad Aboultaif",
-        "url": "/politicians/ziad-aboultaif/",
-        "current_party": {"short_name": {"en": "Conservative"}},
-        "current_riding": {"province": "AB", "name": {"en": "Edmonton Manning"}},
-    },
-]
-FORMER = [*MPS, {"name": "Justin Trudeau", "url": "/politicians/justin-trudeau/"}]
-VOTE = {
-    "session": "45-1",
-    "number": 8,
-    "date": "2025-06-12",
-    "description": {"en": "2nd reading of Bill C-4"},
-    "result": "Passed",
-    "yea_total": 335,
-    "nay_total": 0,
-    "bill_url": "/bills/45-1/C-4/",
-    "url": "/votes/45-1/8/",
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "parliament"
+OC = "https://www.ourcommons.ca"
+LI = "https://www.parl.ca/legisinfo/en"
+
+ROUTES = {
+    f"{OC}/Members/en/search/xml": "members_current.xml",
+    f"{OC}/Members/en/search/xml?p=*": "members_all.xml",
+    f"{OC}/members/en/votes/xml": "votes_45-1.xml",
+    f"{OC}/members/en/votes/xml?s=45-1": "votes_45-1.xml",
+    f"{OC}/members/en/mark-carney(28286)/votes/xml": "member_votes_carney.xml",
+    f"{OC}/members/en/mark-carney(28286)/votes/xml?s=45-1": "member_votes_carney.xml",
+    f"{OC}/members/en/pierre-poilievre(25524)/votes/xml": "member_votes_poilievre.xml",
+    f"{OC}/members/en/pierre-poilievre(25524)/votes/xml?s=45-1": "member_votes_poilievre.xml",
+    f"{OC}/members/en/votes/45/1/147/xml": "division_45-1-147.xml",
+    f"{LI}/bills/json?parlsession=45-1": "legisinfo_bills_45-1.json",
+    f"{LI}/bill/45-1/c-2/json": "legisinfo_bill_45-1_c-2.json",
+    f"{LI}/bill/45-1/c-44/json": "legisinfo_bill_45-1_c-44.json",
+    f"{OC}/DocumentViewer/en/house/latest/hansard": "hansard_latest.html",
+    f"{OC}/Content/House/451/Debates/182/HAN182-E.XML": "HAN182-E.XML",
+    f"{OC}/Content/House/451/Debates/181/HAN181-E.XML": "HAN181-E.XML",
 }
+# Documents the sites answer with a redirect to their error page.
+MISSING_PREFIXES = (f"{OC}/Content/House/451/Debates/", f"{LI}/bill/45-1/")
 
 
 class FakeParliament:
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
+        self.fetched: list[str] = []
 
-    def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def fetch(self, url: str, *, ttl_s: float = 0) -> bytes:
+        self.fetched.append(url)
         if self.fail:
-            raise ParliamentError("openparliament.ca 503")
-        if path == "/votes/":
-            return {"objects": [VOTE]}
-        if path == "/votes/45-1/8/":
-            return {
-                **VOTE,
-                "party_votes": [
-                    {"vote": "Yes", "disagreement": 0.0, "party": {"short_name": {"en": "Liberal"}}},
-                    {"vote": "Yes", "disagreement": 0.05, "party": {"short_name": {"en": "Conservative"}}},
-                ],
-            }
-        if path == "/bills/45-1/C-4/":
-            return {
-                "session": "45-1",
-                "number": "C-4",
-                "name": {"en": "An Act respecting certain affordability measures"},
-                "law": True,
-                "sponsor_politician_url": "/politicians/francois-philippe-champagne/",
-                "vote_urls": ["/votes/45-1/8/"],
-            }
-        raise AssertionError(path)
+            raise ParliamentError("www.ourcommons.ca 503")
+        name = ROUTES.get(url)
+        if name:
+            return (FIXTURES / name).read_bytes()
+        if url.startswith(MISSING_PREFIXES):
+            raise ParliamentNotFoundError(f"no such document {url}")
+        raise AssertionError(f"unexpected fetch {url}")
 
-    def list_all(
-        self, path: str, params: dict[str, Any] | None = None, *, max_rows: int = 2000
-    ) -> list[dict[str, Any]]:
-        params = params or {}
-        if path == "/votes/" and params.get("bill"):
-            return [VOTE]
-        if path == "/votes/ballots/":
-            if params.get("politician") == "/politicians/pierre-poilievre/":
-                return []  # not an MP when C-4 was voted
-            return [{"vote_url": "/votes/45-1/8/", "ballot": "Yes"}]
-        if path == "/speeches/":
-            return [
-                {
-                    "time": "2026-10-07 14:40",
-                    "content": {"en": "<p>Grocery prices are up.</p>"},
-                    "url": "/s/1/",
-                },
-                {
-                    "time": "2026-10-06 14:40",
-                    "content": {"en": "<p>Canadians cannot afford housing.</p>"},
-                    "h2": {"en": "Housing"},
-                    "url": "/s/2/",
-                },
-            ]
-        raise AssertionError(path)
 
-    def list_cached(
-        self, path: str, params: dict[str, Any] | None = None, *, ttl_s: float = 0
-    ) -> list[dict[str, Any]]:
-        if path == "/politicians/":
-            return FORMER if (params or {}).get("include") == "all" else MPS
-        if path == "/bills/":
-            return [
-                {
-                    "name": {"en": "An Act respecting certain affordability measures"},
-                    "url": "/bills/45-1/C-4/",
-                }
-            ]
-        if path == "/votes/":
-            return [VOTE]
-        raise AssertionError(path)
+# ── members ──
 
 
 def test_find_politician_by_name_riding_and_former() -> None:
     c = FakeParliament()
-    assert parliament_tools.find_politician(c, "poilievre")[0]["politician"] == "pierre-poilievre"
-    assert parliament_tools.find_politician(c, "Edmonton Manning")[0]["politician"] == "ziad-aboultaif"
+    carney = parliament_tools.find_politician(c, "Mark Carney")[0]
+    assert carney["politician"] == "mark-carney"
+    assert carney["person_id"] == "28286"
+    assert carney["url"] == f"{OC}/members/en/mark-carney(28286)"
+    assert carney["current_mp"] is True
+    assert parliament_tools.find_politician(c, "Edmonton Manning")[0]["name"] == "Ziad Aboultaif"
     former = parliament_tools.find_politician(c, "Justin Trudeau")[0]
     assert former["politician"] == "justin-trudeau" and former["current_mp"] is False
+    assert former["seat_ended"] == "2025-04-27"
+    assert parliament_tools.find_politician(c, "28286")[0]["name"] == "Mark Carney"
+
+
+@pytest.mark.parametrize("given", ["Mark Carney", "mark-carney", "mark-carney(28286)", "28286", "Carney"])
+def test_a_name_slug_or_person_id_resolves_to_the_member(given: str) -> None:
+    member, current = parliament_tools.resolve_member(FakeParliament(), given)
+    assert member["person_id"] == "28286" and current is True
+
+
+def test_former_member_resolves_from_the_all_time_list() -> None:
+    member, current = parliament_tools.resolve_member(FakeParliament(), "Stephen Harper")
+    assert member["person_id"] == "1733" and current is False
+
+
+def test_an_ambiguous_name_lists_the_candidates() -> None:
+    with pytest.raises(parliament_tools.ParliamentArgsError, match=r"more than one MP.*\(\d+\)"):
+        parliament_tools.resolve_member(FakeParliament(), "Gill")
+
+
+def test_an_unknown_name_points_at_find_politician() -> None:
+    with pytest.raises(parliament_tools.ParliamentArgsError, match="find_politician"):
+        parliament_tools.resolve_member(FakeParliament(), "Nobody Atall")
+
+
+# ── votes ──
 
 
 def test_bill_numbers_parse_with_and_without_session() -> None:
@@ -126,25 +111,107 @@ def test_bill_numbers_parse_with_and_without_session() -> None:
         parliament_tools.parse_bill("housing", "45-1")
 
 
+def test_an_mps_ballots_link_to_the_official_division() -> None:
+    rows = parliament_tools.parliament_votes(FakeParliament(), politician="Mark Carney", limit=2)
+    assert [r["vote"] for r in rows] == ["45-1/250", "45-1/249"]
+    assert rows[0]["their_ballot"] == "Yea"
+    assert rows[0]["bill"] == "C-44"
+    assert rows[0]["url"] == f"{OC}/members/en/votes/45/1/250"
+
+
 def test_a_ballot_that_does_not_exist_reads_not_recorded() -> None:
-    rows = parliament_tools.parliament_votes(FakeParliament(), politician="pierre-poilievre", bill="C-4")
-    assert rows[0]["their_ballot"] == "not recorded"
-    rows = parliament_tools.parliament_votes(FakeParliament(), politician="ziad-aboultaif", bill="C-4")
-    assert rows[0]["their_ballot"] == "Yes"
+    rows = parliament_tools.parliament_votes(FakeParliament(), politician="pierre-poilievre", bill="C-44")
+    assert {r["vote"]: r["their_ballot"] for r in rows} == {
+        "45-1/250": "Nay",
+        "45-1/249": "not recorded",
+    }
 
 
 def test_bill_votes_carry_the_party_breakdown() -> None:
-    rows = parliament_tools.parliament_votes(FakeParliament(), bill="C-4")
-    assert rows[0]["by_party"] == "Liberal: Yes; Conservative: Yes (5% split)"
+    rows = parliament_tools.parliament_votes(FakeParliament(), bill="C-232")
+    assert [r["vote"] for r in rows] == ["45-1/147"]
+    # Fixture: 3 Liberal Nay + 1 Liberal Yea, 3 Conservative Yea (+1 paired, not counted), 1 Bloc Nay.
+    assert rows[0]["by_party"] == "Liberal: Nay (25% split); Conservative: Yea; Bloc Québécois: Nay"
 
 
-def test_speeches_filter_by_subject_and_strip_markup() -> None:
-    rows, scanned = parliament_tools.politician_speeches(
-        FakeParliament(), politician="pierre-poilievre", query="housing"
+def test_a_malformed_session_is_a_fixable_error() -> None:
+    with pytest.raises(parliament_tools.ParliamentArgsError, match="45-1"):
+        parliament_tools.parliament_votes(FakeParliament(), session="2025")
+
+
+# ── bills ──
+
+
+def test_bill_by_number_reads_legisinfo() -> None:
+    (row,) = parliament_tools.find_bills(FakeParliament(), "C-2")
+    assert row["bill"] == "45-1/C-2"
+    assert row["short_title"] == "Strong Borders Act"
+    assert row["sponsor"] == "Gary Anandasangaree"
+    assert row["became_law"] is False
+    assert row["introduced"] == "2025-06-03"
+    assert row["url"] == f"{LI}/bill/45-1/c-2"
+
+
+def test_bill_by_title_falls_back_to_the_list_row_when_detail_is_missing() -> None:
+    rows = parliament_tools.find_bills(FakeParliament(), "security border")
+    by_bill = {r["bill"]: r for r in rows}
+    assert rows[0]["bill"] == "45-1/C-2"
+    assert by_bill["45-1/C-2"]["sponsor"] == "Gary Anandasangaree"
+    assert by_bill["45-1/C-232"]["sponsor"] is None  # detail not served: list row kept
+    assert by_bill["45-1/C-232"]["recorded_votes"] == 1
+
+
+def test_an_unknown_bill_number_is_empty_not_an_error() -> None:
+    assert parliament_tools.find_bills(FakeParliament(), "C-999") == []
+
+
+def test_royal_assent_reads_became_law() -> None:
+    rows = parliament_tools.find_bills(FakeParliament(), "Ukrainian heritage")
+    assert rows[0]["bill"] == "45-1/S-210" and rows[0]["became_law"] is True
+
+
+# ── speeches ──
+
+
+def test_speeches_come_from_hansard_with_anchored_official_links() -> None:
+    c = FakeParliament()
+    rows, scanned = parliament_tools.politician_speeches(c, politician="Mark Carney", limit=3)
+    assert len(rows) == 3 and scanned >= 3
+    assert {r["date"] for r in rows} == {"2026-12-09"}
+    assert rows[0]["url"].startswith(f"{OC}/DocumentViewer/en/45-1/house/sitting-182/hansard#Int-")
+    assert all("openparliament" not in r["url"] for r in rows)
+    # Enough speeches in the newest sitting: the scan stops there.
+    assert not any("/Debates/181/" in u for u in c.fetched)
+
+
+def test_speeches_filter_by_subject_across_sittings() -> None:
+    c = FakeParliament()
+    rows, _ = parliament_tools.politician_speeches(c, politician="pierre-poilievre", query="justice")
+    assert rows and all(r["topic"] == "Oral Questions / Justice" for r in rows)
+    assert {r["date"] for r in rows} == {"2026-12-08"}
+    # Scan is bounded: the newest MAX_SITTINGS_SCANNED sitting numbers, gaps skipped.
+    sittings = [u for u in c.fetched if "/Content/House/" in u]
+    assert len(sittings) == parliament_tools.MAX_SITTINGS_SCANNED
+
+
+def test_since_stops_the_scan_at_older_sittings() -> None:
+    rows, _ = parliament_tools.politician_speeches(
+        FakeParliament(), politician="pierre-poilievre", query="justice", since="2026-12-09"
     )
-    assert scanned == 2
-    assert [r["said"] for r in rows] == ["Canadians cannot afford housing."]
-    assert rows[0]["topic"] == "Housing"
+    assert rows == []
+
+
+def test_a_short_byline_and_a_resumed_speech_still_count() -> None:
+    # 'Hon. Pierre Poilievre' (no office) on an intervention typed
+    # Interjection that is in fact his reply to a ministerial statement.
+    rows, _ = parliament_tools.politician_speeches(
+        FakeParliament(), politician="pierre-poilievre", since="2026-12-09", limit=15
+    )
+    assert any("national security more seriously" in r["said"] for r in rows)
+    assert any(r["topic"] == "Routine Proceedings / Sovereignty, Cybersecurity and AI" for r in rows)
+
+
+# ── tool contract ──
 
 
 def _ctx(client: FakeParliament) -> tuple[agent_tools.ToolContext, list[Any]]:
@@ -156,26 +223,53 @@ def _ctx(client: FakeParliament) -> tuple[agent_tools.ToolContext, list[Any]]:
         settings=Settings(),
         state=state,
         emit=events.append,
-        parliament=client,  # type: ignore[arg-type]
+        parliament=client,
     )
     return ctx, events
 
 
 def test_tool_records_refs_and_emits_source_data() -> None:
     ctx, events = _ctx(FakeParliament())
-    out = agent_tools.run_find_bills(ctx=ctx, args={"query": "affordability"})
-    assert out["rows"][0]["became_law"] is True
-    assert "https://openparliament.ca/bills/45-1/C-4/" in ctx.state.parliament_refs
+    out = agent_tools.run_find_bills(ctx=ctx, args={"query": "C-2"})
+    assert out["rows"][0]["sponsor"] == "Gary Anandasangaree"
+    assert f"{LI}/bill/45-1/c-2" in ctx.state.parliament_refs
     assert isinstance(events[0], agent_events.SourceData) and events[0].source == "parliament"
+    assert events[0].url.startswith("https://www.parl.ca/")
+    assert "openparliament" not in json.dumps(out)
 
 
-def test_a_name_instead_of_a_slug_is_a_fixable_error() -> None:
+def test_every_tool_cites_official_sites_only() -> None:
     ctx, _ = _ctx(FakeParliament())
-    with pytest.raises(agent_tools.InvalidToolArgsError, match="slug"):
-        agent_tools.run_parliament_votes(ctx=ctx, args={"politician": "Pierre Poilievre"})
+    outs = [
+        agent_tools.run_find_politician(ctx=ctx, args={"query": "Pierre Poilievre"}),
+        agent_tools.run_parliament_votes(ctx=ctx, args={"politician": "pierre-poilievre", "bill": "C-44"}),
+        agent_tools.run_politician_speeches(ctx=ctx, args={"politician": "Mark Carney", "limit": 2}),
+    ]
+    assert all(o["status"] == "ok" and o["rows"] for o in outs)
+    assert "openparliament" not in json.dumps(outs)
+    for url in ctx.state.parliament_refs:
+        assert url.startswith((f"{OC}/", f"{LI}/")), url
+
+
+def test_an_ambiguous_politician_is_a_fixable_error() -> None:
+    ctx, _ = _ctx(FakeParliament())
+    with pytest.raises(agent_tools.InvalidToolArgsError, match="more than one MP"):
+        agent_tools.run_parliament_votes(ctx=ctx, args={"politician": "Gill"})
 
 
 def test_outage_is_a_named_error() -> None:
     ctx, _ = _ctx(FakeParliament(fail=True))
-    out = agent_tools.run_parliament_votes(ctx=ctx, args={"bill": "C-4"})
+    out = agent_tools.run_parliament_votes(ctx=ctx, args={"bill": "45-1/C-4"})
     assert out["reason"] == "parliament_unavailable"
+    assert "openparliament" not in out["message"]
+
+
+def test_the_error_page_redirect_is_not_followed() -> None:
+    handler = _NoErrorPageRedirect()
+    req = urllib.request.Request(f"{LI}/bill/45-1/c-999/json")
+    assert (
+        handler.redirect_request(
+            req, None, 302, "Found", {}, "https://www.parl.ca/ErrorPage/Default.aspx?StatusCode=404"
+        )
+        is None
+    )

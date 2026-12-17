@@ -1,0 +1,96 @@
+# Ontario sources: Premier Doug Ford. Format: see ca.toml.
+
+[[source]]
+key = "on.tmh_premier"
+person = "doug-ford"
+category = "executive_expenses"
+publisher = "Treasury Board Secretariat (travel, meal and hospitality expenses disclosure)"
+url = "https://www.ontario.ca/page/travel-meal-and-hospitality-expenses"
+adapter = "ontario.tmh_expenses"
+names = ["FORD, DOUG"]
+name_note = "Only rows filed in the ministry 'Office of the Premier'."
+  [source.params]
+  first_year = 2018
+  ministry = "Office of the Premier"
+
+[[source]]
+key = "on.public_accounts_premier"
+person = "doug-ford"
+category = "executive_expenses"
+publisher = "Treasury Board Secretariat (Public Accounts, detailed schedule of payments)"
+url = "https://data.ontario.ca/dataset/public-accounts-detailed-schedule-of-payments"
+adapter = "ontario.public_accounts_premier"
+names = ["Hon. Doug Ford", "Hon Doug Ford"]
+name_note = "Only lines under the ministry 'Office Of The Premier'."
+  [source.params]
+  since_year = 2018
+  ministry = "Office Of The Premier"
+
+[[source]]
+key = "on.ola_member_expenses"
+person = "doug-ford"
+category = "member_expenses"
+publisher = "Legislative Assembly of Ontario (Individual Members' Expenditures)"
+url = "https://www.ola.org/en/members/expense-disclosure"
+status = "pending"
+reason = "Published only as an annual PDF (e.g. 2025-2026-individual-members-expenditures.pdf) whose table pages are rotated: layout text extraction returns nothing and plain extraction drops empty cells, so amounts cannot be tied to their columns reliably. The per-member HTML expense pages do not list Doug Ford (his travel row in 2025-26 shows no amounts). Ministerial travel is covered by the TMH disclosure."
+next_expected = "2027-06"
+
+[[source]]
+key = "on.public_accounts_contracts"
+person = "doug-ford"
+category = "contracts"
+publisher = "Treasury Board Secretariat (Public Accounts, detailed schedule of payments)"
+url = "https://data.ontario.ca/dataset/public-accounts-detailed-schedule-of-payments"
+adapter = "ontario.public_accounts_contracts"
+  [source.params]
+  since_year = 2018
+  ministries = ["Office Of The Premier", "Cabinet Office"]
+  categories = ["Other Payments"]
+  empty_reason = "No 'Other Payments' lines for the Premier's ministries in the Public Accounts files read."
+
+[[source]]
+key = "on.ola_votes"
+person = "doug-ford"
+category = "legislative"
+publisher = "Legislative Assembly of Ontario"
+url = "https://www.ola.org/en/members/all/doug-ford"
+adapter = "ontario.ola_votes"
+  [source.params]
+  member_slug = "doug-ford"
+  pause_s = 3
+  max_pages = 40
+
+[[source]]
+key = "on.ola_bills"
+person = "doug-ford"
+category = "legislative"
+publisher = "Legislative Assembly of Ontario"
+url = "https://www.ola.org/en/members/all/doug-ford"
+adapter = "ontario.ola_bills"
+names = ["Ford, Hon. Doug"]
+  [source.params]
+  member_slug = "doug-ford"
+  pause_s = 3
+  empty_reason = "The member page lists no bills introduced by Doug Ford in the current session."
+
+[[source]]
+key = "on.elections_contributions"
+person = "doug-ford"
+category = "contributions"
+publisher = "Elections Ontario (political finance, EFRS)"
+url = "https://finances.elections.on.ca/en/contributions"
+adapter = "ontario.elections_ontario_contributions"
+names = ["FORD, DOUG", "Ford, Doug"]
+
+[[source]]
+key = "on.oico_disclosures"
+person = "doug-ford"
+category = "ethics"
+publisher = "Office of the Integrity Commissioner of Ontario"
+url = "https://pds.oico.on.ca/Pages/Public/PublicDisclosures.aspx"
+adapter = "ontario.oico_disclosures"
+names = ["Doug Ford"]
+  [source.params]
+  first_year = 2018
+  ridings = ["Etobicoke North", "Leader of the Progressive Conservative Party of Ontario"]

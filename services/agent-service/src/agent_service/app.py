@@ -16,7 +16,7 @@ from semantic_enrich.providers.logging import configure_logging
 
 from agent_service.config import AgentServiceSettings
 from agent_service.deps import AppState, build_app_state
-from agent_service.routes import chat, corpus, datasets, health, sql
+from agent_service.routes import chat, corpus, datasets, health, politicians, sql
 
 _log = structlog.get_logger("agent_service.app")
 
@@ -81,6 +81,7 @@ def create_app(
     app.include_router(sql.router)
     app.include_router(datasets.router)
     app.include_router(corpus.router)
+    app.include_router(politicians.router)
 
     return app
 

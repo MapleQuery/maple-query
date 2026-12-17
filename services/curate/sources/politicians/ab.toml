@@ -1,0 +1,105 @@
+# Alberta: Premier Danielle Smith (premier since 2022-10-11).
+# Format: see ca.toml. Adapters: curate.core.politicians.adapters.alberta.
+
+[[source]]
+key = "ab.goa_expenses"
+person = "danielle-smith"
+category = "executive_expenses"
+publisher = "Government of Alberta (Travel and expense disclosure)"
+url = "https://www.alberta.ca/travel-expense-disclosure"
+adapter = "alberta.goa_expenses"
+names = ["Smith,Danielle"]
+name_note = "Name column exactly 'Smith,Danielle' AND Ministry = Executive Council (the premier's own rows)."
+  [source.params]
+  ministry = "Executive Council"
+  since = "2022-10-11"
+  office = "premier"
+
+[[source]]
+key = "ab.premier_office_monthly"
+person = "danielle-smith"
+category = "executive_expenses"
+publisher = "Government of Alberta (Open Alberta: Minister's office expenses - Office of the Premier)"
+url = "https://open.alberta.ca/dataset/ministers-office-expenses-office-of-the-premier"
+status = "pending"
+reason = "Monthly totals for the whole Premier's office (staff included), published as PDFs only; the premier's own transactions are already read from the expense disclosure CSV. Office totals not parsed in v1."
+
+[[source]]
+key = "ab.edr_quarterly"
+person = "danielle-smith"
+category = "member_expenses"
+publisher = "Legislative Assembly of Alberta (Member Expense Disclosure Reports)"
+url = "https://www.assembly.ab.ca/members/members-of-the-legislative-assembly/member-information?mid=0814&legl=31"
+adapter = "alberta.edr_quarterly"
+names = ["Danielle Smith", "MLA Danielle Smith"]
+name_note = "Report title line '<riding no.> - Brooks-Medicine Hat - [MLA] Danielle Smith'; reports are listed on her own member page (mid=0814)."
+  [source.params]
+  member_url = "https://www.assembly.ab.ca/members/members-of-the-legislative-assembly/member-information?mid=0814&legl=31"
+  since_fy_end = 2026
+
+[[source]]
+key = "ab.sole_source_executive_council"
+person = "danielle-smith"
+category = "contracts"
+publisher = "Government of Alberta (Sole-source contracts disclosure)"
+url = "https://sole-source.dataservices.alberta.ca/SoleSourceDataService.svc/"
+adapter = "alberta.sole_source"
+  [source.params]
+  department = "Executive Council"
+  since = "2022-10-11"
+  label = "Executive Council (the Premier's department)"
+
+[[source]]
+key = "ab.bill_status"
+person = "danielle-smith"
+category = "legislative"
+publisher = "Legislative Assembly of Alberta (Bill Status Report)"
+url = "https://www.assembly.ab.ca/assembly-business/bills/bill-status"
+adapter = "alberta.bill_status"
+names = ["Smith"]
+name_note = "The report prints sponsors by surname. Used only while the Assembly's member list shows exactly one Smith and it is Danielle (checked every run; otherwise the source goes stale)."
+  [source.params]
+  sessions = ["31-1", "31-2"]
+  members_url = "https://www.assembly.ab.ca/members/members-of-the-legislative-assembly"
+  surname = "Smith"
+  given_name = "Danielle"
+
+[[source]]
+key = "ab.recorded_divisions"
+person = "danielle-smith"
+category = "legislative"
+publisher = "Legislative Assembly of Alberta (Votes and Proceedings)"
+url = "https://www.assembly.ab.ca/assembly-business/assembly-records/votes-and-proceedings"
+status = "pending"
+reason = "Recorded divisions are only in the daily Votes and Proceedings PDFs (names by surname); no per-member vote list is published. Not parsed in v1."
+
+[[source]]
+key = "ab.leadership_contributions"
+person = "danielle-smith"
+category = "contributions"
+publisher = "Elections Alberta (Financial disclosure: leadership contests)"
+url = "https://efpublic.elections.ab.ca/efLCContestOFS.cfm?MID=LC_2022UCP&OFSFID=89&PARTYID=16"
+adapter = "alberta.leadership_contributions"
+names = ["DANIELLE SMITH"]
+  [source.params]
+  contest_pages = ["https://efpublic.elections.ab.ca/efLCContestOFS.cfm?MID=LC_2022UCP&OFSFID=89&PARTYID=16"]
+
+[[source]]
+key = "ab.candidate_contributions"
+person = "danielle-smith"
+category = "contributions"
+publisher = "Elections Alberta (Financial disclosure: candidates)"
+url = "https://efpublic.elections.ab.ca/efCandidatesPGE.cfm?MID=FC_2023&OFSFID=101&EDS=ALL"
+status = "pending"
+reason = "Candidate returns (2022 Brooks-Medicine Hat by-election, 2023 general election) sit behind a POST search form; a scripted request returned the empty form, and the bulk extract (efCXDataExtract) did the same. Not readable by script in v1."
+
+[[source]]
+key = "ab.ethics_disclosure"
+person = "danielle-smith"
+category = "ethics"
+publisher = "Office of the Ethics Commissioner of Alberta"
+url = "https://www.ethicscommissioner.ab.ca/disclosure/mla-public-disclosure/"
+adapter = "alberta.ethics_statements"
+names = ["Smith, Danielle"]
+  [source.params]
+  index_url = "https://www.ethicscommissioner.ab.ca/disclosure/mla-public-disclosure/"

@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trimmed from https://www.ourcommons.ca/Content/House/451/Debates/181/HAN181-E.XML (2026-12-16) -->
+<Hansard xml:lang="EN" id="13768526">
+  <ExtractedInformation>
+    <ExtractedItem Name="InstitutionDebate">House of Commons Debates</ExtractedItem>
+    <ExtractedItem Name="Volume">Volume 152</ExtractedItem>
+    <ExtractedItem Name="Number">No. 181</ExtractedItem>
+    <ExtractedItem Name="Session">1st SESSION</ExtractedItem>
+    <ExtractedItem Name="Parliament">45th PARLIAMENT</ExtractedItem>
+    <ExtractedItem Name="Date">Tuesday, December 8, 2026</ExtractedItem>
+    <ExtractedItem Name="SpeakerName">Speaker: The Honourable Francis Scarpaleggia</ExtractedItem>
+    <ExtractedItem Name="Institution">HOUSE OF COMMONS</ExtractedItem>
+    <ExtractedItem Name="Country">CANADA</ExtractedItem>
+    <ExtractedItem Name="TOCNote">(Table of Contents appears at back of this issue.)</ExtractedItem>
+    <ExtractedItem Name="HeaderTitle">COMMONS DEBATES</ExtractedItem>
+    <ExtractedItem Name="HeaderDate">December 8, 2026</ExtractedItem>
+    <ExtractedItem Name="MetaDocumentCategory">DEBATES</ExtractedItem>
+    <ExtractedItem Name="MetaTitle">No. 181</ExtractedItem>
+    <ExtractedItem Name="MetaTitleEn">No. 181</ExtractedItem>
+    <ExtractedItem Name="MetaTitleFr">N<Sup>o</Sup> 181</ExtractedItem>
+    <ExtractedItem Name="MetaVolumeNumber">Volume 152</ExtractedItem>
+    <ExtractedItem Name="MetaNumberNumber">181</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumDay">08</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumMonth">12</ExtractedItem>
+    <ExtractedItem Name="MetaDateNumYear">2026</ExtractedItem>
+    <ExtractedItem Name="MetaCreationTime">2026/12/08 10:00:00</ExtractedItem>
+    <ExtractedItem Name="InstitutionDebateFr">Débats de la Chambre des communes</ExtractedItem>
+    <ExtractedItem Name="InstitutionDebateEn">House of Commons Debates</ExtractedItem>
+    <ExtractedItem Name="MetaInstitution">House Of Commons</ExtractedItem>
+    <ExtractedItem Name="SessionNumber">1</ExtractedItem>
+    <ExtractedItem Name="ParliamentNumber">45</ExtractedItem>
+    <ExtractedItem Name="InCameraNote">
+    </ExtractedItem>
+  </ExtractedInformation>
+  <HansardBody>
+    <OrderOfBusiness id="13770554" Rubric="OralQuestionPeriod">
+      <OrderOfBusinessTitle>	Oral Questions</OrderOfBusinessTitle>
+      <SubjectOfBusiness id="13770559">
+        <FloorLanguage language="FR">[<I>Translation</I>]</FloorLanguage>
+        <SubjectOfBusinessTitle>Justice</SubjectOfBusinessTitle>
+        <SubjectOfBusinessContent>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13770557">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629735">Mr. Speaker, a 75-year-old woman was out walking her dog when she was attacked by a criminal.</ParaText>
+              <ParaText id="9629736">What is even worse than that?</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Fraser" id="13770561">
+            <PersonSpeaking>
+              <Affiliation DbId="318628" Type="96">Hon. Sean Fraser (Minister of Justice and Attorney General of Canada and Minister responsible for the Atlantic Canada Opportunities Agency, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629739"> Mr. Speaker, these are clearly very serious criminal offences. We have a strategy to fight crime. It includes measures to strengthen the bail system, harsher sentences, measures to protect victims and measures to address hate.</ParaText>
+              <ParaText id="9629740">Every time we have taken measures to protect our communities, the Conservative Party has voted against them. It is time to take serious action to protect Canadians. I hope that the Conservative Party will join us in doing that.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13770564">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629741">Mr. Speaker, it is not working. After 11 years of Liberal government, crime has risen by 55%. This year alone, home invasions in Toronto are up by 28%. This <Affiliation DbId="314774" Type="1">Prime Minister</Affiliation>'s Liberal government has introduced Bill <Document DbId="13813664" Type="3">C‑16</Document>, which removes mandatory prison sentences for home invasions involving a firearm. </ParaText>
+              <ParaText id="9629742">Will the Prime Minister reverse these Liberal laws, support our plan to put criminals in prison and allow Canadians to defend their homes?</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Fraser" id="13770566">
+            <PersonSpeaking>
+              <Affiliation DbId="318628" Type="96">Hon. Sean Fraser (Minister of Justice and Attorney General of Canada and Minister responsible for the Atlantic Canada Opportunities Agency, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629743">Mr. Speaker, the Conservative Party has an interesting version of events, but it simply does not reflect the facts. The national crime rate is lower today than it was over the past two years.</ParaText>
+              <ParaText id="9629744">That is why we are continuing to work closely with the police, the provinces and territories, and victims to ensure that we fully understand what measures the federal government can take to better protect our communities.</ParaText>
+            </Content>
+          </Intervention>
+          <FloorLanguage language="EN">[<I>English</I>]</FloorLanguage>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13770568">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629746">Mr. Speaker, a 75-year-old woman was out walking her dog and was attacked suddenly and mercilessly by a violent criminal. What is worse is that he was released early after he had already attacked four women with a billy club, sexually assaulted multiple children and continued violence against fellow inmates in prison. The Parole Board warned that he was a severe risk for reoffending and harming someone else. Surely he did. He attacked that woman because Liberal laws released him.</ParaText>
+              <ParaText id="9629747">What does the Liberal minister have to say to that 75-year-old woman?</ParaText>
+            </Content>
+          </Intervention>
+          <Timestamp Hr="14" Mn="20">(1420)</Timestamp>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Anandasangaree" id="13770571">
+            <PersonSpeaking>
+              <Affiliation DbId="318630" Type="4">Hon. Gary Anandasangaree (Minister of Public Safety, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629748">Mr. Speaker, these allegations are deeply troubling and my thoughts are with the individual. I thank the police for the rapid response.</ParaText>
+              <ParaText id="9629749">This individual had been released on statutory release, a form of release established by law after a federal offender has served the required portion of their sentence. This is different from discretionary parole. Following these allegations, the release was suspended and the individual is now back in custody facing new charges.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13770573">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629751">Mr. Speaker, I am sure the 75-year-old woman is not impressed with the minister's thoughts and prayers. What she wants is safety. He says that the criminal was released by statutory requirement under the law. That is exactly the problem. Liberal laws are releasing criminals who have committed multiple prior serious offences.</ParaText>
+              <ParaText id="9629752">If the law is the problem, why will the Liberals not do the obvious thing and change the law?</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Anandasangaree" id="13770576">
+            <PersonSpeaking>
+              <Affiliation DbId="318630" Type="4">Hon. Gary Anandasangaree (Minister of Public Safety, Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629753"> Mr. Speaker, that is exactly what we are doing. The government, since last year, has brought forward unprecedented changes to the Criminal Code, including changes to bail and sentencing, and including supports for victims. As we speak, we have Bill <Document DbId="13957880" Type="3">C-22</Document> going through the House, the most important piece of legislation that law enforcement from coast to coast to coast has been asking for, which would ensure they have additional tools to do their jobs more effectively.</ParaText>
+              <ParaText id="9629754">I urge the Leader of the Opposition to support the bill and to ensure its passage before we rise for Christmas.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13770578">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629755">Mr. Speaker, if their changes to the law had worked, then this repeat offender, who had beaten up four women with a billy club and sexually assaulted multiple children, would not have been released. </ParaText>
+              <ParaText id="9629756">The Liberal minister then asks about Bill <Document DbId="13957880" Type="3">C-22</Document>. It does not bring longer prison sentences for criminals. By the way, if it is not passing, it is because it is being held up by the Liberal-controlled Senate. Maybe the Liberals need to talk to themselves about the reason they cannot get anything done to fix their mess on crime. Better yet, why do they not pass Conservative laws to lock up and throw away the key on the worst criminals, just like this one?</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Sahota" id="13770581">
+            <PersonSpeaking>
+              <Affiliation DbId="318708" Type="5">Hon. Ruby Sahota (Secretary of State (Combatting Crime), Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629757"> Mr. Speaker, before things get to the Senate, they are debated and passed here in the House of Commons. The Conservative Party of Canada, when Bill <Document DbId="13957880" Type="3">C-22</Document> was first introduced as Bill <Document DbId="13543613" Type="3">C-2</Document>, held the bill up for over a year. This is the bill the chief of Peel Regional Police said would stop people from “pulling a trigger on a firearm on a day-to-day basis.” </ParaText>
+              <ParaText id="9629758">By the same token, it will help law enforcement intervene, stop violent home invasions and other crimes before they take place. These are the types of actions that will—</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Debate" ToC="No" ToCText="The Speaker" id="13770582">
+            <PersonSpeaking>
+              <Affiliation DbId="319011" Type="15">The Speaker</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629759"> The hon. Leader of the Opposition.</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Question" ToC="Yes" ToCText="Poilievre" id="13770583">
+            <PersonSpeaking>
+              <Affiliation DbId="322132" Type="9">Hon. Pierre Poilievre (Leader of the Opposition, CPC)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629760">Mr. Speaker, apparently the Liberal-controlled Senate does not agree, because that is where the bill is and that is where it is languishing. </ParaText>
+              <ParaText id="9629761">Let us talk about their other bills. They brought in Bill <Document DbId="13813664" Type="3">C-16</Document>, which allows judges to ignore mandatory prison sentences for almost every serious crime, including home invasions with a gun. That is a Liberal bill, under the Liberal <Affiliation DbId="314774" Type="1">Prime Minister</Affiliation>, that makes the Criminal Code even more Liberal than it was under Justin Trudeau. Why do they not stop the act, pass the Conservative plan to scrap Liberal bail and allow Canadians to protect their own homes?</ParaText>
+            </Content>
+          </Intervention>
+          <Intervention Type="Answer" ToC="Yes" ToCText="Sahota" id="13770586">
+            <PersonSpeaking>
+              <Affiliation DbId="318708" Type="5">Hon. Ruby Sahota (Secretary of State (Combatting Crime), Lib.)</Affiliation>: </PersonSpeaking>
+            <Content>
+              <ParaText id="9629762">Mr. Speaker, despite the information that the <Affiliation DbId="322132" Type="9">Leader of the Opposition</Affiliation> is trying to spread, Bill <Document DbId="13813664" Type="3">C-16</Document> actually reinstates minimum penalties in the Criminal Code of Canada. </ParaText>
+              <ParaText id="9629763">What the Conservatives did when they were in power is introduce new mandatory minimum penalties that then got overturned. </ParaText>
+            </Content>
+          </Intervention>
+        </SubjectOfBusinessContent>
+      </SubjectOfBusiness>
+    </OrderOfBusiness>
+  </HansardBody>
+</Hansard>

@@ -172,6 +172,20 @@ user just read, at no second cost.
   is never written back to the enriched column table, so this browsing
   surface always shows the generated names.
 
+### /politicians · leader profiles
+- `/politicians` lists the Prime Minister and the 13 premiers (`GET /politicians`),
+  one card each with a status chip per category (published / not published /
+  site blocks access / not machine-readable yet / last good copy).
+- `/politicians/[slug]` (`GET /politicians/{slug}`) shows offices held, then one
+  section per category: each source with its status and reason, totals per
+  record type and office (cumulative rows never summed), and the newest records
+  with a link to the government file each came from.
+- Data is the curated profile tables, read through the same functions as the
+  agent's `politician_profile` tool. Design:
+  [politician profiles](../design/politician-profiles.md). Labels and status
+  styles live in `lib/politicians.ts`; the relay allows `politicians` and
+  `politicians/<slug>` only.
+
 ---
 
 ## Prose formatting

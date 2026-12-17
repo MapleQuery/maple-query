@@ -1,0 +1,106 @@
+# Federal sources: Prime Minister Mark Carney.
+# Format (all jurisdiction files): one [[source]] per source.
+#   key        unique, "<jur>.<name>"; never reuse a key for a different source
+#   person     roster slug
+#   category   executive_expenses | member_expenses | contracts | legislative | contributions | ethics
+#   publisher  government body that publishes it
+#   url        government page a reader can visit to check
+#   adapter    "<module>.<function>" in curate.core.politicians.adapters (active sources)
+#   status     omitted (= active) | not_published | blocked | pending; non-active needs `reason`
+#   names      exact spellings this source uses for the person (matching is exact, never fuzzy)
+#   [source.params] adapter-specific
+
+[[source]]
+key = "ca.tbs_travel"
+person = "mark-carney"
+category = "executive_expenses"
+publisher = "Privy Council Office (Treasury Board proactive disclosure)"
+url = "https://open.canada.ca/data/en/dataset/009f9a49-c2d9-4d29-a6d4-1a228da335ce"
+adapter = "federal.tbs_travel"
+names = ["Carney, Right Honourable Mark"]
+  [source.params]
+  owner_org = "pco-bcp"
+  office = "prime_minister"
+
+[[source]]
+key = "ca.tbs_hospitality"
+person = "mark-carney"
+category = "executive_expenses"
+publisher = "Privy Council Office (Treasury Board proactive disclosure)"
+url = "https://open.canada.ca/data/en/dataset/b9f51ef4-4605-4ef2-8231-62a2edda1b54"
+adapter = "federal.tbs_hospitality"
+names = ["Carney, Right Honourable Mark"]
+  [source.params]
+  owner_org = "pco-bcp"
+  office = "prime_minister"
+
+[[source]]
+key = "ca.house_member_expenses"
+person = "mark-carney"
+category = "member_expenses"
+publisher = "House of Commons (Members' Expenditures Reports)"
+url = "https://www.ourcommons.ca/ProactiveDisclosure/en/members"
+adapter = "federal.house_member_expenses"
+names = ["Carney, Right Hon. Mark", "Carney, Mark"]
+  [source.params]
+  since = "2025-04-01"
+
+[[source]]
+key = "ca.pco_contracts"
+person = "mark-carney"
+category = "contracts"
+publisher = "Privy Council Office (Proactive Publication - Contracts over $10,000)"
+url = "https://open.canada.ca/data/en/dataset/d8f85d91-7dec-4fd1-8055-483b77225d8b"
+adapter = "federal.department_contracts"
+  [source.params]
+  owner_org = "pco-bcp"
+  since = "2025-03-14"
+  label = "Privy Council Office (the Prime Minister's department; the PMO's contracts are reported by PCO)"
+
+[[source]]
+key = "ca.house_votes"
+person = "mark-carney"
+category = "legislative"
+publisher = "House of Commons"
+url = "https://www.ourcommons.ca/members/en/mark-carney(28286)/votes"
+adapter = "federal.house_votes"
+  [source.params]
+  person_id = "28286"
+  member_slug = "mark-carney"
+
+[[source]]
+key = "ca.legisinfo_bills"
+person = "mark-carney"
+category = "legislative"
+publisher = "Library of Parliament (LEGISinfo)"
+url = "https://www.parl.ca/legisinfo/en/bills"
+adapter = "federal.legisinfo_bills"
+  [source.params]
+  person_id = 28286
+  sessions = ["45-1"]
+  empty_reason = "LEGISinfo lists no bills sponsored by Mark Carney in the 45th Parliament (government bills are sponsored by the responsible minister)."
+
+[[source]]
+key = "ca.elections_contributions"
+person = "mark-carney"
+category = "contributions"
+publisher = "Elections Canada"
+url = "https://www.elections.ca/content.aspx?section=fin&dir=oda&document=index&lang=e"
+adapter = "federal.elections_canada_contributions"
+names = ["Carney, Mark", "Carney, Mark Joseph"]
+  [source.params]
+  # The full file (all returns as filed, incl. leadership contestants);
+  # od_cntrbtn_audt_e.zip holds audited returns only.
+  url = "https://www.elections.ca/fin/oda/od_cntrbtn_de_e.zip"
+
+[[source]]
+key = "ca.ethics_registry"
+person = "mark-carney"
+category = "ethics"
+publisher = "Office of the Conflict of Interest and Ethics Commissioner"
+url = "https://www.ethicscanada.ca/en/public-registry?q=Mark%20Carney"
+adapter = "federal.ethics_registry"
+names = ["Mark Carney"]
+  [source.params]
+  query = "Mark Carney"
+  max_pages = 40

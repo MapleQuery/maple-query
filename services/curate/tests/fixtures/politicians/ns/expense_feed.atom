@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:html="http://www.w3.org/1999/xhtml" xml:lang="en">
+	<id>https://notices.novascotia.ca/feeds/expense-reporting.atom</id>
+	<title>ECO expense reporting</title>
+	<author>
+		<name>Province of Nova Scotia</name>
+		<uri>https://novascotia.ca/</uri>
+	</author>
+	<logo>https://novascotia.ca/clf/saltire/img/nsvip-en.svg</logo>
+	<link rel="self" href="https://notices.novascotia.ca/feeds/expense-reporting.atom"/>
+	<generator>drupal-expense-reporting-to-atom.xslt</generator>
+	<updated>2026-12-02T10:38:50-04:00</updated>
+	<!--460 entries-->
+	<entry>
+		<id>https://notices.novascotia.ca/node/6215</id>
+		<title>2022-2023 Expenses: Honourable Tim Houston</title>
+		<summary>Intergovernmental Affairs |  - </summary>
+		<category term="m" label="Ministers"/>
+		<published>2025-08-22T21:29:31-03:00</published>
+		<updated>2025-08-22T21:29:31-03:00</updated>
+		<link rel="alternate" type="application/pdf" length="188959" href="https://notices.novascotia.ca/files/expense-reports/2022-2023/er-m-honourable-tim-houston-intergovernmental-affairs-2022-2023.pdf"/>
+		<link rel="enclosure" type="application/pdf" length="188959" href="https://notices.novascotia.ca/files/expense-reports/2022-2023/er-m-honourable-tim-houston-intergovernmental-affairs-2022-2023.pdf"/>
+	</entry>
+<entry>
+		<id>https://notices.novascotia.ca/node/8409</id>
+		<title>2026-2027 Expenses: Honourable Colton Leblanc</title>
+		<summary>Acadian Affairs and Francophonie |  - </summary>
+		<category term="m" label="Ministers"/>
+		<published>2026-08-04T16:38:41-03:00</published>
+		<updated>2026-12-01T15:58:17-04:00</updated>
+		<link rel="alternate" type="application/pdf" length="214268" href="https://notices.novascotia.ca/files/expense-reports/2026-2027/er-m-honourable-colton-leblanc-acadian-affairs-and-francophonie-2026-2027.pdf"/>
+		<link rel="enclosure" type="application/pdf" length="214268" href="https://notices.novascotia.ca/files/expense-reports/2026-2027/er-m-honourable-colton-leblanc-acadian-affairs-and-francophonie-2026-2027.pdf"/>
+	</entry>
+<entry>
+		<id>https://notices.novascotia.ca/node/8409</id>
+		<title>2026-2027 Expenses: Honourable Tim Houstonn</title>
+		<summary>Acadian Affairs and Francophonie |  - </summary>
+		<category term="m" label="Ministers"/>
+		<published>2026-08-04T16:38:41-03:00</published>
+		<updated>2026-12-01T15:58:17-04:00</updated>
+		<link rel="alternate" type="application/pdf" length="214268" href="https://notices.novascotia.ca/files/expense-reports/2026-2027/er-m-honourable-colton-leblanc-acadian-affairs-and-francophonie-2026-2027.pdf"/>
+		<link rel="enclosure" type="application/pdf" length="214268" href="https://notices.novascotia.ca/files/expense-reports/2026-2027/er-m-honourable-colton-leblanc-acadian-affairs-and-francophonie-2026-2027.pdf"/>
+	</entry>
+</feed>

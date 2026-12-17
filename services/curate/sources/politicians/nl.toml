@@ -1,0 +1,70 @@
+# Newfoundland and Labrador sources: Premier Tony Wakeham (PC).
+# Format: see ca.toml.
+
+[[source]]
+key = "nl.executive_expense_claims"
+person = "tony-wakeham"
+category = "executive_expenses"
+publisher = "Executive Council (Ministerial expense claims)"
+url = "https://www.gov.nl.ca/exec/cabinet/expenseclaims/"
+adapter = "newfoundland_labrador.executive_expense_claims"
+names = ["Honourable Tony Wakeham"]
+  [source.params]
+  index_url = "https://www.gov.nl.ca/exec/cabinet/expenseclaims/"
+  since = "2025-10-29"
+
+[[source]]
+key = "nl.house_member_expenses"
+person = "tony-wakeham"
+category = "member_expenses"
+publisher = "House of Assembly (Member Accountability and Disclosure Reports)"
+url = "https://www.assembly.nl.ca/Members/Expenses/WakehamTonyExp.aspx"
+adapter = "newfoundland_labrador.house_member_expenses"
+names = ["Wakeham, Tony"]
+  [source.params]
+  since_fy = "2023-24"
+
+[[source]]
+key = "nl.exec_council_contracts"
+person = "tony-wakeham"
+category = "contracts"
+publisher = "Public Procurement Agency (Contract awards reports)"
+url = "https://www.gov.nl.ca/ppa/tenders/awarded/"
+adapter = "newfoundland_labrador.procurement_awards"
+  [source.params]
+  index_url = "https://www.gov.nl.ca/ppa/tenders/awarded/"
+  public_body = "Executive Council"
+  since = "2025-10-29"
+  empty_reason = "No Executive Council awards in the contract awards reports listed on the PPA page (open-call awards for departments are posted on MERX, which is not a government host)."
+
+[[source]]
+key = "nl.bills"
+person = "tony-wakeham"
+category = "legislative"
+publisher = "House of Assembly (Bills, 51st General Assembly)"
+url = "https://www.assembly.nl.ca/HouseBusiness/Bills/ga51session1/"
+adapter = "newfoundland_labrador.bills"
+names = ["TONY WAKEHAM"]
+  [source.params]
+  sessions = ["ga51session1"]
+  empty_reason = "Tony Wakeham sponsored no bills in the 51st General Assembly, 1st session (government bills are sponsored by the responsible minister). Recorded votes are only in the Journals."
+
+[[source]]
+key = "nl.candidate_contributions"
+person = "tony-wakeham"
+category = "contributions"
+publisher = "Elections Newfoundland and Labrador (2025 general election candidate reports)"
+url = "https://www.elections.gov.nl.ca/resources/gereports/"
+adapter = "newfoundland_labrador.candidate_contributions"
+names = ["Wakeham, Tony"]
+  [source.params]
+  index_url = "https://www.elections.gov.nl.ca/resources/gereports/"
+
+[[source]]
+key = "nl.legislative_standards"
+person = "tony-wakeham"
+category = "ethics"
+publisher = "Commissioner for Legislative Standards"
+url = "https://www.legislativestandardscomm.gov.nl.ca/reports.html"
+status = "not_published"
+reason = "Members' disclosure statements are not published online; the Commissioner posts only annual and investigation reports, and none read (through the 2024 annual report) names Tony Wakeham."

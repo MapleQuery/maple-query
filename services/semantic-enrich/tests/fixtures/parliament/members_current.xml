@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Trimmed from https://www.ourcommons.ca/Members/en/search/xml (2026-12-16) -->
+<ArrayOfMemberOfParliament xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <MemberOfParliament>
+    <PersonId>89156</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Ziad</PersonOfficialFirstName>
+    <PersonOfficialLastName>Aboultaif</PersonOfficialLastName>
+    <ConstituencyName>Edmonton Manning</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Alberta</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>28286</PersonId>
+    <PersonShortHonorific>Right Hon.</PersonShortHonorific>
+    <PersonOfficialFirstName>Mark</PersonOfficialFirstName>
+    <PersonOfficialLastName>Carney</PersonOfficialLastName>
+    <ConstituencyName>Nepean</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Liberal</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>123418</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Amanpreet</PersonOfficialFirstName>
+    <PersonOfficialLastName>Gill</PersonOfficialLastName>
+    <ConstituencyName>Calgary Skyview</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Alberta</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>122825</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Amarjeet</PersonOfficialFirstName>
+    <PersonOfficialLastName>Gill</PersonOfficialLastName>
+    <ConstituencyName>Brampton West</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>123401</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Dalwinder</PersonOfficialFirstName>
+    <PersonOfficialLastName>Gill</PersonOfficialLastName>
+    <ConstituencyName>Calgary McKnight</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Alberta</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>123272</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Harb</PersonOfficialFirstName>
+    <PersonOfficialLastName>Gill</PersonOfficialLastName>
+    <ConstituencyName>Windsor West</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>88538</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Marilène</PersonOfficialFirstName>
+    <PersonOfficialLastName>Gill</PersonOfficialLastName>
+    <ConstituencyName>Côte-Nord—Kawawachikamach—Nitassinan</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Quebec</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Bloc Québécois</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>123517</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Sukhman</PersonOfficialFirstName>
+    <PersonOfficialLastName>Gill</PersonOfficialLastName>
+    <ConstituencyName>Abbotsford—South Langley</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>British Columbia</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>25524</PersonId>
+    <PersonShortHonorific>Hon.</PersonShortHonorific>
+    <PersonOfficialFirstName>Pierre</PersonOfficialFirstName>
+    <PersonOfficialLastName>Poilievre</PersonOfficialLastName>
+    <ConstituencyName>Battle River—Crowfoot</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Alberta</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-08-18T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+  <MemberOfParliament>
+    <PersonId>105191</PersonId>
+    <PersonShortHonorific />
+    <PersonOfficialFirstName>Anna</PersonOfficialFirstName>
+    <PersonOfficialLastName>Roberts</PersonOfficialLastName>
+    <ConstituencyName>King—Vaughan</ConstituencyName>
+    <ConstituencyProvinceTerritoryName>Ontario</ConstituencyProvinceTerritoryName>
+    <CaucusShortName>Conservative</CaucusShortName>
+    <FromDateTime>2025-04-28T00:00:00</FromDateTime>
+    <ToDateTime xsi:nil="true" />
+  </MemberOfParliament>
+</ArrayOfMemberOfParliament>

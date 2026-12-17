@@ -1,0 +1,73 @@
+# Nunavut sources: Premier John Main (consensus government, no parties).
+# Format: see ca.toml. Everything is a tabled-document PDF on assembly.nu.ca;
+# the GN site (gov.nu.ca) is behind a bot wall and there is no open data portal.
+# `sessions` are the Assembly's tabled-document filter ids:
+# 215 = 7th Assembly 2nd Session, 214 = 7th 1st, 210 = 6th 2nd.
+
+[[source]]
+key = "nu.ministerial_benefits"
+person = "john-main"
+category = "executive_expenses"
+publisher = "Premier of Nunavut (Report respecting benefits paid to Ministers, LAECA s.36, tabled)"
+url = "https://assembly.nu.ca/tabled-documents"
+adapter = "nunavut.ministerial_benefits"
+names = ["John Main"]
+name_note = "Rows read 'Hon. John Main'."
+  [source.params]
+  sessions = ["215", "214", "210"]
+  title_pattern = "Ministerial\\s*Benefits\\s*Report"
+
+[[source]]
+key = "nu.mla_indemnity_report"
+person = "john-main"
+category = "member_expenses"
+publisher = "Legislative Assembly of Nunavut (Members' Expenditures Report, tabled annually)"
+url = "https://assembly.nu.ca/tabled-documents"
+adapter = "nunavut.mla_indemnity"
+names = ["Main, John"]
+  [source.params]
+  sessions = ["215", "214", "210"]
+  title_pattern = "MLA[\\s_-]*Indemnity[\\s_-]*Report"
+  since_fy = "2022-23"
+
+[[source]]
+key = "nu.eia_contracts"
+person = "john-main"
+category = "contracts"
+publisher = "Government of Nunavut (Contract Activity Report, tabled)"
+url = "https://assembly.nu.ca/tabled-documents"
+status = "pending"
+reason = "The GN-wide Contract and Procurement Activity Reports tabled so far run only to 2022-23 (TD-377/378-6(2)), before John Main became premier; gov.nu.ca, where Community and Government Services posts them, answers scripts with a bot wall. Executive and Intergovernmental Affairs contracts for his premiership will be in the 2025-26 report once tabled."
+next_expected = "2027"
+
+[[source]]
+key = "nu.tabled_documents"
+person = "john-main"
+category = "legislative"
+publisher = "Legislative Assembly of Nunavut"
+url = "https://assembly.nu.ca/tabled-documents"
+adapter = "nunavut.tabled_documents"
+names = ["John Main"]
+name_note = "The list gives the originator's surname ('Main'); used only when the current members page has exactly one member with that surname and it is John Main."
+  [source.params]
+  sessions = ["215", "214"]
+  originator = "Main"
+  empty_reason = "John Main tabled no documents in the 7th Assembly sessions read. Consensus government: bills carry no sponsor field and votes are recorded only in Hansard PDFs."
+
+[[source]]
+key = "nu.election_return"
+person = "john-main"
+category = "contributions"
+publisher = "Elections Nunavut (2025 candidate financial returns)"
+url = "https://www.elections.nu.ca/en/documents/18"
+status = "pending"
+reason = "John Main's 2025 candidate return (Arviat North-Whale Cove) is posted only as a scanned image PDF with no text layer; OCR is not in v1."
+
+[[source]]
+key = "nu.integrity_commissioner"
+person = "john-main"
+category = "ethics"
+publisher = "Integrity Commissioner of Nunavut"
+url = "https://assembly.nu.ca/tabled-documents"
+status = "not_published"
+reason = "Members' public disclosure statements are filed with the Clerk for inspection and are not posted online; the Commissioner's tabled annual reports (latest 2025-26, TD-048-7(2)) name no member."

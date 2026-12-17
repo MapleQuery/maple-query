@@ -1,0 +1,89 @@
+# Saskatchewan: Premier Scott Moe (premier since 2018-02-02).
+# Format: see ca.toml. Adapters: curate.core.politicians.adapters.saskatchewan.
+
+[[source]]
+key = "sk.out_of_province_travel"
+person = "scott-moe"
+category = "executive_expenses"
+publisher = "Government of Saskatchewan (Executive Council: out-of-province ministerial travel)"
+url = "https://www.saskatchewan.ca/government/budget-planning-and-reporting/public-disclosure-of-ministerial-travel-and-expenses/public-disclosure-of-out-of-province-ministerial-travel-and-expenses"
+adapter = "saskatchewan.out_of_province_travel"
+names = ["Hon. Scott Moe, Premier"]
+  [source.params]
+  page_url = "https://www.saskatchewan.ca/government/budget-planning-and-reporting/public-disclosure-of-ministerial-travel-and-expenses/public-disclosure-of-out-of-province-ministerial-travel-and-expenses"
+  office = "premier"
+
+[[source]]
+key = "sk.in_province_travel"
+person = "scott-moe"
+category = "executive_expenses"
+publisher = "Government of Saskatchewan (Executive Council: in-province ministerial travel)"
+url = "https://www.saskatchewan.ca/government/budget-planning-and-reporting/public-disclosure-of-ministerial-travel-and-expenses/public-disclosure-of-in-province-ministerial-travel-and-expenses"
+adapter = "saskatchewan.in_province_travel"
+names = ["Hon. Scott Moe, Premier", "Premier Scott Moe"]
+name_note = "Table row 'Hon. Scott Moe, Premier'; each PDF page's Minister field 'Premier Scott Moe' is re-checked."
+  [source.params]
+  page_url = "https://www.saskatchewan.ca/government/budget-planning-and-reporting/public-disclosure-of-ministerial-travel-and-expenses/public-disclosure-of-in-province-ministerial-travel-and-expenses"
+  office = "premier"
+
+[[source]]
+key = "sk.accountability_reports"
+person = "scott-moe"
+category = "member_expenses"
+publisher = "Legislative Assembly of Saskatchewan (Members' Accountability and Disclosure Reports)"
+url = "https://www.legassembly.sk.ca/mlas/mla-disclosure-statements/"
+adapter = "saskatchewan.accountability_reports"
+names = ["Scott Moe", "Moe, Scott"]
+name_note = "Index row 'Scott Moe'; the report's own header 'Moe, Scott' is re-checked."
+  [source.params]
+  index_url = "https://www.legassembly.sk.ca/mlas/mla-disclosure-statements/"
+  since_fy = "2022-23"
+
+[[source]]
+key = "sk.executive_council_contracts"
+person = "scott-moe"
+category = "contracts"
+publisher = "Government of Saskatchewan (SaskTenders; Public Accounts)"
+url = "https://www.saskatchewan.ca/government/budget-planning-and-reporting/public-accounts"
+status = "not_published"
+reason = "Saskatchewan publishes no contract disclosure for Executive Council or the Premier's office. SaskTenders lists open tenders (no Executive Council entries, no export); Public Accounts Volume 2 lists payees over $50,000 by ministry as an annual PDF, which is payments, not contracts."
+
+[[source]]
+key = "sk.progress_of_bills"
+person = "scott-moe"
+category = "legislative"
+publisher = "Legislative Assembly of Saskatchewan (Progress of Bills)"
+url = "https://www.legassembly.sk.ca/legislative-business/bills/"
+adapter = "saskatchewan.progress_of_bills"
+names = ["Moe, Scott"]
+  [source.params]
+  bills_page = "https://www.legassembly.sk.ca/legislative-business/bills/"
+  since_year = 2011
+  empty_reason = "Scott Moe is not the sponsor of any bill in the Progress of Bills reports linked from the Assembly's bills page (government bills are sponsored by the responsible minister)."
+
+[[source]]
+key = "sk.recorded_divisions"
+person = "scott-moe"
+category = "legislative"
+publisher = "Legislative Assembly of Saskatchewan (Minutes / Votes and Proceedings)"
+url = "https://www.legassembly.sk.ca/legislative-business/"
+status = "pending"
+reason = "Recorded divisions appear only in daily Minutes PDFs (one URL per sitting date, no index API). Not parsed in v1."
+
+[[source]]
+key = "sk.candidate_return"
+person = "scott-moe"
+category = "contributions"
+publisher = "Elections Saskatchewan (2024 general election candidate returns)"
+url = "https://www.elections.sk.ca/reports-data/candidate-political-party-finances/candidate-party-returns-ge/2024-general-election/"
+status = "pending"
+reason = "Scott Moe's 2024 candidate return (E412, Rosthern-Shellbrook) is a scanned PDF with no text layer; OCR not in v1. The contribution search tool is an embedded Power BI report (not scriptable); the per-party CSVs of contributions over $250 are party-level, not his."
+
+[[source]]
+key = "sk.coi_disclosure"
+person = "scott-moe"
+category = "ethics"
+publisher = "Conflict of Interest Commissioner of Saskatchewan (statements hosted by the Legislative Assembly)"
+url = "https://www.legassembly.sk.ca/mlas/mla-disclosure-statements/"
+status = "pending"
+reason = "Public disclosure statements (2022-2025) are scanned images with no text layer; OCR not in v1."

@@ -327,3 +327,113 @@ export interface SqlRunResponse {
   elapsed_ms: number | null;
   truncated?: boolean;
 }
+
+// ── Politician profiles (agent-service /politicians) ──
+// Plain interfaces: these are REST payloads, not stream events, so they
+// are not zod-validated (same as the /datasets payloads above).
+
+export type CoverageStatus =
+  | "ingested"
+  | "stale"
+  | "error"
+  | "not_published"
+  | "blocked"
+  | "pending";
+
+export interface PoliticianCard {
+  slug: string;
+  display_name: string;
+  current_title: string;
+  jurisdiction: string;
+  jurisdiction_name: string;
+  level: string;
+  party: string | null;
+  in_office_since: string | null;
+  records: number;
+  categories: Record<string, { status: CoverageStatus; records: number }>;
+}
+
+export interface PoliticiansResponse {
+  politicians: PoliticianCard[];
+  categories: Record<string, string>;
+}
+
+export interface ProfileSource {
+  source_key: string;
+  publisher: string;
+  status: CoverageStatus;
+  status_meaning: string;
+  reason: string | null;
+  url: string;
+  records: number | null;
+  earliest_date: string | null;
+  latest_date: string | null;
+  next_expected: string | null;
+}
+
+export interface ProfileCategory {
+  label: string;
+  status: CoverageStatus;
+  records: number;
+  latest_date: string | null;
+  sources: ProfileSource[];
+}
+
+export interface ProfileRecord {
+  category: string;
+  record_type: string;
+  office: string | null;
+  event_date: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  fiscal_year: string | null;
+  amount_cad: string | null;
+  is_cumulative: boolean;
+  title: string;
+  counterparty: string | null;
+  location: string | null;
+  details: string | null;
+  source_publisher: string;
+  source_url: string;
+  source_key: string;
+}
+
+export interface ProfileTotal {
+  category: string;
+  record_type: string;
+  office: string | null;
+  records: number;
+  summed_records: number;
+  total_cad: string | null;
+  cumulative_records: number;
+  first_date: string | null;
+  last_date: string | null;
+}
+
+export interface PoliticianProfile {
+  person: {
+    slug: string;
+    display_name: string;
+    current_title: string;
+    jurisdiction_name: string;
+    party: string | null;
+    in_office_since: string | null;
+    official_profile_url: string;
+    notes: string | null;
+  };
+  terms: {
+    term_id: string;
+    office: string;
+    title: string;
+    start_date: string;
+    end_date: string | null;
+    party: string | null;
+    district: string | null;
+    source_url: string;
+  }[];
+  categories: Record<string, ProfileCategory>;
+  category_labels: Record<string, string>;
+  status_meaning: Record<string, string>;
+  totals: ProfileTotal[];
+  records: Record<string, ProfileRecord[]>;
+}

@@ -1,0 +1,62 @@
+[
+ {
+  "billId": 2404,
+  "billNumber": 1,
+  "title": "An Act to Ensure the Supremacy of Parliament",
+  "committeeReading": null,
+  "reportReading": null,
+  "royalAssent": null,
+  "chapterNumber": null,
+  "titleChanged": false,
+  "reinstated": false,
+  "ruledOutOfOrder": false,
+  "billTypeId": 1,
+  "thirdReading": null,
+  "secondReading": null,
+  "firstReading": "2026-02-12",
+  "memberId": 72,
+  "amendedReading": null,
+  "memberAlias": "Niki Sharma",
+  "files": {
+   "nodes": [
+    {
+     "readingTypeName": "1st Reading",
+     "readingTypeId": 1,
+     "readingDate": "2026-02-12",
+     "fileName": "gov01-1.htm",
+     "path": "/ldp/43rd2nd/1st_read/gov01-1.htm"
+    }
+   ]
+  }
+ },
+ {
+  "billId": 2473,
+  "billNumber": 247,
+  "title": "Crown Land and Financial Transparency Act",
+  "committeeReading": null,
+  "reportReading": null,
+  "royalAssent": null,
+  "chapterNumber": null,
+  "titleChanged": false,
+  "reinstated": false,
+  "ruledOutOfOrder": false,
+  "billTypeId": 2,
+  "thirdReading": null,
+  "secondReading": null,
+  "firstReading": "2026-05-26",
+  "memberId": 27,
+  "amendedReading": null,
+  "memberAlias": "Lorne Doerkson",
+  "files": {
+   "nodes": [
+    {
+     "readingTypeName": "1st Reading",
+     "readingTypeId": 1,
+     "readingDate": "2026-05-26",
+     "fileName": "m247-1.htm",
+     "path": "/ldp/43rd2nd/1st_read/m247-1.htm"
+    }
+   ]
+  }
+ }
+]

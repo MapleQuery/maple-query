@@ -612,7 +612,8 @@ _FIND_POLITICIAN: dict[str, Any] = {
 _PARLIAMENT_VOTES: dict[str, Any] = {
     "name": "parliament_votes",
     "description": (
-        "Recorded House of Commons votes. With `politician` (a slug): how "
+        "Recorded House of Commons votes. With `politician` (a name or "
+        "the slug from find_politician): how "
         "that MP voted (their_ballot), newest first. With `bill` (C-4, "
         "S-209 or 45-1/C-4): every vote on the bill with result and a "
         "per-party breakdown; with both, that MP's ballot on each. "
@@ -655,8 +656,10 @@ _POLITICIAN_SPEECHES: dict[str, Any] = {
     "name": "politician_speeches",
     "description": (
         "What an MP said in the House (Hansard), newest first: excerpts "
-        "with date, debate topic and link. `query` keeps speeches about a "
-        "subject (scans their last 300); `since` is an ISO date."
+        "with date, debate topic and link, from the last 8 sitting days "
+        "of Hansard only (older debates: fetch_gov_document on "
+        "ourcommons.ca). `query` keeps speeches about a subject; `since` "
+        "is an ISO date."
     ),
     "parameters": {
         "type": "object",
@@ -796,7 +799,7 @@ class LoopState:
     statcan_tables: dict[str, str] = field(default_factory=dict)
     # open.canada.ca DataStore resources read live: resource_id → title.
     opencanada_tables: dict[str, str] = field(default_factory=dict)
-    # Parliament records cited this turn: openparliament.ca URL → label.
+    # Parliament records cited this turn: ourcommons.ca / parl.ca URL → label.
     parliament_refs: dict[str, str] = field(default_factory=dict)
     # ── best-effort research (2026-12) ──
     # Every http(s) URL any tool returned this turn. The answer
@@ -830,7 +833,7 @@ class ToolContext:
     statcan: StatCanClient | None = None
     # Live open.canada.ca client; None = the process-wide default.
     opencanada: OpenCanadaClient | None = None
-    # Live openparliament.ca client; None = the process-wide default.
+    # Live House of Commons / LEGISinfo client; None = the process-wide default.
     parliament: ParliamentClient | None = None
 
 
@@ -1979,7 +1982,7 @@ def _parliament_result(
             source="parliament",
             table_id=tool,
             title=label,
-            url="https://openparliament.ca",
+            url="https://www.parl.ca/legisinfo/en" if tool == "find_bills" else "https://www.ourcommons.ca",
             request={k: v for k, v in args.items() if v not in (None, "")},
             row_count=len(rows),
             rows=[{k: v for k, v in r.items() if k != "url"} for r in rows][:200],
@@ -1989,7 +1992,10 @@ def _parliament_result(
         "status": "ok",
         "row_count": len(rows),
         "rows": rows,
-        "cite_as": "link each record's `url`, e.g. [vote 45-1/8](https://openparliament.ca/votes/45-1/8/)",
+        "cite_as": (
+            "link each record's `url`, e.g. "
+            "[vote 45-1/250](https://www.ourcommons.ca/members/en/votes/45/1/250)"
+        ),
         **extra,
     }
 
@@ -1998,7 +2004,7 @@ def _parliament_error(exc: Exception) -> dict[str, Any]:
     return {
         "status": "source_error",
         "reason": "parliament_unavailable",
-        "message": f"openparliament.ca did not answer ({exc}). Say so; do not guess the record.",
+        "message": f"ourcommons.ca / LEGISinfo did not answer ({exc}). Say so; do not guess the record.",
     }
 
 
@@ -2136,16 +2142,12 @@ WHERE status = 'ambiguous' AND @pid IN UNNEST(candidates)
 """.strip()
 
 
-def run_person_record(
-    *, ctx: ToolContext, args: dict[str, Any]
-) -> dict[str, Any]:
+def run_person_record(*, ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if not ctx.settings.agent_people_enabled:
         raise InvalidToolArgsError("person_record is not enabled")
     slug = _require_str(args, "politician")
     if not re.fullmatch(r"[a-z0-9-]+", slug):
-        raise InvalidToolArgsError(
-            "politician must be a slug from find_politician"
-        )
+        raise InvalidToolArgsError("politician must be a slug from find_politician")
     since = _opt_str(args, "since")
     since_date = None
     if since:
@@ -2158,38 +2160,17 @@ def run_person_record(
     pid_param = bigquery.ScalarQueryParameter("pid", "STRING", pid)
     since_param = bigquery.ScalarQueryParameter("since", "DATE", since_date)
     try:
-        person = list(
-            ctx.bq.query_rows(_PERSON_SQL.format(ds=ds), params=[pid_param])
-        )
-        terms = list(
-            ctx.bq.query_rows(_TERMS_SQL.format(ds=ds), params=[pid_param])
-        )
-        returns = list(
-            ctx.bq.query_rows(
-                _RETURNS_SQL.format(ds=ds), params=[pid_param, since_param]
-            )
-        )
-        orgs = list(
-            ctx.bq.query_rows(
-                _ORGS_SQL.format(ds=ds), params=[pid_param, since_param]
-            )
-        )
-        ambiguous = list(
-            ctx.bq.query_rows(_AMBIGUOUS_SQL.format(ds=ds), params=[pid_param])
-        )
-        expenses = list(
-            ctx.bq.query_rows(
-                _EXPENSES_SQL.format(ds=ds), params=[pid_param, since_param]
-            )
-        )
+        person = list(ctx.bq.query_rows(_PERSON_SQL.format(ds=ds), params=[pid_param]))
+        terms = list(ctx.bq.query_rows(_TERMS_SQL.format(ds=ds), params=[pid_param]))
+        returns = list(ctx.bq.query_rows(_RETURNS_SQL.format(ds=ds), params=[pid_param, since_param]))
+        orgs = list(ctx.bq.query_rows(_ORGS_SQL.format(ds=ds), params=[pid_param, since_param]))
+        ambiguous = list(ctx.bq.query_rows(_AMBIGUOUS_SQL.format(ds=ds), params=[pid_param]))
+        expenses = list(ctx.bq.query_rows(_EXPENSES_SQL.format(ds=ds), params=[pid_param, since_param]))
     except Exception as exc:  # the curated tables may not be built yet
         return {
             "status": "source_error",
             "reason": "curated_unavailable",
-            "message": (
-                f"The linked record could not be read ({exc}). "
-                "Say so; do not guess."
-            ),
+            "message": (f"The linked record could not be read ({exc}). Say so; do not guess."),
         }
     if not person:
         return {
@@ -2202,10 +2183,7 @@ def run_person_record(
         agent_events.SourceData(
             source="curated",
             table_id="person_contributions",
-            title=(
-                "Elections Canada contributions linked to "
-                f"{person[0].get('name')}"
-            ),
+            title=(f"Elections Canada contributions linked to {person[0].get('name')}"),
             url=str(person[0].get("openparliament_url") or ""),
             request={"politician": slug, **({"since": since} if since else {})},
             row_count=len(rows),
@@ -2220,9 +2198,7 @@ def run_person_record(
         "contributions_by_return": rows,
         "largest_organization_contributors": [_jsonable(o) for o in orgs],
         "office_expenses_by_quarter": [_jsonable(e) for e in expenses],
-        "ambiguous_records_naming_them": int(
-            (ambiguous[0] if ambiguous else {}).get("n") or 0
-        ),
+        "ambiguous_records_naming_them": int((ambiguous[0] if ambiguous else {}).get("n") or 0),
         "notes": (
             "Totals are per return as filed with Elections Canada. A "
             "leadership campaign's weekly reports overlap its final "
@@ -2895,3 +2871,7 @@ from semantic_enrich.core import gov_web_tools  # noqa: E402
 tool_registry.register(gov_web_tools.SEARCH_GOVERNMENT_WEB)
 tool_registry.register(gov_web_tools.FETCH_GOV_DOCUMENT)
 
+
+from semantic_enrich.core import politician_tools  # noqa: E402
+
+tool_registry.register(politician_tools.POLITICIAN_PROFILE)

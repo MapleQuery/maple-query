@@ -16,6 +16,7 @@ legislature (auditors general, budget officers). One list, used by:
 Adding a domain is a reviewed code change; `tests/unit/test_gov_domains.py`
 pins the shape (registrable domains only, no paths, no duplicates).
 """
+
 from __future__ import annotations
 
 from urllib.parse import urlsplit
@@ -30,6 +31,9 @@ FEDERAL: tuple[str, ...] = (
     "pbo-dpb.ca",  # Parliamentary Budget Officer
     "bankofcanada.ca",
     "scc-csc.ca",  # Supreme Court of Canada
+    "ethicscanada.ca",  # Conflict of Interest and Ethics Commissioner
+    "ethiquecanada.ca",  # same, French
+    "scics.ca",  # Canadian Intergovernmental Conference Secretariat
 )
 
 PROVINCIAL_TERRITORIAL: tuple[str, ...] = (
@@ -39,6 +43,7 @@ PROVINCIAL_TERRITORIAL: tuple[str, ...] = (
     "elections.bc.ca",
     "bcauditor.com",
     # Alberta
+    "ethicscommissioner.ab.ca",  # Ethics Commissioner of Alberta
     "alberta.ca",
     "assembly.ab.ca",
     "elections.ab.ca",
@@ -50,17 +55,20 @@ PROVINCIAL_TERRITORIAL: tuple[str, ...] = (
     "elections.sk.ca",
     "auditor.sk.ca",
     # Manitoba
+    "ethicsmanitoba.ca",  # Ethics Commissioner of Manitoba
     "gov.mb.ca",
     "manitoba.ca",
     "electionsmanitoba.ca",
     "oag.mb.ca",
     # Ontario
+    "oico.on.ca",  # Integrity Commissioner of Ontario
     "ontario.ca",
     "ola.org",
     "elections.on.ca",
     "auditor.on.ca",
     "fao-on.org",
     # Quebec
+    "ced-qc.ca",  # Commissaire à l'éthique et à la déontologie
     "quebec.ca",
     "gouv.qc.ca",
     "assnat.qc.ca",
@@ -89,6 +97,8 @@ PROVINCIAL_TERRITORIAL: tuple[str, ...] = (
     "yukonassembly.ca",
     "electionsyukon.ca",
     # Northwest Territories
+    "gnwt.ca",
+    "ntlegislativeassembly.ca",
     "gov.nt.ca",
     "ntassembly.ca",
     "electionsnwt.ca",

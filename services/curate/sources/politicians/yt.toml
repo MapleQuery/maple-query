@@ -1,0 +1,60 @@
+# Yukon sources: Premier Currie Dixon (Yukon Party).
+# Format: see ca.toml. Every Yukon government host answers scripts with a
+# Cloudflare 403 "Just a moment..." challenge, including direct file
+# downloads: yukon.ca, open.yukon.ca, yukonassembly.ca, electionsyukon.ca,
+# apps.gov.yk.ca (re-checked 2026-12-16). Only catalogue metadata is
+# reachable, through the open.canada.ca mirror, and it carries no data.
+
+[[source]]
+key = "yt.minister_travel"
+person = "currie-dixon"
+category = "executive_expenses"
+publisher = "Government of Yukon (Minister travel expense reports, open.yukon.ca)"
+url = "https://open.canada.ca/data/en/dataset/762a96b6-ff93-4740-a788-1637ac06cfbe"
+status = "blocked"
+reason = "Minister travel expense reports are HTML files on open.yukon.ca, which answers scripts with a Cloudflare 403 challenge; the open.canada.ca mirror has metadata only. The newest dataset ('2025', last updated 2026-08-26) has no 2026 reports and names no person in its resource titles."
+
+[[source]]
+key = "yt.mla_expenses"
+person = "currie-dixon"
+category = "member_expenses"
+publisher = "Yukon Legislative Assembly"
+url = "https://yukonassembly.ca/"
+status = "blocked"
+reason = "yukonassembly.ca answers scripts with a Cloudflare 403 challenge (and a TLS handshake alert for Python clients), including its sessional-paper PDFs."
+
+[[source]]
+key = "yt.contract_registry"
+person = "currie-dixon"
+category = "contracts"
+publisher = "Government of Yukon (Contract Registry)"
+url = "https://open.canada.ca/data/en/dataset/a7576ff0-5c9d-4ba4-bf66-93b43912f4e1"
+status = "blocked"
+reason = "The Contract Registry (apps.gov.yk.ca/contractreg, an Oracle APEX app) answers scripts with a Cloudflare 403 challenge; the open.canada.ca record links only to the HTML app, with no CSV."
+
+[[source]]
+key = "yt.assembly_bills_votes"
+person = "currie-dixon"
+category = "legislative"
+publisher = "Yukon Legislative Assembly"
+url = "https://yukonassembly.ca/"
+status = "blocked"
+reason = "Bills, votes and Hansard are on yukonassembly.ca, which answers scripts with a Cloudflare 403 challenge."
+
+[[source]]
+key = "yt.election_finance"
+person = "currie-dixon"
+category = "contributions"
+publisher = "Elections Yukon"
+url = "https://electionsyukon.ca/en/financial-reports-forpartiesandelections"
+status = "blocked"
+reason = "Elections Yukon's financial reports page and files answer scripts with a Cloudflare 403 challenge."
+
+[[source]]
+key = "yt.conflict_of_interest"
+person = "currie-dixon"
+category = "ethics"
+publisher = "Conflict of Interest Commissioner (Yukon)"
+url = "https://yukon.ca/en/conflictofinterestyukon/forms-and-reports"
+status = "not_published"
+reason = "Members' disclosure statements are open to inspection only at the Clerk's office, not published online; the Commissioner's annual reports are on yukon.ca, which answers scripts with a Cloudflare 403 challenge."

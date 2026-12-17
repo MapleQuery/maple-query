@@ -1,0 +1,92 @@
+# Manitoba: Premier Wab Kinew (premier since 2023-10-18).
+# Format: see ca.toml. Adapters: curate.core.politicians.adapters.manitoba.
+
+[[source]]
+key = "mb.premier_trips"
+person = "wab-kinew"
+category = "executive_expenses"
+publisher = "Government of Manitoba (Office of the Premier: out-of-province travel expenses)"
+url = "https://www.gov.mb.ca/minister/premier/reports_expenses/index.html"
+adapter = "manitoba.premier_trips"
+name_note = "The trip pages name only 'the Premier'; a trip is Wab Kinew's when it starts on or after 2023-10-18 (his swearing-in)."
+  [source.params]
+  index_url = "https://www.gov.mb.ca/minister/premier/reports_expenses/index.html"
+  since = "2023-10-18"
+
+[[source]]
+key = "mb.premier_annual"
+person = "wab-kinew"
+category = "executive_expenses"
+publisher = "Government of Manitoba (Executive Council routine disclosure: minister's expenses)"
+url = "https://www.gov.mb.ca/minister/premier/reports_expenses/index.html"
+adapter = "manitoba.premier_annual"
+names = ["THE HONOURABLE WAB KINEW"]
+  [source.params]
+  index_url = "https://www.gov.mb.ca/minister/premier/reports_expenses/index.html"
+  since = "2023-10-18"
+
+[[source]]
+key = "mb.amounts_paid"
+person = "wab-kinew"
+category = "member_expenses"
+publisher = "Legislative Assembly of Manitoba (Report of Amounts Paid or Payable to Members of the Assembly)"
+url = "https://www.gov.mb.ca/legislature/members/mla_reports.html"
+adapter = "manitoba.amounts_paid"
+names = ["Kinew, Hon. W.", "Kinew, W.", "Kinew, Hon. W. Fort Rouge", "Kinew, W. Fort Rouge"]
+name_note = "The report prints surname and initial; Kinew is the only member of that surname (Fort Rouge)."
+  [source.params]
+  since_year = 2024
+
+[[source]]
+key = "mb.executive_council_contracts"
+person = "wab-kinew"
+category = "contracts"
+publisher = "Government of Manitoba (Disclosure of Contracts: Executive Council)"
+url = "https://web.gov.mb.ca/DisclosureOfContracts/json/en/contracts/2200/CSV?year=2026&month=13"
+adapter = "manitoba.executive_council_contracts"
+  [source.params]
+  business_area = "2200"
+  since = "2023-10-18"
+
+[[source]]
+key = "mb.bills_sponsored"
+person = "wab-kinew"
+category = "legislative"
+publisher = "Legislative Assembly of Manitoba (Bills)"
+url = "https://web2.gov.mb.ca/bills/43-4/index.php"
+adapter = "manitoba.bills_sponsored"
+names = ["Hon. Mr. Kinew", "Mr. Kinew"]
+name_note = "Sponsor column (honorific + surname, as the Assembly prints it); Kinew is the only member of that surname."
+  [source.params]
+  sessions = ["43-1", "43-2", "43-3", "43-4"]
+
+[[source]]
+key = "mb.recorded_divisions"
+person = "wab-kinew"
+category = "legislative"
+publisher = "Legislative Assembly of Manitoba (Votes and Proceedings)"
+url = "https://www.gov.mb.ca/legislature/business/43rd/43rd_4th.html"
+status = "pending"
+reason = "Recorded divisions appear only in the daily Votes and Proceedings PDFs; no per-member vote list is published. Not parsed in v1."
+
+[[source]]
+key = "mb.candidate_statement"
+person = "wab-kinew"
+category = "contributions"
+publisher = "Elections Manitoba (Candidate's Financial Statements, Form 922)"
+url = "https://www.electionsmanitoba.ca/en/Finance/ViewCandidateF922?candidateId=3420&ref_candidateUploadFileTypeID=6"
+adapter = "manitoba.candidate_statements"
+names = ["KINEW, Wab"]
+  [source.params]
+  candidate_ids = [3420]
+
+[[source]]
+key = "mb.ethics_filings"
+person = "wab-kinew"
+category = "ethics"
+publisher = "Manitoba Ethics Commissioner"
+url = "https://www.ethicsmanitoba.ca/PublicDisclosure"
+adapter = "manitoba.ethics_filings"
+names = ["Kinew Wab"]
+  [source.params]
+  member_value = "Kinew, Wab"

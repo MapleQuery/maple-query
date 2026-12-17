@@ -1,0 +1,73 @@
+# Nova Scotia sources: Premier Tim Houston. Format: see ca.toml.
+
+[[source]]
+key = "ns.eco_expense_reports"
+person = "tim-houston"
+category = "executive_expenses"
+publisher = "Executive Council Office (ministerial expense reporting)"
+url = "https://www.novascotia.ca/expense-reporting-executive-council-office"
+adapter = "nova_scotia.eco_expense_reports"
+names = ["Honourable Tim Houston"]
+name_note = "Every portfolio he files under (Office of the Premier, Intergovernmental Affairs, Trade, Energy)."
+
+[[source]]
+key = "ns.house_mla_expenses"
+person = "tim-houston"
+category = "member_expenses"
+publisher = "Nova Scotia House of Assembly (Speaker's Office, monthly MLA expense reports)"
+url = "https://nslegislature.ca/members/governance-and-accountability/expenses"
+adapter = "nova_scotia.house_mla_expenses"
+names = ["TIMOTHY HOUSTON", "TIM HOUSTON"]
+name_note = "Lines of the Pictou East cost centres (PicE); a month is kept only if a line names him as payee or claimant."
+  [source.params]
+  since = "2025-04-01"
+  cost_centres = ["PicE"]
+
+[[source]]
+key = "ns.contracts"
+person = "tim-houston"
+category = "contracts"
+publisher = "Province of Nova Scotia (Procurement, awarded public tenders)"
+url = "https://data.novascotia.ca/Government-Administration/Awarded-Public-Tenders/m6ps-8j6u"
+status = "not_published"
+reason = "The Awarded Public Tenders dataset (data.novascotia.ca m6ps-8j6u) has no award with an entity matching the Executive Council Office or Office of the Premier, and the Procurement Portal is an interactive application, not open data."
+
+[[source]]
+key = "ns.house_bills"
+person = "tim-houston"
+category = "legislative"
+publisher = "Nova Scotia House of Assembly"
+url = "https://nslegislature.ca/legislative-business/bills-statutes/bills/assembly-65-session-1"
+adapter = "nova_scotia.house_bills"
+names = ["Honourable Tim Houston"]
+name_note = "Government bills only (the Premier does not introduce private members' bills)."
+  [source.params]
+  sessions = ["assembly-65-session-1"]
+  empty_reason = "No government bill in the sessions read lists Tim Houston as introducer."
+
+[[source]]
+key = "ns.house_votes"
+person = "tim-houston"
+category = "legislative"
+publisher = "Nova Scotia House of Assembly (Journals / Hansard)"
+url = "https://nslegislature.ca/legislative-business/journals"
+status = "pending"
+reason = "Recorded divisions for the current assembly are only inside Hansard transcripts (HTML per sitting); the Journals index stops at the 63rd Assembly. v1 does not parse Hansard."
+
+[[source]]
+key = "ns.contributions"
+person = "tim-houston"
+category = "contributions"
+publisher = "Elections Nova Scotia (candidate contribution disclosure statements)"
+url = "https://electionsnovascotia.ca/files/GeneralElection_42nd/Political%20Contributions%20Candidate%20Disclosure%20Statement/2024_ED42_PC_Tim%20Houston_Disclosure.xls"
+status = "pending"
+reason = "His candidate disclosure statement is a legacy Excel 97 (.xls, BIFF) file and the service has no .xls reader (only openpyxl for .xlsx); the annual party report is a PDF by party, not by candidate. Needs an approved xls reader."
+
+[[source]]
+key = "ns.disclosure_statements"
+person = "tim-houston"
+category = "ethics"
+publisher = "Conflict of Interest Commissioner (members' disclosure statements, via the House of Assembly)"
+url = "https://nslegislature.ca/members/governance-and-accountability/disclosure-statements"
+status = "pending"
+reason = "Annual disclosure statements (e.g. disclosure-statements/2025/Houston2025.pdf) are scanned images with no text layer; OCR is not in v1."

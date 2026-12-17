@@ -4,6 +4,7 @@ touching BigQuery."""
 
 from __future__ import annotations
 
+import collections
 import csv
 import dataclasses
 import io
@@ -12,11 +13,13 @@ import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import IO, Any
 
 from curate.clients.bq import BqClient
 from curate.clients.gcs import GcsClient
+from curate.clients.http import HttpClient
 from curate.clients.openparliament import OpenParliamentClient
 from curate.clients.ourcommons import OurCommonsClient
 from curate.config.settings import Settings
@@ -24,17 +27,24 @@ from curate.core import contributions as contrib
 from curate.core import expenses as exp
 from curate.core import people as people_mod
 from curate.core.merge import (
+    OFFICE_TERMS,
     PEOPLE,
     PERSON_CONTRIBUTIONS,
     PERSON_EXPENSES,
     PERSON_NAMES,
     PERSON_TERMS,
+    POLITICIAN_NAMES,
+    POLITICIAN_RECORDS,
+    POLITICIANS,
+    SOURCE_COVERAGE,
     TableSpec,
     check_shrink,
     merge_sql,
 )
+from curate.core.politicians import build as pol_build
+from curate.core.politicians import registry as pol_registry
 from curate.core.schema_loader import load_schema
-from curate.types import PersonName, PersonTerm
+from curate.types import PersonName, PersonTerm, PoliticianRecord, SourceCoverage
 
 SITE = people_mod.SITE
 
@@ -47,6 +57,7 @@ class Deps:
     bq: BqClient | None = None
     gcs: GcsClient | None = None
     ourcommons: OurCommonsClient | None = None
+    http: HttpClient | None = None
 
 
 @dataclass
@@ -91,7 +102,15 @@ def write_table(deps: Deps, plan: Plan, spec: TableSpec, records: list[Any], *, 
     deps.bq.load_staging(
         table_id=staging, rows=rows, schema=schema, expires_in=timedelta(hours=s.staging_ttl_hours)
     )
-    deps.bq.execute(merge_sql(target=target, staging=staging, key=spec.key, columns=[f.name for f in schema]))
+    deps.bq.execute(
+        merge_sql(
+            target=target,
+            staging=staging,
+            key=spec.key,
+            columns=[f.name for f in schema],
+            provenance=spec.provenance,
+        )
+    )
     deps.log.info("table_merged", table=spec.name, rows=len(rows), previous=current)
     return len(rows)
 
@@ -317,3 +336,102 @@ def run_expenses(
         "unmatched": stats.unmatched,
         "skipped": dict(stats.skipped),
     }
+
+
+# ── politicians ──
+
+
+def _record_from_row(r: dict[str, Any]) -> PoliticianRecord:
+    vals: dict[str, Any] = {}
+    for f in dataclasses.fields(PoliticianRecord):
+        v = r.get(f.name)
+        if f.name == "amount_cad" and v is not None:
+            v = str(Decimal(str(v)).quantize(Decimal("0.01")))
+        vals[f.name] = v
+    return PoliticianRecord(**vals)
+
+
+def _coverage_from_row(r: dict[str, Any]) -> SourceCoverage:
+    vals: dict[str, Any] = {f.name: r.get(f.name) for f in dataclasses.fields(SourceCoverage)}
+    return SourceCoverage(**vals)
+
+
+def _previous_profiles(
+    deps: Deps, plan: Plan, previous_dir: Path | None
+) -> tuple[dict[str, list[PoliticianRecord]], dict[tuple[str, str, str], SourceCoverage]]:
+    """What the last run stored, so a failed source keeps its records."""
+    rec_rows: list[dict[str, Any]] = []
+    cov_rows: list[dict[str, Any]] = []
+    if previous_dir is not None:
+        if (previous_dir / "politician_records.jsonl").exists():
+            rec_rows = list(_read_jsonl(previous_dir / "politician_records.jsonl"))
+            cov_rows = list(_read_jsonl(previous_dir / "source_coverage.jsonl"))
+    elif deps.bq is not None:
+        s = deps.settings
+        ds = f"`{s.gcp_project_id}.{s.bq_dataset_curated}"
+        cols = ", ".join(f.name for f in dataclasses.fields(PoliticianRecord))
+        try:
+            rec_rows = list(deps.bq.query_rows(f"SELECT {cols} FROM {ds}.politician_records`"))
+            ccols = ", ".join(f.name for f in dataclasses.fields(SourceCoverage))
+            cov_rows = list(deps.bq.query_rows(f"SELECT {ccols} FROM {ds}.source_coverage`"))
+        except Exception as exc:
+            if exc.__class__.__name__ != "NotFound":
+                raise
+    for r in rec_rows + cov_rows:
+        for k in ("event_date", "period_start", "period_end", "earliest_date", "latest_date"):
+            if isinstance(r.get(k), str):
+                r[k] = date.fromisoformat(r[k])
+    previous: dict[str, list[PoliticianRecord]] = {}
+    for r in rec_rows:
+        rec = _record_from_row(r)
+        previous.setdefault(rec.source_key, []).append(rec)
+    cov = {
+        (str(r["person_id"]), str(r["category"]), str(r["source_key"])): _coverage_from_row(r)
+        for r in cov_rows
+    }
+    return previous, cov
+
+
+def run_politicians(
+    deps: Deps,
+    plan: Plan,
+    *,
+    sources_dir: Path | None = None,
+    only: set[str] | None = None,
+    previous_dir: Path | None = None,
+    roster_check: bool = True,
+    today: date | None = None,
+) -> dict[str, Any]:
+    assert deps.http is not None
+    sdir = sources_dir or pol_registry.default_sources_dir()
+    specs = pol_registry.load_sources(sdir)
+    people = pol_registry.attach_names(pol_registry.load_roster(sdir), specs)
+    problems = pol_registry.validate(people, specs)
+    if problems:
+        raise RuntimeError("source registry is invalid:\n" + "\n".join(problems))
+    if only:
+        unknown = only - {s.key for s in specs}
+        if unknown:
+            raise RuntimeError(f"unknown source keys: {sorted(unknown)}")
+    previous, previous_cov = _previous_profiles(deps, plan, previous_dir)
+    tables = pol_build.build(
+        people,
+        specs,
+        deps.http,
+        today=today or plan.started_at.date(),
+        previous=previous,
+        previous_coverage=previous_cov,
+        log=deps.log,
+        only=only,
+        allow_shrink=plan.allow_shrink,
+        roster_check=roster_check,
+    )
+    written = {
+        "politicians": write_table(deps, plan, POLITICIANS, tables.politicians, stamped=True),
+        "politician_names": write_table(deps, plan, POLITICIAN_NAMES, tables.names, stamped=True),
+        "office_terms": write_table(deps, plan, OFFICE_TERMS, tables.terms, stamped=True),
+        "politician_records": write_table(deps, plan, POLITICIAN_RECORDS, tables.records, stamped=True),
+        "source_coverage": write_table(deps, plan, SOURCE_COVERAGE, tables.coverage, stamped=True),
+    }
+    statuses = collections.Counter(c.status for c in tables.coverage)
+    return {**written, "coverage_status": dict(statuses), "roster": tables.summary.get("roster")}

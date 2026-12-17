@@ -545,18 +545,30 @@ time; nothing is ingested and the warehouse is never touched:
 
 ## Parliament tools (`clients/parliament.py`, `core/parliament_tools.py`)
 
-| Tool | API | Returns |
-| -- | -- | -- |
-| `find_politician(query, include_former)` | `/politicians/` (cached 6 h; all-time list 24 h) | slug, party, riding, current or former |
-| `parliament_votes(politician, bill, session, limit)` | `/votes/`, `/votes/ballots/`, vote detail | votes with result and totals; `their_ballot` for an MP; per-party breakdown for a bill |
-| `find_bills(query, session)` | `/bills/?session=` (cached), bill detail | introduced, became law, sponsor, recorded votes |
-| `politician_speeches(politician, query, since, limit)` | `/speeches/?politician=` | Hansard excerpts with date, topic, link (scans the last 300 when filtering) |
+Official sources only: ourcommons.ca XML and parl.ca LEGISinfo JSON.
+Every row's `url` is the official page for that record (member page,
+division, LEGISinfo bill, Hansard intervention anchor).
 
-- The API ignores `name=`/`q=` on politicians and bills, so those lists
-  are fetched whole and matched locally; votes, ballots and speeches
-  filter server-side.
+| Tool | Source | Returns |
+| -- | -- | -- |
+| `find_politician(query, include_former)` | `ourcommons.ca/Members/en/search/xml` (current, cached 6 h; `?p=*` every MP since 1997, 24 h) | slug, PersonId, party, riding, current or former |
+| `parliament_votes(politician, bill, session, limit)` | `/members/en/votes/xml?s=<session>` (all divisions), `/members/en/<slug>(<id>)/votes/xml` (an MP's ballots), `/members/en/votes/<parl>/<sess>/<n>/xml` (per-member ballots) | votes with result and totals; `their_ballot` for an MP; per-party breakdown (first 5) |
+| `find_bills(query, session)` | LEGISinfo `bills/json?parlsession=` (cached), `bill/<sess>/<num>/json` | status, introduced, became law, sponsor, recorded votes |
+| `politician_speeches(politician, query, since, limit)` | latest Hansard page → `/Content/House/<parl><sess>/Debates/<nnn>/HAN<nnn>-E.XML` | Hansard excerpts with date, topic, link; **last 8 sitting days only** |
+
+- `politician` takes a name, a slug (`mark-carney`), `slug(PersonId)` or
+  a PersonId; it resolves against the members XML (exact name, then a
+  unique partial among sitting MPs). Ambiguous → a fixable args error
+  listing `slug(PersonId)` candidates.
+- No server-side name/title/bill filters exist, so lists are fetched
+  whole, cached, and matched locally. A missing document answers 302 to
+  `/ErrorPage/`; the client does not follow it and raises
+  `ParliamentNotFoundError` (an unknown bill is an empty result).
+- Hansard bylines name the MP once, then shorten to the office ("Prime
+  Minister"); speeches are tied together by the byline's affiliation
+  `DbId` within each sitting file.
 - Polite by construction: identifying User-Agent, cached lists, at most
-  5 detail fetches per call, no retry on timeout.
+  5 detail fetches per call, one retry on 5xx/429, none on timeout.
 - A ballot the record does not hold reads `not recorded` (not an MP at
   the time, or absent), never a guessed vote.
 - Route `parliament` in `ROUTE_TOOLS`; triage puts federal politicians'

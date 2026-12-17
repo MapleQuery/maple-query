@@ -16,7 +16,13 @@
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
 
-const ALLOWED = [/^chat$/, /^sql\/run$/, /^corpus\/stats$/, /^datasets(\/[^/]+(\/(columns|documents))?)?$/];
+const ALLOWED = [
+  /^chat$/,
+  /^sql\/run$/,
+  /^corpus\/stats$/,
+  /^datasets(\/[^/]+(\/(columns|documents))?)?$/,
+  /^politicians(\/[a-z0-9-]+)?$/,
+];
 
 function upstreamBase(): string | null {
   const raw = process.env.MAPLEQUERY_API_BASE_URL;

@@ -1,0 +1,17 @@
+Government of Newfoundland and Labrador,  Public Procurement Agency
+Report to Chief Procurement Officer, Public Procurement Agency
+(Pursuant to Section 31 of the Public Procurement Regulations)
+Version 5 - 2025-01-24
+NOTE: Award information for open calls for Government Departments are located on MERX System - https://www.merx.com/govnl
+CONTRACT AWARDS - REPORTING PERIOD:  01/16/2026 - 01/31/2026
+
+
+              Public Body                            Type of               Relevant Clause if                                 Description                                   Supplier Name                   Supplier Location             Supplier Location                Contract Price                 Contract #                Date of              Term of             Renewal
+                                                 Procurement                        Other                                                                                                                       (City/Town)                (Province/State)             (Exclusive of HST)                                          Award               Contract              Options
+
+Department of Energy and Mines                      Limited Call                                         Sample Testing                                                      Curtin University                        Perth                       Australia                   $125,010.00                  225025482                26-Jan-26               N/A                   N/A
+Executive Council                                   Limited Call                                         Caseware IDEA Software Maintenance Renewal                   Caseware International Ltd                   Toronto                         ON                        $19,475.00                   225025535               27-Jan-26               N/A                  N/A
+House of Assembly                                   Limited Call                                         Auditors General - Pro & Standard Adobe Acrobat                 Triware Technologies                     St. John's                        NL                       $16,219.26                   225025109               22-Jan-26               N/A                  N/A
+Executive Council                                      Other               6(a)(v) Only one source      Council of Atlantic Premiers (Fees)                          Council of Atlantic Premiers                  Halifax                         NS                       $223,667.00                  225025723               28-Jan-26               N/A                  N/A
+                                                                            reasonably available
+Department of Finance                               Limited Call                                         Voxco Renewal, All Products & Services  March 1,                    Groupe Voxco Inc                      Montreal                          QC                        $19,365.00                  225025447                26-Jan-26               N/A                   N/A
