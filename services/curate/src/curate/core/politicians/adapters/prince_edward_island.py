@@ -14,11 +14,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from curate.clients.http import BROWSER_UA
 from curate.core.politicians.adapters._common import has_text_layer, parse_date, pdf_pages
 from curate.core.politicians.model import AdapterContext, Draft, SourceShapeError
 
-BROWSER = {"User-Agent": BROWSER_UA}
 _NAME = re.compile(r"NAME OF MEMBER:\s*(.+?)\s*$", re.M)
 _DATE = re.compile(r"DATE OF PUBLIC DISCLOSURE:\s*(.+?)\s*$", re.M)
 _HEADINGS = (
@@ -54,7 +52,7 @@ def coi_disclosures(ctx: AdapterContext) -> list[Draft]:
     when the gifts section is anything other than 'Nil'."""
     out: list[Draft] = []
     for url in ctx.param("files", []):
-        got = ctx.http.get(str(url), headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(str(url), archive_as=ctx.archive_key())
         if not got.body.startswith(b"%PDF"):
             raise SourceShapeError(f"{url}: not a PDF (bot challenge?)")
         # The 2025 file spaces words with no-break spaces.

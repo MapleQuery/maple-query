@@ -27,7 +27,6 @@ from decimal import Decimal
 from typing import Any
 from urllib.parse import urljoin
 
-from curate.clients.http import BROWSER_UA
 from curate.core.politicians.adapters._common import (
     csv_rows,
     fiscal_year_of,
@@ -42,7 +41,6 @@ from curate.core.politicians.model import AdapterContext, Draft, SourceShapeErro
 TRAVEL_CSV = "https://engage.eia.gov.nt.ca/en/ministerial-travel/ministerial-travel-expenses/?format=csv"
 CKAN = "https://opendata.gov.nt.ca/api/3/action/package_show"
 ASSEMBLY = "https://www.ntlegislativeassembly.ca"
-BROWSER = {"User-Agent": BROWSER_UA}
 
 _WS = re.compile(r"\s+")
 
@@ -73,7 +71,7 @@ def _trip_dates(raw: str) -> tuple[date | None, date | None]:
 def ministerial_travel(ctx: AdapterContext) -> list[Draft]:
     """One record per trip filed under the premier's exact name in one of
     his departments, on or after `since`."""
-    got = ctx.http.get(TRAVEL_CSV, headers=BROWSER, archive_as=ctx.archive_key())
+    got = ctx.http.get(TRAVEL_CSV, archive_as=ctx.archive_key())
     rows = list(csv_rows(got.text()))
     if not rows or not {"date", "department", "name", "amount"} <= set(rows[0]):
         raise SourceShapeError("ministerial travel CSV lacks date/department/name/amount columns")
@@ -238,7 +236,7 @@ def tabled_documents(ctx: AdapterContext) -> list[Draft]:
         last = 0
         while page <= last:
             url = f"{ASSEMBLY}/documents-proceedings/tabled-documents"
-            got = ctx.http.get(url, params={"assembly_session": session, "page": page}, headers=BROWSER)
+            got = ctx.http.get(url, params={"assembly_session": session, "page": page})
             body = got.text()
             if page == 0:
                 if "views-field-field-document-number" not in body:
@@ -287,7 +285,7 @@ def election_contributions(ctx: AdapterContext) -> list[Draft]:
     are read only to be dropped."""
     url = str(ctx.param("url"))
     district = str(ctx.param("district"))
-    dl = ctx.http.download(url, headers=BROWSER, archive_as=ctx.archive_key())
+    dl = ctx.http.download(url, archive_as=ctx.archive_key())
     try:
         rows = xlsx_rows(dl.path.read_bytes(), sheet=str(ctx.param("sheet", "Contributions")))
     finally:
@@ -354,7 +352,7 @@ def disclosure_statements(ctx: AdapterContext) -> list[Draft]:
     Simpson's 'Hay River South' links never match); the PDF must then name
     Simpson and Hay River North."""
     index = str(ctx.param("index_url"))
-    page = ctx.http.get(index, headers=BROWSER).text()
+    page = ctx.http.get(index).text()
     links = [
         (htmllib.unescape(href), strip_tags(text))
         for href, text in _GUIDE_LINK.findall(page)
@@ -364,7 +362,7 @@ def disclosure_statements(ctx: AdapterContext) -> list[Draft]:
         raise SourceShapeError("disclosure guide lists no documents")
     out: list[Draft] = []
     for href, label in links:
-        got = ctx.http.get(href, headers=BROWSER, archive_as=ctx.archive_key())
+        got = ctx.http.get(href, archive_as=ctx.archive_key())
         pages = pdf_pages(got.body)
         if not has_text_layer(pages):
             ctx.quarantine("scanned_pdf_no_text_layer", href)
