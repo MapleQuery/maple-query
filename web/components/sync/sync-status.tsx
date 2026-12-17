@@ -4,12 +4,17 @@
  * (docs/design/accounts-postgres.md §4 "What the user sees", "Conflicts").
  */
 import * as React from "react";
-import { notebookSync } from "@/lib/notebook-sync-client";
-import type { SyncStatus } from "@/lib/notebook-sync";
+import { chatSync, notebookSync } from "@/lib/sync-client";
+import type { DocSync, SyncedDoc, SyncStatus } from "@/lib/doc-sync";
 import { cn } from "@/lib/utils";
 
-export function useSyncStatus(id: string): SyncStatus {
-  const sync = notebookSync();
+type Kind = "notebooks" | "conversations";
+function engine(kind: Kind): DocSync<SyncedDoc> {
+  return (kind === "notebooks" ? notebookSync() : chatSync()) as unknown as DocSync<SyncedDoc>;
+}
+
+export function useSyncStatus(id: string, kind: Kind = "notebooks"): SyncStatus {
+  const sync = engine(kind);
   const [status, setStatus] = React.useState<SyncStatus>(() => sync.status(id));
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the id changed: read its status once, then follow it
@@ -20,8 +25,8 @@ export function useSyncStatus(id: string): SyncStatus {
 }
 
 const REASONS: Record<string, string> = {
-  too_large: "notebook too large to sync (2 MB)",
-  too_many_items: "account holds 200 notebooks",
+  too_large: "too large to sync (2 MB)",
+  too_many_items: "account holds 200 of these",
   account_full: "account storage full (100 MB)",
   schema_downgrade: "made by a newer version; reload",
   title_too_long: "title too long",
@@ -48,8 +53,8 @@ function describe(s: SyncStatus): { text: string; tone: "muted" | "warn" | "ok" 
   }
 }
 
-export function SyncStatusLine({ id }: { id: string }) {
-  const s = useSyncStatus(id);
+export function SyncStatusLine({ id, kind = "notebooks" }: { id: string; kind?: Kind }) {
+  const s = useSyncStatus(id, kind);
   const d = describe(s);
   if (!d) return null;
   const at = s.state === "synced" && s.at ? new Date(s.at).toLocaleTimeString("en-CA", { timeStyle: "short" }) : undefined;

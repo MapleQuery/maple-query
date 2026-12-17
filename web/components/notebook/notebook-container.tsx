@@ -127,10 +127,10 @@ import {
 } from "@/lib/answer-edit";
 import { notebookTitleFor, titleFromQuestion, titleRepeatsQuestion } from "@/lib/titles";
 import { NOTEBOOK_SCHEMA_VERSION } from "@/lib/notebook-schema";
-import { NOTEBOOKS_CHANGED, notebookSync } from "@/lib/notebook-sync-client";
+import { NOTEBOOKS_CHANGED, notebookSync } from "@/lib/sync-client";
 import type { ServerSummary } from "@/lib/notebook-sync";
 import { SyncConflictBanner, SyncStatusLine } from "@/components/sync/sync-status";
-import { NotebookTrash } from "@/components/sync/notebook-trash";
+import { TrashList } from "@/components/sync/trash-list";
 import {
   attachChart,
   detachChart,
@@ -860,7 +860,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
               ))}
             </ul>
           )}
-          <NotebookTrash onRestored={(id) => router.push(`/notebook/${id}`)} />
+          <TrashList kind="notebooks" onRestored={(id) => router.push(`/notebook/${id}`)} />
         </div>
       </aside>
 

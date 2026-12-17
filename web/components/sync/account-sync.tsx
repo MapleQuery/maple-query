@@ -5,7 +5,7 @@
  * import, and shows the storage warning.
  */
 import * as React from "react";
-import { notebookSync } from "@/lib/notebook-sync-client";
+import { notebookSync } from "@/lib/sync-client";
 import { ImportOffer } from "./import-offer";
 import { StorageNotice } from "./storage-notice";
 

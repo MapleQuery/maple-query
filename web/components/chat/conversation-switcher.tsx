@@ -1,5 +1,6 @@
 "use client";
 
+import type * as React from "react";
 import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
 import { conversations } from "@/lib/storage";
@@ -10,6 +11,10 @@ export interface ConversationSwitcherProps {
   onNew: () => void;
   onDelete: (id: string) => void;
   index: { id: string; title: string; updatedAt: string }[];
+  /** Signed in: the account's chats that aren't on this device yet. */
+  accountOnly?: { id: string; title: string; updatedAt: string }[];
+  /** Under the list (the account's Trash). */
+  footer?: React.ReactNode;
 }
 
 export function ConversationSwitcher({
@@ -17,6 +22,8 @@ export function ConversationSwitcher({
   onNew,
   onDelete,
   index,
+  accountOnly = [],
+  footer,
 }: ConversationSwitcherProps) {
   return (
     <aside className="hidden w-64 shrink-0 border-r border-rule bg-surface-soft/50 lg:flex lg:flex-col">
@@ -33,7 +40,7 @@ export function ConversationSwitcher({
         <p className="label-caps mb-2 px-2 pt-1 text-[10px] text-muted">
           Recent
         </p>
-        {index.length === 0 ? (
+        {index.length + accountOnly.length === 0 ? (
           <p className="px-2 py-6 text-center text-xs text-muted">
             No conversations yet. Ask something to get started.
           </p>
@@ -78,8 +85,19 @@ export function ConversationSwitcher({
                 </div>
               </li>
             ))}
+            {accountOnly.map((c) => (
+              <li key={c.id}>
+                <Link href={`/chat/${c.id}`} className="flex min-w-0 flex-col border-l-2 border-transparent px-2 py-2 hover:bg-white/60">
+                  <span className="line-clamp-1 text-sm text-body">{c.title || "Untitled"}</span>
+                  <span className="font-mono text-[10px] text-muted">
+                    {new Date(c.updatedAt).toLocaleDateString()} · in your account
+                  </span>
+                </Link>
+              </li>
+            ))}
           </ul>
         )}
+        {footer}
       </div>
     </aside>
   );

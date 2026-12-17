@@ -1,25 +1,28 @@
 "use client";
 /**
- * The account's notebook Trash, under the notebook list: Restore, or
- * Delete forever. Items stay 30 days, then the daily purge deletes them.
- * Shown only when signed in.
+ * The account's Trash for notebooks or chats, under their list: Restore,
+ * or Delete forever. Items stay 30 days, then the daily purge deletes
+ * them. Shown only when signed in.
  */
 import * as React from "react";
 import { RotateCcw, Trash2 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { accountId } from "@/lib/account";
-import { NOTEBOOKS_CHANGED, notebookSync } from "@/lib/notebook-sync-client";
-import type { ServerSummary } from "@/lib/notebook-sync";
+import { CHATS_CHANGED, NOTEBOOKS_CHANGED, chatSync, notebookSync } from "@/lib/sync-client";
+import type { ServerSummary } from "@/lib/doc-sync";
 
-export function NotebookTrash({ onRestored }: { onRestored: (id: string) => void }) {
+export function TrashList({ kind, onRestored }: { kind: "notebooks" | "conversations"; onRestored: (id: string) => void }) {
+  const sync = kind === "notebooks" ? notebookSync : chatSync;
+  const changed = kind === "notebooks" ? NOTEBOOKS_CHANGED : CHATS_CHANGED;
+  const noun = kind === "notebooks" ? "notebooks" : "chats";
   const toast = useToast();
   const [signedIn, setSignedIn] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const [items, setItems] = React.useState<ServerSummary[] | null>(null);
 
   const refresh = React.useCallback(async () => {
-    setItems(await notebookSync().listServer(true));
-  }, []);
+    setItems(await sync().listServer(true));
+  }, [sync]);
 
   React.useEffect(() => {
     let live = true;
@@ -27,12 +30,12 @@ export function NotebookTrash({ onRestored }: { onRestored: (id: string) => void
     const on = () => {
       if (open) void refresh();
     };
-    window.addEventListener(NOTEBOOKS_CHANGED, on);
+    window.addEventListener(changed, on);
     return () => {
       live = false;
-      window.removeEventListener(NOTEBOOKS_CHANGED, on);
+      window.removeEventListener(changed, on);
     };
-  }, [open, refresh]);
+  }, [open, refresh, changed]);
 
   if (!signedIn) return null;
 
@@ -54,7 +57,7 @@ export function NotebookTrash({ onRestored }: { onRestored: (id: string) => void
           {items === null ? (
             <p className="py-2 text-xs text-muted">Couldn&apos;t load Trash.</p>
           ) : items.length === 0 ? (
-            <p className="py-2 text-xs text-muted">Trash is empty. Deleted notebooks stay here 30 days.</p>
+            <p className="py-2 text-xs text-muted">Trash is empty. Deleted {noun} stay here 30 days.</p>
           ) : (
             <ul className="space-y-0.5">
               {items.map((it) => (
@@ -66,7 +69,7 @@ export function NotebookTrash({ onRestored }: { onRestored: (id: string) => void
                     title="Restore"
                     className="p-1 text-muted hover:text-ink"
                     onClick={async () => {
-                      if (await notebookSync().restore(it.id)) {
+                      if (await sync().restore(it.id)) {
                         await refresh();
                         onRestored(it.id);
                       } else toast.show("Couldn't restore it. Try again in a moment.", "error");
@@ -81,7 +84,7 @@ export function NotebookTrash({ onRestored }: { onRestored: (id: string) => void
                     className="p-1 text-muted hover:text-error"
                     onClick={async () => {
                       if (!window.confirm(`Delete "${it.title}" forever? This can't be undone.`)) return;
-                      if (await notebookSync().deleteForever(it.id)) await refresh();
+                      if (await sync().deleteForever(it.id)) await refresh();
                       else toast.show("Couldn't delete it. Try again in a moment.", "error");
                     }}
                   >

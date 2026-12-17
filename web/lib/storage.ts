@@ -226,7 +226,14 @@ export interface StoredConversation {
 export const conversations = {
   list: () => getIndex("conversations"),
   load: (id: string) => loadEntry<StoredConversation>("conversations", id),
-  save: (c: StoredConversation) => saveEntry("conversations", c),
+  save: (c: StoredConversation) => {
+    const isNew = !getIndex("conversations").some((e) => e.id === c.id);
+    const ok = saveEntry("conversations", c);
+    if (ok) localSaveListener?.("conversations", c.id, isNew);
+    return ok;
+  },
+  /** A copy that came from the account: saved, not marked as a local edit. */
+  saveFromAccount: (c: StoredConversation) => saveEntry("conversations", c),
   remove: (id: string) => deleteEntry("conversations", id),
 };
 
