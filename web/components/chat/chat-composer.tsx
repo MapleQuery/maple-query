@@ -127,7 +127,7 @@ export function ChatComposer({
         )}
       </form>
       <p className="mt-2 hidden px-1 text-xs text-muted sm:block">
-        MapleQuery only answers from cited datasets. Press{" "}
+        MapleQuery answers from government sources only. Press{" "}
         <kbd className="border border-hairline bg-white px-1 font-mono text-[10px]">
           Enter
         </kbd>{" "}

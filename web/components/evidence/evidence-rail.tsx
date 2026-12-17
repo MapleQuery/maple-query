@@ -171,7 +171,7 @@ function EmptyRail() {
         Ask a question to see the evidence trace
       </p>
       <p className="mt-1 text-xs text-muted">
-        MapleQuery only answers from cited datasets. Every step lands here.
+        Every government source read for the answer lands here.
       </p>
     </div>
   );
@@ -249,7 +249,7 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
           meta={card.packageId}
         >
           <div className="mt-2">
-            <RowsTable rows={card.rows} maxRows={5} />
+            <RowsTable rows={card.rows} maxRows={5} compact />
           </div>
         </RailShell>
       );
@@ -431,18 +431,13 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
             <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 text-muted" />
           </a>
           <p className="mt-0.5 font-mono text-[10px] text-muted">
-            {statcan
-              ? `Table ${card.tableId} · ${window} · read live from StatCan`
-              : card.source === "parliament"
-                ? `${describeLiveQuery(card.request)} · read live from openparliament.ca`
-                : card.source === "curated"
-                  ? `${describeLiveQuery(card.request)} · Elections Canada and House of Commons records, linked to this person`
-                  : `${window} · read live from open.canada.ca`}
+            {sourceLine(card, window)}
           </p>
           <div className="mt-2">
             <RowsTable
               rows={statcan ? pivotSourceRows(card.rows) : card.rows}
               maxRows={500}
+              compact
             />
           </div>
         </RailShell>
@@ -458,9 +453,44 @@ function RailItem({ card, index }: { card: RailCard; index: number }) {
 const SOURCE_LABELS: Record<string, string> = {
   statcan: "Statistics Canada data",
   "open.canada.ca": "open.canada.ca data",
+  facts: "Federal spending (nightly copy)",
   parliament: "Parliament record",
   curated: "Linked public record",
+  web: "Government web search",
+  gov_document: "Government document",
 };
+
+/**
+ * Where a source card's rows came from, in words. Live reads say "read
+ * live"; MapleQuery's own mirrors say they are copies and, when the
+ * tool reported it, the publisher's as-of date.
+ */
+function sourceLine(
+  card: { source: string; tableId?: string; request: Record<string, unknown> },
+  window: string,
+): string {
+  switch (card.source) {
+    case "statcan":
+      return `Table ${card.tableId} · ${window} · read live from StatCan`;
+    case "parliament":
+      return `${describeLiveQuery(card.request)} · read live from openparliament.ca`;
+    case "facts": {
+      const cov = card.request.coverage as { as_of?: string } | null | undefined;
+      const asOf = cov?.as_of ? `, updated ${cov.as_of}` : "";
+      return `From MapleQuery's nightly copy of open.canada.ca${asOf}`;
+    }
+    case "curated":
+      return card.tableId === "politician_records"
+        ? "From MapleQuery's weekly copy of government records for this leader"
+        : `${describeLiveQuery(card.request)} · Elections Canada and House of Commons records, linked to this person`;
+    case "web":
+      return "Government websites only (allowlisted domains)";
+    case "gov_document":
+      return "Fetched live from a government site";
+    default:
+      return `${window} · read live from open.canada.ca`;
+  }
+}
 
 /** One line for what a live query asked for. */
 function describeLiveQuery(request: Record<string, unknown>): string {

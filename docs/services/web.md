@@ -186,6 +186,14 @@ user just read, at no second cost.
   (originally laid out from `docs/UIUX/maplequery-concepts/`). `/datasets`
   is a numbered catalogue list rather than a card grid, so titles and
   summaries scan in one column.
+- The landing page is static: its stat band figures come from the docs
+  (comments in `components/marketing/corpus-stats.tsx` name each source),
+  and the hero, evidence and notebook demos all render one real answer
+  frozen in `lib/demo-answer.ts`. Nothing on it waits for scroll or
+  animation to fill in. It describes the answering pipeline in
+  [ARCHITECTURE](../../ARCHITECTURE.md#how-a-question-is-answered);
+  update the copy when that changes. `/explorer` is not featured: its
+  prompt step needs the warehouse SQL tools, which are off by default.
 - `/datasets` hits `GET /datasets?q=` for semantic search.
 - `/datasets/[packageId]` also hits `GET /datasets/{id}/documents` for the
   "Source files" table — per-file open.canada.ca download links, with an

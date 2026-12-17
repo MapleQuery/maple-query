@@ -152,5 +152,7 @@ paper page could otherwise read as official.
   words.
 - Focus is always a visible `navy` ring.
 - `prefers-reduced-motion` disables animation globally.
+- Content never starts hidden. No fade-in-on-scroll and no demo that
+  fills in over time: every panel renders complete on first paint.
 - Grain is a single inline SVG tile; no image request, no blend on scroll
   beyond the fixed backdrop.

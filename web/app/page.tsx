@@ -3,7 +3,6 @@ import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { CorpusStats } from "@/components/marketing/corpus-stats";
 import { EvidenceDemo } from "@/components/marketing/evidence-demo";
 import { ExampleQuestions } from "@/components/marketing/example-questions";
-import { ExplorerDemo } from "@/components/marketing/explorer-demo";
 import { MiniChat } from "@/components/marketing/mini-chat";
 import { NotebookDemo } from "@/components/marketing/notebook-demo";
 import { Reveal } from "@/components/marketing/reveal";
@@ -42,10 +41,12 @@ function Hero() {
             <em className="font-normal italic text-coral">cite</em>.
           </h1>
           <p className="mt-7 max-w-xl text-[17px] leading-relaxed text-body">
-            MapleQuery reads Statistics Canada&apos;s official tables live and
-            queries thousands of federal open datasets, then answers in plain
-            language. Every figure carries a footnote back to its source
-            table or record.
+            MapleQuery researches your question in government sources only:
+            Statistics Canada, open.canada.ca, Parliament, official
+            government sites, and a nightly copy of federal spending
+            records. Before you see the answer, every number is checked
+            against those sources, and the reply ends by saying what it
+            covers.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
             <Link
@@ -75,26 +76,26 @@ function Hero() {
 const STEPS = [
   {
     n: "01",
-    title: "Find the record",
-    body: "Your question is matched against thousands of published datasets and Statistics Canada tables, ranked by meaning, not keyword.",
+    title: "Screen the question",
+    body: "A guard turns away questions about MapleQuery itself. Every other question is researched and answered; that is the only refusal.",
     band: "ledger",
   },
   {
     n: "02",
-    title: "Write the query",
-    body: "MapleQuery drafts SQL against the tables it found. You can read every line of it.",
+    title: "Research government sources",
+    body: "It reads StatCan tables and open.canada.ca live, searches and fetches government pages and documents, and queries the nightly copy of federal spending and the 14 leader profiles.",
     band: "dot-field",
   },
   {
     n: "03",
-    title: "Check it first",
-    body: "Each statement is read-only, limited to allow-listed data, and dry-run for cost before it touches a row.",
+    title: "Check the answer",
+    body: "Before it is sent, links off government domains are stripped and every number is matched against what the sources returned. A figure that can't be found is cut.",
     band: "hatch",
   },
   {
     n: "04",
-    title: "Answer with footnotes",
-    body: "The reply is plain language. Each figure is footnoted to the dataset and rows it came from.",
+    title: "Answer, with its coverage",
+    body: "Plain language, each figure linked to its source, and a closing line on what the sources covered: the period, the as-of date, and any gaps.",
     band: "red",
   },
 ] as const;
@@ -173,7 +174,7 @@ function FeatureShowcase() {
         folio="I"
         kicker="Chat"
         title="Ask in plain language. Watch the answer build itself."
-        body="Every question runs through the same guarded loop: retrieve relevant datasets, generate SQL, dry-run for cost, execute, cite. The evidence rail shows the trace as it happens, never a black box."
+        body="Each question is screened, researched across government sources, then checked before you read it. The evidence rail shows every source as it is read: the StatCan table, the spending query, the page fetched. Nothing is a black box."
         cta={{ href: "/chat", label: "Open the chat" }}
         visual={<EvidenceDemo />}
       />
@@ -181,18 +182,9 @@ function FeatureShowcase() {
       <Feature
         reverse
         folio="II"
-        kicker="Explorer"
-        title="Edit the SQL. The guard still has your back."
-        body="Drop into the generated SQL, change it, and re-run. Every statement passes a static guard: SELECT-only, allow-listed datasets, cost dry-runs and an automatic row limit."
-        cta={{ href: "/explorer", label: "Open the explorer" }}
-        visual={<ExplorerDemo />}
-      />
-
-      <Feature
-        folio="III"
         kicker="Notebook"
-        title="Prose and live queries in one document."
-        body="Draft a brief that stays honest as the data changes. Queries live inline, charts read from them, and the whole thing exports to PDF or Word when you're ready to share."
+        title="Turn answers into a brief you can share."
+        body="Send an answer to a notebook, write around it, and keep every figure tied to its source. Charts read from the results, and the whole thing exports to PDF or Word."
         cta={{ href: "/notebook", label: "Open the notebook" }}
         visual={<NotebookDemo />}
       />
@@ -249,10 +241,10 @@ function Feature({
 const PUBLISHERS = [
   "Statistics Canada",
   "open.canada.ca",
-  "Treasury Board proactive disclosure",
-  "Provincial public accounts",
-  "Privy Council Office",
-  "Provincial open data portals",
+  "Federal proactive disclosure",
+  "House of Commons and LEGISinfo",
+  "Provincial and territorial governments",
+  "Government websites and documents",
 ];
 
 /** Ink band naming the publishers answers come from. Names, not logos. */

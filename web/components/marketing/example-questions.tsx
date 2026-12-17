@@ -34,13 +34,13 @@ const QUESTIONS: ExampleQuestion[] = [
   {
     question: "Which provinces are building the most housing per capita?",
     angle: "Housing",
-    tag: "Per capita",
+    tag: "StatCan · per capita",
   },
   {
     question:
       "Which federal departments gave the most in grants and contributions last year?",
     angle: "Program spending",
-    tag: "Open data · SQL",
+    tag: "Spending · nightly copy",
   },
   {
     question: "Has Canada's GDP per capita actually grown over the last decade?",
