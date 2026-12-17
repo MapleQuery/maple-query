@@ -71,9 +71,9 @@ Two settings layers:
 
 ## Deployment
 
-- **Region**: `us-central1` — same as the BQ US multi-region so reads are cheapest and fastest.
+- **Region**: `us-central1`. The BigQuery datasets it reads are in `northamerica-northeast1`; queries run there (see [Where things live](../../ARCHITECTURE.md#where-things-live)).
 - **Concurrency**: 80 in-flight requests per instance (matches Cloud Run default; the loop is I/O-bound).
-- **Scaling**: `min_instances=1` during the demo (avoid ~5-10s cold starts on the first question), `max_instances=10`.
+- **Scaling**: `min_instances=0` live (checked 2026-12-17; it was 1 during the demo), `max_instances=10`. Scaling to zero also empties the in-memory replay cache.
 - **Timeouts**: Cloud Run request 300s; loop wall-clock `WHENRICH_AGENT_TURN_TIMEOUT_SECONDS` (75s hard), research wraps up at 40s — the loop's own cap wins by design.
 - **Image**: `gcr.io/<project>/agent-service:<sha>`. Multi-stage Dockerfile at repo root context; `uv sync --frozen --no-dev` in the builder, runtime image runs as non-root.
 

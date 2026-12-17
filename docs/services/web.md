@@ -37,8 +37,8 @@ web/
 │   │                    # + chart downloads + MD/PDF/DOCX writers
 │   └── marketing/       # Landing sections and static demos
 ├── lib/
-│   ├── api.ts           # REST wrappers (politicians; datasets list/detail
-│   │                    # for the notebook scope picker and title backfill)
+│   ├── api.ts           # REST wrappers (politicians; one dataset by id,
+│   │                    # for title backfill only)
 │   ├── sse.ts           # POST-capable SSE via @microsoft/fetch-event-source,
 │   │                    # dispatches typed AgentEvent unions after zod-validating
 │   ├── types.ts         # zod schemas mirroring the agent event dataclasses
@@ -660,9 +660,10 @@ headers, formatted dollars, noise columns behind a toggle, a totals row.
 ## Dataset titles
 
 `lib/dataset-titles.ts` keeps a `package_id → title` map so no surface has
-to print a UUID at the user. It is filled for free from three places that
-already carry titles: `datasets_ranked` stream frames, the
-`GET /datasets` list (notebook scope picker), and `GET /datasets/{id}`. The map is cached in
+to print a UUID at the user. It is filled for free from places that
+already carry titles: `datasets_ranked` stream frames and
+`GET /datasets/{id}`. (The `GET /datasets` list fed the notebook scope
+picker, which was removed.) The map is cached in
 localStorage under `mq:dataset-titles:v1` and read through
 `useDatasetTitles(ids, known?)`.
 

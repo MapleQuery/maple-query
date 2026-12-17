@@ -55,6 +55,29 @@ Detail: [`ARCHITECTURE.md`](ARCHITECTURE.md),
 (pipeline, tools), [`docs/services/agent-service.md`](docs/services/agent-service.md)
 (API), [`docs/services/web.md`](docs/services/web.md) (UI, notebook).
 
+## Where things live
+
+We run two kinds of thing: live API calls to government sources at
+question time, and a few mirrors we store ourselves in BigQuery. Your
+chats and notebooks stay in your browser for now; optional accounts on
+Neon Postgres are planned.
+
+```mermaid
+flowchart LR
+    B["Browser<br/>chats and notebooks in localStorage"] --> V["Vercel<br/>website, /api/mq relay"]
+    V --> A["GCP Cloud Run<br/>agent-service"]
+    A --> L["Government APIs, live<br/>StatCan, open.canada.ca, Parliament, gov sites"]
+    A --> Q[("BigQuery mirrors<br/>facts.*, curated.*, StatCan title index")]
+    A --> O["OpenAI"]
+    J["Nightly and weekly<br/>Cloud Run Jobs"] --> Q
+    V -.->|planned| N[("Neon Postgres<br/>accounts")]
+```
+
+The old open.canada.ca warehouse (`raw.rows`, ~87 GB) is still in
+BigQuery as a dormant archive; the agent no longer queries it. Every
+store, its size, and what reads and writes it:
+[ARCHITECTURE.md, Where things live](ARCHITECTURE.md#where-things-live).
+
 ## Repo map
 
 | Path | What |
