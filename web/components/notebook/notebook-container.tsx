@@ -127,6 +127,10 @@ import {
 } from "@/lib/answer-edit";
 import { notebookTitleFor, titleFromQuestion, titleRepeatsQuestion } from "@/lib/titles";
 import { NOTEBOOK_SCHEMA_VERSION } from "@/lib/notebook-schema";
+import { NOTEBOOKS_CHANGED, notebookSync } from "@/lib/notebook-sync-client";
+import type { ServerSummary } from "@/lib/notebook-sync";
+import { SyncConflictBanner, SyncStatusLine } from "@/components/sync/sync-status";
+import { NotebookTrash } from "@/components/sync/notebook-trash";
 import {
   attachChart,
   detachChart,
@@ -229,6 +233,10 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
   const [titleDraft, setTitleDraft] = React.useState("");
   /** A notebook URL this browser has no notebook for. */
   const [missing, setMissing] = React.useState(false);
+  /** Signed in: whether the account was asked about this notebook yet, and what it said. */
+  const [remote, setRemote] = React.useState<"checking" | "done" | "trashed">("checking");
+  /** The account's notebooks this device hasn't got (signed in). */
+  const [accountOnly, setAccountOnly] = React.useState<ServerSummary[]>([]);
   /** Another tab saved this notebook after this one loaded it. */
   const [stale, setStale] = React.useState(false);
   const staleRef = React.useRef(false);
@@ -343,6 +351,48 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
       setHintSeen(true);
     }
   }, [load]);
+
+  // Signed in: bring this notebook in line with the account's copy
+  // (lib/notebook-sync.ts `open`): fetch it if this device hasn't got
+  // it, take a newer copy if there are no local edits, or raise the
+  // conflict banner. Signed out, this resolves at once with no request.
+  React.useEffect(() => {
+    let live = true;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- a new notebook id: ask again
+    setRemote("checking");
+    void notebookSync()
+      .open(notebookId)
+      .then((o) => {
+        if (!live) return;
+        if (o === "replaced" || o === "fetched") load();
+        setRemote(o === "trashed" ? "trashed" : "done");
+      });
+    return () => {
+      live = false;
+    };
+  }, [notebookId, load]);
+
+  // The notebook list: this device's, plus the account's that aren't here
+  // yet. Copies trashed on another device leave (unless edited here).
+  React.useEffect(() => {
+    let live = true;
+    const refresh = () =>
+      void notebookSync()
+        .reconcile()
+        .then((missing) => {
+          if (!live) return;
+          setAccountOnly(missing);
+          setIndex(notebooks.list());
+        });
+    refresh();
+    window.addEventListener(NOTEBOOKS_CHANGED, refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      window.removeEventListener(NOTEBOOKS_CHANGED, refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, []);
 
   // Another tab saving this notebook: this one is out of date, and must
   // not write over the newer save.
@@ -681,10 +731,33 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     requestAnimationFrame(() => document.getElementById(`block-${chartId}`)?.focus());
   };
 
-  const handleDeleteNotebook = (id: string) => {
-    notebooks.remove(id);
+  /** Signed in and in the account: to Trash (30 days). Otherwise removed from this device. */
+  const handleDeleteNotebook = async (id: string) => {
+    const r = await notebookSync().trash(id);
+    if (r === "failed") {
+      toast.show("Couldn't reach your account, so it wasn't deleted. Try again in a moment.", "error");
+      return;
+    }
+    if (r === "conflict") {
+      toast.show("It was changed on another device, so it wasn't deleted. Open it to review.", "info");
+      return;
+    }
+    if (r === "trashed") toast.show("Moved to Trash. It stays there 30 days.", "info");
     setIndex(notebooks.list());
     if (id === notebookId) router.push(`/notebook/${uuid()}?new=1`);
+  };
+
+  /** Conflict: take the account's copy; this device's goes on the undo stack. */
+  const takeTheirs = async () => {
+    const mine = nbRef.current;
+    if (!(await notebookSync().useTheirs(notebookId))) return;
+    load();
+    if (mine) {
+      hist.current = pushStep(hist.current, mine);
+      syncHistoryState();
+      flushHistory();
+    }
+    toast.show("Showing the other device's copy. Undo brings yours back.", "info");
   };
 
   const exportAs = async (format: "md" | "pdf" | "docx") => {
@@ -716,7 +789,8 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
     else if (outcome === "proposed") toast.show("New answer ready to compare. Your edited answer is unchanged.", "info");
   };
 
-  if (missing) return <NotebookMissing />;
+  if (remote === "trashed") return <NotebookMissing trashed onRestore={async () => (await notebookSync().restore(notebookId)) && (setRemote("done"), load())} />;
+  if (missing) return remote === "checking" ? null : <NotebookMissing />;
   if (!nb) return null;
   const firstAnswerId = nb.blocks.find((b) => b.type === "query" && b.state === "done" && b.result)?.id;
 
@@ -746,7 +820,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3">
           <p className="label-caps mb-1 px-2 text-[10px] text-muted">Notebooks</p>
-          {index.length === 0 ? (
+          {index.length + accountOnly.length === 0 ? (
             <p className="px-2 py-6 text-center text-xs text-muted">No saved notebooks.</p>
           ) : (
             <ul className="space-y-0.5">
@@ -766,7 +840,7 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                   </Link>
                   <button
                     type="button"
-                    onClick={() => handleDeleteNotebook(entry.id)}
+                    onClick={() => void handleDeleteNotebook(entry.id)}
                     className="p-1 text-muted opacity-0 hover:text-error focus-visible:opacity-100 group-hover:opacity-100"
                     aria-label={`Delete notebook ${entry.title}`}
                   >
@@ -774,8 +848,19 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
                   </button>
                 </li>
               ))}
+              {accountOnly.map((entry) => (
+                <li key={entry.id} className="group flex items-center gap-1 px-2 py-1.5 transition-colors hover:bg-white/70">
+                  <Link href={`/notebook/${entry.id}`} className="min-w-0 flex-1">
+                    <span className="line-clamp-1 text-sm text-body">{entry.title}</span>
+                    <span className="text-[11px] text-muted">
+                      {new Date(entry.updatedAt).toLocaleDateString("en-CA")} · in your account
+                    </span>
+                  </Link>
+                </li>
+              ))}
             </ul>
           )}
+          <NotebookTrash onRestored={(id) => router.push(`/notebook/${id}`)} />
         </div>
       </aside>
 
@@ -796,12 +881,24 @@ export function NotebookContainer({ notebookId }: NotebookContainerProps) {
               </p>
             </div>
           )}
+          <SyncConflictBanner
+            id={nb.id}
+            onUseTheirs={() => void takeTheirs()}
+            onKeptBoth={(copy) => {
+              load();
+              toast.show("Your copy is saved as a new notebook.", "success", {
+                label: "Open it",
+                onClick: () => router.push(`/notebook/${copy}`),
+              });
+            }}
+          />
           <div className="mx-auto flex w-full max-w-4xl items-center gap-2 px-4 py-2 md:px-6">
             <p className="label-caps min-w-0 flex-1 truncate text-[10px] text-muted">
               {nb.blocks.length} block{nb.blocks.length === 1 ? "" : "s"}
               {hiddenCount + hiddenParts > 0 && ` · ${hiddenCount + hiddenParts} not exported`}
               <span className="hidden sm:inline"> · edited {new Date(nb.updatedAt).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })}</span>
             </p>
+            <SyncStatusLine id={nb.id} />
             <IconButton label={coarse ? "Undo" : `Undo (${mod}Z)`} disabled={!history.canUndo} onClick={undo} keys="Meta+Z">
               <Undo2 className="h-4 w-4" />
             </IconButton>
@@ -1535,7 +1632,37 @@ function ActionButton({
 }
 
 /** A notebook URL this browser has no notebook for. */
-function NotebookMissing() {
+function NotebookMissing({ trashed, onRestore }: { trashed?: boolean; onRestore?: () => void } = {}) {
+  if (trashed) {
+    return (
+      <div className="mx-auto flex h-[calc(100vh-4rem)] max-w-xl flex-col justify-center px-6">
+        <article className="border border-hairline bg-white px-6 py-10 md:px-10">
+          <p className="label-caps text-[10px] text-muted">Notebook</p>
+          <h1 className="mt-3 font-sans text-2xl font-light leading-tight tracking-[-0.01em] text-ink md:text-3xl">
+            This notebook is in Trash.
+          </h1>
+          <p className="mt-3 text-[15px] leading-relaxed text-body">
+            It was deleted, here or on another device. It stays in Trash for 30 days.
+          </p>
+          <div className="mt-6 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onRestore}
+              className="inline-flex min-h-9 items-center bg-coral px-3 font-mono text-[11px] uppercase tracking-[0.12em] text-white hover:bg-coral-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy [@media(pointer:coarse)]:min-h-11"
+            >
+              Restore
+            </button>
+            <Link
+              href="/notebook"
+              className="inline-flex min-h-9 items-center border border-ink bg-white px-3 font-mono text-[11px] uppercase tracking-[0.12em] text-ink hover:bg-ink hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-navy [@media(pointer:coarse)]:min-h-11"
+            >
+              Your notebooks
+            </Link>
+          </div>
+        </article>
+      </div>
+    );
+  }
   return (
     <div className="mx-auto flex h-[calc(100vh-4rem)] max-w-xl flex-col justify-center px-6">
       <article className="border border-hairline bg-white px-6 py-10 md:px-10">

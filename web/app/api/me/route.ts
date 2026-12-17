@@ -21,7 +21,8 @@ export async function GET(): Promise<Response> {
     {
       enabled: true,
       google: settings.google,
-      user: user ? { email: user.email, name: user.name } : null,
+      // `id` tags this browser's synced copies with their account (lib/sync-state.ts).
+      user: user ? { id: user.authUserId, email: user.email, name: user.name } : null,
     },
     { headers },
   );

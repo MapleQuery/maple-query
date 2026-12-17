@@ -1,11 +1,23 @@
 /**
  * localStorage helpers with:
  *  - Namespaced keys (v1 schema)
- *  - Per-collection LRU indexes (updatedAt-based)
- *  - Quota-exceeded recovery via oldest-first eviction
+ *  - Per-collection recency indexes (most recent first)
+ *  - A soft cap of 50 entries per collection, and quota recovery, that
+ *    never delete anything silently (quarantine over drop)
+ *
+ * What may be removed to make room: only an entry the signed-in account
+ * already holds, unchanged since its last sync (`isEvictable`,
+ * `lib/sync-state.ts`). It is fetched again when opened. Anything else
+ * (every entry of a signed-out visitor, and unsynced edits) is kept:
+ * over the cap the collection simply grows, and when the browser is
+ * full the write fails. Both raise `STORAGE_PRESSURE`, and
+ * `components/sync/storage-notice.tsx` asks the person to export and
+ * remove the oldest ones.
  *
  * All reads are SSR-safe (return sensible defaults when window is undefined).
  */
+
+import { clearSync, isEvictable } from "./sync-state";
 
 const NS = "mq";
 const V = "v1";
@@ -58,9 +70,33 @@ export function loadEntry<T>(c: Collection, id: string): T | null {
   }
 }
 
+/** Fired on `window` when a collection is over its cap or the browser is full. */
+export const STORAGE_PRESSURE = "mq:storage-pressure";
+export interface StoragePressureDetail {
+  collection: Collection;
+  reason: "over_cap" | "full";
+}
+
+function announcePressure(collection: Collection, reason: StoragePressureDetail["reason"]): void {
+  try {
+    window.dispatchEvent(new CustomEvent<StoragePressureDetail>(STORAGE_PRESSURE, { detail: { collection, reason } }));
+  } catch {
+    /* no window events (tests): the notice also checks on mount */
+  }
+}
+
+/** Entries past the cap that could not be evicted, oldest last. */
+export function overCap(c: Collection): IndexEntry[] {
+  const idx = getIndex(c);
+  return idx.length > MAX_ENTRIES ? idx.slice(MAX_ENTRIES) : [];
+}
+
+export const MAX_LOCAL_ENTRIES = MAX_ENTRIES;
+
 /**
- * Persist an entry and refresh the index. If the write pushes quota,
- * evict oldest entries and retry until it fits or the index is empty.
+ * Persist an entry and refresh the index. If the write hits the quota,
+ * evict the oldest entries the account already holds and retry; with
+ * none left, fail the write and say so (`STORAGE_PRESSURE`).
  */
 export function saveEntry<T extends { id: string; title: string; updatedAt: string }>(
   c: Collection,
@@ -97,27 +133,39 @@ function attemptWrite(c: Collection, id: string, payload: string): boolean {
     } catch (err) {
       if (!isQuotaError(err)) throw err;
       const idx = getIndex(c);
-      if (idx.length === 0) return false;
-      const oldest = idx[idx.length - 1];
-      window.localStorage.removeItem(entryKey(c, oldest.id));
-      writeIndex(c, idx.slice(0, -1));
+      const victim = [...idx].reverse().find((e) => e.id !== id && isEvictable(c, e.id));
+      if (!victim) {
+        announcePressure(c, "full");
+        return false;
+      }
+      evict(c, victim.id);
+      writeIndex(c, idx.filter((e) => e.id !== victim.id));
     }
   }
 }
 
+function evict(c: Collection, id: string): void {
+  window.localStorage.removeItem(entryKey(c, id));
+  clearSync(c, id);
+}
+
 function enforceCap(c: Collection, idx: IndexEntry[]): IndexEntry[] {
-  while (idx.length > MAX_ENTRIES) {
-    const dropped = idx.pop();
-    if (dropped) {
-      window.localStorage.removeItem(entryKey(c, dropped.id));
-    }
+  if (idx.length <= MAX_ENTRIES) return idx;
+  let out = idx;
+  for (const e of [...idx].reverse()) {
+    if (out.length <= MAX_ENTRIES) break;
+    if (!isEvictable(c, e.id)) continue;
+    evict(c, e.id);
+    out = out.filter((x) => x.id !== e.id);
   }
-  return idx;
+  if (out.length > MAX_ENTRIES) announcePressure(c, "over_cap");
+  return out;
 }
 
 export function deleteEntry(c: Collection, id: string): void {
   if (!isBrowser()) return;
   window.localStorage.removeItem(entryKey(c, id));
+  clearSync(c, id);
   writeIndex(
     c,
     getIndex(c).filter((e) => e.id !== id),
@@ -131,6 +179,17 @@ function isQuotaError(err: unknown): boolean {
       err.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
       err.code === 22)
   );
+}
+
+/**
+ * Called after every local edit is saved (`notebooks.save`), so the sync
+ * engine (`lib/notebook-sync.ts`) can mark it for the account. Copies
+ * written *from* the account use `saveFromAccount`, which doesn't call it.
+ */
+type LocalSaveListener = (c: Collection, id: string, isNew: boolean) => void;
+let localSaveListener: LocalSaveListener | null = null;
+export function onLocalSave(fn: LocalSaveListener | null): void {
+  localSaveListener = fn;
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +425,14 @@ export const notebooks = {
     const r = migrateNotebook(raw);
     return { notebook: r.notebook, migrated: r.changed };
   },
-  save: (n: StoredNotebook) => saveEntry("notebooks", n),
+  save: (n: StoredNotebook) => {
+    const isNew = !getIndex("notebooks").some((e) => e.id === n.id);
+    const ok = saveEntry("notebooks", n);
+    if (ok) localSaveListener?.("notebooks", n.id, isNew);
+    return ok;
+  },
+  /** A copy that came from the account: saved, not marked as a local edit. */
+  saveFromAccount: (n: StoredNotebook) => saveEntry("notebooks", n),
   /** Write back a migrated notebook: not an edit, so its place in the
    * recent list and its "last edited" stay. */
   saveMigrated: (n: StoredNotebook) => saveEntry("notebooks", n, { keepPosition: true }),

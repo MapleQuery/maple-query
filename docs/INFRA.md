@@ -91,7 +91,7 @@ Changed with the Neon CLI (`neon neon-auth … --project-id red-sun-68353564 --b
 | Trusted domains | `https://maple-query.vercel.app`; localhost allowed (default) | No preview URLs: sign-in is off on previews |
 | Email + password | **disabled** (`config email-password update --enabled false`) | Email one-time codes only; stops password pre-registration of someone else's address |
 | Email OTP | on, shared sender `auth@mail.myneon.app` | A custom sender needs a domain we own (later) |
-| Google | Neon's **shared** dev client is still listed; our UI doesn't offer Google (`AUTH_GOOGLE_ENABLED` unset). Remove it, then add our own client: design §9 step 8 | |
+| Google | None: Neon's shared dev client was removed 2026-12-17. Our UI doesn't offer Google (`AUTH_GOOGLE_ENABLED` unset); adding our own client is design §9 step 8 | |
 
 `NEON_AUTH_COOKIE_SECRET` is in Vercel **Production** (Sensitive). It
 isn't injected by Neon. For local dev, put your own

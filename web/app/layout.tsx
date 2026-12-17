@@ -3,6 +3,7 @@ import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "@/styles/globals.css";
 import { SiteHeader } from "@/components/layout/site-header";
 import { SiteFooter } from "@/components/layout/site-footer";
+import { AccountSync } from "@/components/sync/account-sync";
 import { ToastProvider } from "@/components/ui/toast";
 import { PostHogProvider } from "@/components/analytics/posthog-provider";
 
@@ -62,6 +63,7 @@ export default function RootLayout({
           <ToastProvider>
             <div className="relative flex min-h-screen flex-col">
               <SiteHeader />
+              <AccountSync />
               <div id="main" className="flex-1">
                 {children}
               </div>

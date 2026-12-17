@@ -5,22 +5,9 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AUTH_CHANGED, announceAuthChange, authClient } from "@/lib/auth-client";
-
-type Me =
-  | { enabled: false }
-  | { enabled: true; google: boolean; user: { email: string; name: string | null } | null };
-
-async function fetchMe(): Promise<Me> {
-  try {
-    const res = await fetch("/api/me", { cache: "no-store" });
-    if (!res.ok) throw new Error(`/api/me ${res.status}`);
-    return (await res.json()) as Me;
-  } catch (err) {
-    // Not fatal: the app works signed out. Show no account control.
-    console.warn("account menu unavailable:", err instanceof Error ? err.message : err);
-    return { enabled: false };
-  }
-}
+import { getMe, type Me } from "@/lib/account";
+import { notebookSync } from "@/lib/notebook-sync-client";
+import { OPEN_IMPORT } from "@/components/sync/import-offer";
 
 /**
  * The masthead's account control: "Sign in" when signed out, the account
@@ -34,13 +21,17 @@ export function AccountMenu() {
   const [me, setMe] = React.useState<Me | null>(null);
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  /** Notebooks with changes the account hasn't got, found when signing out. */
+  const [unsynced, setUnsynced] = React.useState(0);
+  const [pending, setPending] = React.useState(0);
   const ref = React.useRef<HTMLDivElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = React.useState<{ top: number; right: number } | null>(null);
 
   React.useEffect(() => {
     let live = true;
-    const load = () => void fetchMe().then((m) => live && setMe(m));
+    // getMe's cache is dropped on AUTH_CHANGED (lib/account.ts) before this runs again.
+    const load = () => void getMe().then((m) => live && setMe(m));
     load();
     window.addEventListener(AUTH_CHANGED, load);
     return () => {
@@ -80,16 +71,35 @@ export function AccountMenu() {
   }
 
   const user = me.user;
-  async function signOut() {
+  /**
+   * Signing out removes this account's synced notebooks from the browser
+   * (another person may use it next). Unsynced changes are pushed first;
+   * if that fails, the person chooses to wait or keep them here.
+   */
+  async function signOut(keepUnsynced = false) {
     setBusy(true);
     try {
+      const sync = notebookSync();
+      if (!keepUnsynced) {
+        await sync.flush();
+        const left = sync.unsynced(user.id).length;
+        if (left > 0) {
+          setUnsynced(left);
+          return;
+        }
+      }
       const { error } = await authClient.signOut();
-      if (error) console.warn("sign-out failed:", error.status ?? error.message);
-    } finally {
-      setBusy(false);
+      if (error) {
+        console.warn("sign-out failed:", error.status ?? error.message);
+        return;
+      }
+      sync.signedOut(user.id);
+      setUnsynced(0);
       setOpen(false);
       announceAuthChange();
       router.refresh();
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -101,6 +111,8 @@ export function AccountMenu() {
           const r = e.currentTarget.getBoundingClientRect();
           setAnchor({ top: r.bottom + 8, right: window.innerWidth - r.right });
           setOpen((o) => !o);
+          setUnsynced(0);
+          setPending(notebookSync().pendingImport().length);
         }}
         aria-expanded={open}
         aria-haspopup="menu"
@@ -124,17 +136,54 @@ export function AccountMenu() {
             {user.email}
           </p>
           <p className="mt-3 text-[13px] leading-relaxed text-muted">
-            Notebooks and chats stay on this device for now. Syncing to your account comes next.
+            Notebooks sync to your account. Chats stay on this device for now.
           </p>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => void signOut()}
-            disabled={busy}
-            className="label-caps mt-4 inline-flex h-9 w-full items-center justify-center border border-ink text-ink transition-colors hover:bg-ink hover:text-white disabled:opacity-60"
-          >
-            {busy ? "Signing out…" : "Sign out"}
-          </button>
+          {pending > 0 && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                window.dispatchEvent(new Event(OPEN_IMPORT));
+              }}
+              className="label-caps mt-3 inline-flex h-9 w-full items-center justify-center border border-rule text-ink transition-colors hover:border-ink"
+            >
+              Add {pending} notebook{pending === 1 ? "" : "s"} from this device
+            </button>
+          )}
+          {unsynced > 0 ? (
+            <div role="alert" className="mt-4 border-t border-hairline pt-3">
+              <p className="text-[13px] leading-relaxed text-ink">
+                {unsynced} notebook{unsynced === 1 ? " has" : "s have"} changes your account doesn&apos;t have yet.
+              </p>
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                disabled={busy}
+                className="label-caps mt-3 inline-flex h-9 w-full items-center justify-center border border-ink text-ink transition-colors hover:bg-ink hover:text-white disabled:opacity-60"
+              >
+                {busy ? "Syncing…" : "Try syncing again"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void signOut(true)}
+                disabled={busy}
+                className="label-caps mt-2 inline-flex h-9 w-full items-center justify-center border border-rule text-ink transition-colors hover:border-ink disabled:opacity-60"
+              >
+                Sign out, keep them here
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => void signOut()}
+              disabled={busy}
+              className="label-caps mt-4 inline-flex h-9 w-full items-center justify-center border border-ink text-ink transition-colors hover:bg-ink hover:text-white disabled:opacity-60"
+            >
+              {busy ? "Signing out…" : "Sign out"}
+            </button>
+          )}
         </div>,
         document.body,
       )}
