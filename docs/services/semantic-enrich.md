@@ -616,8 +616,10 @@ the tool builds (the model never writes SQL; 5 GB bytes cap, 45 s).
   category's totals are a lower bound: `coverage.complete` is false and
   the method says so.
 - **Kinds of grant** (`program`, grants only): words that must all
-  appear in `prog_name_en`; `program_matches` lists the program names
-  included.
+  appear in `prog_name_en`, or, for names of 3-6 significant words, their
+  initials as a whole token (departments publish the Strategic
+  Innovation Fund as "SIF Stream 2 - Growth"); `program_matches` lists
+  the program names included and the method names the initials tried.
 - **Selection method is stated.** `coverage.method` says how rows were
   selected: by economic object code (naming the category), by words in
   descriptions ("a free-text match, not a code-based category"), or by

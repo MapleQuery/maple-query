@@ -282,6 +282,10 @@ def test_program_matches_words_of_the_program_name() -> None:
     sql, _ = stmts["totals"]
     assert sql.count("STRPOS(LOWER(prog_name_en)") == 3
     assert "programs" in stmts
+    assert params(stmts["totals"])["prog_initials"] == r"(^|[^A-Z])CSJ([^A-Z]|$)"
+    assert facts_tools.program_initials(["strategic", "innovation", "fund"]) == "SIF"
+    assert facts_tools.program_initials(["summer", "jobs"]) is None
+    assert facts_tools.program_initials(["fund", "for", "the", "arts"]) is None
 
 
 def test_sample_reads_only_the_spot_check_columns() -> None:

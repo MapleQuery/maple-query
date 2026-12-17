@@ -474,9 +474,21 @@ def _where(q: Query) -> tuple[str, list[Any]]:
         codes = sorted({c for cat in q.categories for c in cat.codes})
         conds.append(f"{NORMALISED_CODE_SQL} IN UNNEST(@cat_codes)")
         params.append(bigquery.ArrayQueryParameter("cat_codes", "STRING", codes))
-    for i, word in enumerate(q.program):
-        conds.append(f"STRPOS(LOWER(prog_name_en), @prog_{i}) > 0")
-        params.append(bigquery.ScalarQueryParameter(f"prog_{i}", "STRING", word))
+    if q.program:
+        words = []
+        for i, word in enumerate(q.program):
+            words.append(f"STRPOS(LOWER(prog_name_en), @prog_{i}) > 0")
+            params.append(bigquery.ScalarQueryParameter(f"prog_{i}", "STRING", word))
+        cond = " AND ".join(words)
+        initials = program_initials(q.program)
+        if initials:
+            # Departments often publish a program under its initials
+            # ("SIF Stream 2 - Growth" for the Strategic Innovation Fund).
+            cond = f"({cond}) OR REGEXP_CONTAINS(UPPER(prog_name_en), @prog_initials)"
+            params.append(
+                bigquery.ScalarQueryParameter("prog_initials", "STRING", rf"(^|[^A-Z]){initials}([^A-Z]|$)")
+            )
+        conds.append(f"({cond})")
     if q.fiscal_year_from:
         conds.append("fiscal_year >= @fy_from")
         params.append(bigquery.ScalarQueryParameter("fy_from", "STRING", q.fiscal_year_from))
@@ -500,6 +512,18 @@ def _where(q: Query) -> tuple[str, list[Any]]:
         )
         params.append(bigquery.ArrayQueryParameter("intl_orgs", "STRING", list(INTERNATIONAL_ORGS)))
     return (" AND ".join(conds) or "TRUE"), params
+
+
+_MINOR_WORDS = {"of", "and", "the", "for", "de", "du", "des", "la", "le", "et", "in", "on", "to", "&"}
+
+
+def program_initials(words: list[str]) -> str | None:
+    """'strategic innovation fund' -> 'SIF'. Only for names of 3+ significant
+    words, so short, collision-prone initials are never tried."""
+    sig = [w for w in words if w not in _MINOR_WORDS and w[:1].isalpha()]
+    if len(sig) < 3 or len(sig) > 6:
+        return None
+    return "".join(w[0] for w in sig).upper()
 
 
 def _base_cte(q: Query, project: str) -> tuple[str, list[Any]]:
@@ -890,7 +914,11 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
     if q.program:
         out["program_matches"] = [_clean(r) for r in _run(bq, *stmts["programs"], limit=12)]
         prog = " ".join(q.program)
-        prog_method = f"matched '{prog}' in program names (prog_name_en); a name match, not a program code"
+        initials = program_initials(q.program)
+        also = f" (or its initials '{initials}')" if initials else ""
+        prog_method = (
+            f"matched '{prog}'{also} in program names (prog_name_en); a name match, not a program code"
+        )
         method = f"{method}; {prog_method}" if method else prog_method
         if len(out["program_matches"]) > 1:
             notes.append(
@@ -930,8 +958,8 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
             + f" (snapshot as of {snap.as_of}). Say exactly that, scoped to this table and period; "
             "try a broader name/text or another table before concluding."
             + (
-                " Program names are matched as published (see program_matches on a broader word); "
-                "try fewer or other words of the program name, or `text`."
+                " Program names are matched as published and are often abbreviated: group_by "
+                "prog_name_en with the department to see them, then pass filters.prog_name_en."
                 if q.program
                 else ""
             )
