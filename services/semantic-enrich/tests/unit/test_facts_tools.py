@@ -346,7 +346,9 @@ def test_category_ranking_is_ranked_and_states_its_method() -> None:
     assert "open.canada.ca/data/en/dataset/24969dcc" in match["code_list_source"]
     method = out["coverage"]["method"]
     assert "economic object code" in method and "standard object 04" in method
-    assert "4 record(s)" in method
+    assert "4 record(s)" in method and "lower bound" in method
+    # Unclassifiable records may be this kind: totals are not complete.
+    assert out["coverage"]["complete"] is False
     json.dumps(out)
 
 
@@ -392,3 +394,12 @@ def test_time_series_groups_are_not_ranked() -> None:
     )
     out = facts_tools.run(bq, "p", {"table": "grants", "group_by": ["fiscal_year"]}, today=date(2026, 12, 16))
     assert "rank" not in out["groups"][0]
+
+
+def test_category_with_every_record_coded_stays_complete() -> None:
+    bq = FakeBq(
+        [LIVE], {"totals": [_totals(3, "30")], "groups": [], "uncoded": [{"count": 0, "value": None}]}
+    )
+    out = facts_tools.run(bq, "p", {"table": "contracts", "category": ["0473"]}, today=date(2026, 12, 16))
+    assert out["coverage"]["complete"] is True
+    assert "lower bound" not in out["coverage"]["method"]

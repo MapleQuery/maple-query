@@ -852,6 +852,7 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
                 "pass name_keys to keep only some"
             )
     method = ""
+    uncoded_count = 0
     if q.categories:
         cats = "; ".join(c.describe() for c in q.categories)
         codes = [_clean(r) for r in _run(bq, *stmts["category_codes"], limit=12)]
@@ -869,11 +870,18 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
             "code_list_source": f"[{OBJECT_CODES_TITLE} (open.canada.ca)]({OBJECT_CODES_URL})",
         }
         method = f"selected by economic object code: {cats}"
-        if uncoded.get("count"):
+        uncoded_count = int(uncoded.get("count") or 0)
+        if uncoded_count:
+            # Some of these may be this kind: the category's totals are a
+            # lower bound, and coverage says so (complete=False).
             method += (
-                f"; {int(uncoded['count']):,} record(s) in the same scope have no usable code "
-                "and are not counted"
+                f"; {uncoded_count:,} record(s) matching the other filters have no usable code and "
+                "cannot be classified, so totals for this kind are a lower bound"
             )
+        notes.append(
+            "category totals cover contracts coded to it; describe them as contracts coded as "
+            f"{' / '.join(c.label for c in q.categories)}"
+        )
     if q.text:
         words = ", ".join(f"'{w}'" for w in q.text)
         where = "/".join(t.text_columns)
@@ -921,6 +929,12 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
             + (f" for {q.fiscal_year_from} to {q.fiscal_year_to}" if q.fiscal_year_from else "")
             + f" (snapshot as of {snap.as_of}). Say exactly that, scoped to this table and period; "
             "try a broader name/text or another table before concluding."
+            + (
+                " Program names are matched as published (see program_matches on a broader word); "
+                "try fewer or other words of the program name, or `text`."
+                if q.program
+                else ""
+            )
         )
     request = {k: v for k, v in args.items() if v not in (None, "", [], {})}
     out["request"] = request
@@ -928,7 +942,11 @@ def run(bq: Any, project: str, args: dict[str, Any], *, today: date | None = Non
     out["cite_as"] = f"[{t.title} (open.canada.ca)]({t.url})"
     period_start = q.fiscal_year_from or tot.get("fy_min") or ""
     period_end = q.fiscal_year_to or tot.get("fy_max") or ""
-    complete = snap.live and (snap.publisher_rows is None or snap.loaded_rows == snap.publisher_rows)
+    complete = (
+        snap.live
+        and (snap.publisher_rows is None or snap.loaded_rows == snap.publisher_rows)
+        and not uncoded_count
+    )
     attach(
         out,
         Coverage(

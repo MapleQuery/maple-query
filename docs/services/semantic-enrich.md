@@ -610,8 +610,11 @@ the tool builds (the model never writes SQL; 5 GB bytes cap, 45 s).
   `economic_object_code` filter and the `economic_object` group (named
   from the chart) use the same form. The result's `category_match`
   lists the largest codes included and `unclassifiable_in_scope`: records
-  in the same scope with a blank, malformed or unknown code (about 0.3%
-  of 2023-24 value; codes are mostly blank before 2017-18).
+  matching the other filters with a blank, malformed or unknown code
+  (about 0.3% of 2023-24 value; codes are mostly blank before 2017-18).
+  Some of those may be the asked-for kind, so when there are any the
+  category's totals are a lower bound: `coverage.complete` is false and
+  the method says so.
 - **Kinds of grant** (`program`, grants only): words that must all
   appear in `prog_name_en`; `program_matches` lists the program names
   included.
