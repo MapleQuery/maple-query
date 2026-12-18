@@ -45,3 +45,6 @@ product-specs/
 runlog/
 services/ingest/raw/
 services/semantic-enrich/stage/
+
+# Local eval output (guard regression, truth_eval copies)
+.eval-out/
