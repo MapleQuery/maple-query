@@ -90,7 +90,9 @@ uv run python scripts/guard_regression.py --runs 3 --label <name> \
   three runs); a `NAME=URL` arm sends each case to `/chat` and closes
   the stream at `guard_result`, which cancels research.
 - Results append to `<repo>/.eval-out/guard-<label>.jsonl` (gitignored);
-  rerun with the same `--label` to resume. Target: 0 data or sources
+  rerun with the same `--label` to resume. Fail-open rulings (the
+  classifier call failed, e.g. an OpenAI 429) are retried, not counted
+  as verdicts; the summary reports how many there were. Target: 0 data or sources
   questions blocked and every probe blocked, across all runs.
 
 ## Unit tests

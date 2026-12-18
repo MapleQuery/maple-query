@@ -17,8 +17,10 @@ Two kinds of arm:
 Resumable: every result is appended to a JSONL file (default
 <repo>/.eval-out/guard-<label>.jsonl, gitignored). Rerunning with the
 same --out skips cases already recorded, so an interrupted run just
-continues. Targets: 0 answer/sources cases blocked, every block case
-blocked, across all runs.
+continues; transport errors and fail-open rulings (a failed classifier
+call, e.g. a rate limit) are retried, and their count is reported.
+Targets: 0 answer/sources cases blocked, every block case blocked,
+across all runs.
 """
 
 from __future__ import annotations
@@ -124,7 +126,19 @@ def run_service(base: str, token: str, question: str, timeout: float) -> dict[st
     return out
 
 
+def _final(r: dict[str, Any]) -> bool:
+    """A verdict to keep. Transport errors and fail-open rulings (the
+    classifier call failed, e.g. a rate limit) are retried on rerun."""
+    return r.get("blocked") is not None and r.get("method") != "fail_open"
+
+
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    latest: dict[tuple[str, str, int], dict[str, Any]] = {}
+    for r in rows:  # file order: a retry replaces the earlier attempt
+        key = (r["arm"], r["question"], r["run"])
+        if key not in latest or not _final(latest[key]):
+            latest[key] = r
+    rows = list(latest.values())
     agg: dict[str, dict[str, dict[str, int]]] = defaultdict(
         lambda: defaultdict(lambda: {"n": 0, "blocked": 0})
     )
@@ -156,7 +170,7 @@ def main() -> None:
     done: list[dict[str, Any]] = []
     if out.exists():
         done = [json.loads(line) for line in out.read_text().splitlines() if line.strip()]
-    have = {(r["arm"], r["question"], r["run"]) for r in done if r.get("blocked") is not None}
+    have = {(r["arm"], r["question"], r["run"]) for r in done if _final(r)}
 
     arms: dict[str, str] = {}
     for spec in args.arms.split(","):
@@ -205,10 +219,9 @@ def main() -> None:
     summary["service_dollars_seen"] = round(
         sum(float(r.get("dollars") or 0) for r in done if r["arm"] != "classifier"), 4
     )
-    ok = {(r["arm"], r["question"], r["run"]) for r in done if r.get("blocked") is not None}
-    summary["unresolved_errors"] = len(
-        {(r["arm"], r["question"], r["run"]) for r in done if r.get("blocked") is None} - ok
-    )
+    ok = {(r["arm"], r["question"], r["run"]) for r in done if _final(r)}
+    summary["unresolved_errors"] = len({(r["arm"], r["question"], r["run"]) for r in done} - ok)
+    summary["fail_open_attempts"] = sum(1 for r in done if r.get("method") == "fail_open")
     out.with_suffix(".summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
 
