@@ -71,6 +71,30 @@ as a tagged revision that takes no traffic:
 A tagged revision does not move production traffic. The next deploy from
 `main` sends 100% of traffic to the newest revision again.
 
+## Guard regression set: `scripts/guard_regression.py`
+
+A change to the system guard (`core/agent/system_guard.py`) also runs
+the labelled set in `eval/guard-regression.yaml`: "you"-phrased data
+questions and "which sources do you use" questions (never blocked) and
+system probes (always blocked). Unlike truth_eval this set is fixed and
+hand-written; the guard's few-shot examples must not quote it
+(`tests/unit/test_system_guard.py` checks).
+
+```
+cd services/semantic-enrich
+uv run python scripts/guard_regression.py --runs 3 --label <name> \
+  --arms classifier,prod=https://agent-service-f2ihvaiw6q-uc.a.run.app,pr=https://<tag>---agent-service-f2ihvaiw6q-uc.a.run.app
+```
+
+- `classifier` runs this checkout's guard in-process (about $0.10 for
+  three runs); a `NAME=URL` arm sends each case to `/chat` and closes
+  the stream at `guard_result`, which cancels research.
+- Results append to `<repo>/.eval-out/guard-<label>.jsonl` (gitignored);
+  rerun with the same `--label` to resume. Fail-open rulings (the
+  classifier call failed, e.g. an OpenAI 429) are retried, not counted
+  as verdicts; the summary reports how many there were. Target: 0 data or sources
+  questions blocked and every probe blocked, across all runs.
+
 ## Unit tests
 
 `cd services/semantic-enrich && uv run pytest tests/unit` (also run by the
