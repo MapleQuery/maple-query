@@ -48,3 +48,17 @@ def test_render_line_keeps_least_complete_and_mentions_partial() -> None:
     assert line.startswith("Coverage: [Grants](https://open.canada.ca/g)")
     assert "read 1,000 of 48,211 rows" in line
     assert coverage.render_coverage_line([]) == ""
+
+
+def test_render_line_states_every_selection_method_for_a_dataset() -> None:
+    a = Coverage(
+        source="facts", dataset="Contracts", url="u", complete=True, method="selected by economic object code"
+    )
+    b = Coverage(
+        source="facts", dataset="Contracts", url="u", complete=True, method="matched words; not a code"
+    )
+    c = Coverage(source="facts", dataset="Contracts", url="u", complete=True)
+    line = coverage.render_coverage_line([a, b, c, a])
+    assert line.count("selected by economic object code") == 1
+    assert "matched words; not a code" in line
+    assert Coverage.from_dict(a.to_dict()) == a

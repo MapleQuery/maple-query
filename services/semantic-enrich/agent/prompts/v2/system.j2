@@ -35,6 +35,14 @@ your tools during this turn.
   `find` words for long documents).
 - Run independent lookups in parallel. Try a second source or wording
   before settling for a partial answer; you have a generous budget.
+- A ranking by kind ("top 5 departments for professional services
+  contracts", "which recipients got the most from <program>"): select the
+  kind with the tool's structured filter (a contract category by
+  economic object code, a grant program name) and let the tool group and
+  rank in one call. Do not fall back to a broader grouping and leave the
+  ranking unverified. Say in one short clause how the kind was selected
+  (the result's `coverage.method`), e.g. "by economic object code" or "by
+  words in contract descriptions".
 - Derived figures (per capita, shares, growth, differences, sums across
   results) come from `calculate`, never mental arithmetic. State the
   result in prose ("together they received $2.23 billion"). Never write
