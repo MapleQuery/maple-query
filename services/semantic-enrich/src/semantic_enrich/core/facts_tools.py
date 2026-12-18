@@ -1049,9 +1049,10 @@ QUERY_FEDERAL_SPENDING: dict[str, Any] = {
         "economic_object (each group is named). KIND of grant: `program` (words of the program name).\n"
         "RANKING (top N departments or recipients by a kind): one call with the kind's filter, group_by "
         "['department'] (or ['name']), sort 'value', limit N; groups come back ranked (rank 1 = largest) "
-        "with department_name. Use `text` only when no category fits (a topic, not a kind), and say in the "
-        "answer that it is a word match in descriptions. State the selection method from coverage.method "
-        "in one short clause."
+        "with department_name. `text` stays the right filter on any table for a topic or item named in "
+        "descriptions (coffee, donuts, a project, a place, a purpose); for contracts, use it for a kind only "
+        "when no category fits, and say it is a word match. State the selection method from "
+        "coverage.method in one short clause."
     ),
     "parameters": {
         "type": "object",
@@ -1072,8 +1073,8 @@ QUERY_FEDERAL_SPENDING: dict[str, Any] = {
             "text": {
                 "type": "string",
                 "description": (
-                    "Words that must all appear in titles/descriptions/purpose (free-text match). Not for "
-                    "kinds of contract: use category."
+                    "Words that must all appear in titles/descriptions/purpose (free-text match), e.g. "
+                    "'coffee' in hospitality. For a kind of contract prefer category."
                 ),
             },
             "category": {
