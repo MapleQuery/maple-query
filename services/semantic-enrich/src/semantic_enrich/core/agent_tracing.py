@@ -28,6 +28,11 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from semantic_enrich.clients.turn_cancel import (
+    CancellableOpenAIClient,
+    CancelToken,
+    TurnCancelled,
+)
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import agent_events
 from semantic_enrich.core.agent.phases import PipelineDeps
@@ -222,6 +227,7 @@ def run_turn_traced(
     session_parent: str | None = None,
     run_turn_fn: RunTurnFn | None = None,
     loop_impl: str = "v1",
+    cancel: CancelToken | None = None,
 ) -> Iterator[agent_events.AgentEvent]:
     """Drive one turn with an `agent.run_turn` span around it.
 
@@ -235,8 +241,15 @@ def run_turn_traced(
     `run_turn_fn` selects the orchestrator (default: the v1 loop);
     `loop_impl` is stamped on the turn span so runs are attributable.
 
-    With tracing off this is a plain passthrough to the loop."""
+    With tracing off this is a plain passthrough to the loop.
+
+    `cancel` (the HTTP route's disconnect token) binds a cancel-aware
+    OpenAI client into this turn's deps: once tripped, no new model
+    call starts, the one in flight is aborted, and `TurnCancelled`
+    unwinds the turn (the span records `terminal: cancelled`)."""
     driver: RunTurnFn = run_turn_fn if run_turn_fn is not None else run_turn
+    if cancel is not None:
+        deps = bind_cancel(deps, cancel)
     if not tracing_active(deps.settings):
         yield from driver(request=request, deps=deps)
         return
@@ -276,8 +289,20 @@ def run_turn_traced(
                         break
                 observer.observe(event)
                 yield event
+        except TurnCancelled:
+            observer.terminal = "cancelled"
+            raise
         finally:
             span.log(output=observer.output(), metadata=observer.metadata())
+
+
+def bind_cancel(deps: TracedDeps, cancel: CancelToken) -> TracedDeps:
+    """This turn's deps with a cancel-aware OpenAI client (and, for the
+    v2 pipeline, the token itself for its pre-tool check)."""
+    client = CancellableOpenAIClient(deps.openai_client, cancel)
+    if isinstance(deps, PipelineDeps):
+        return replace(deps, openai_client=client, cancel=cancel)
+    return replace(deps, openai_client=client)
 
 
 @dataclass

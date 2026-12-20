@@ -119,6 +119,7 @@ def run(
     budget_forced = False
     cite_forced = False
     rescued = False
+    rounds = 0
     has_web = tool_registry.get("search_government_web") is not None
 
     while True:
@@ -175,6 +176,17 @@ def run(
             result.error_reason = "openai_error"
             return result
 
+        rounds += 1
+        # One line per research model call: with `turn_finished` this
+        # shows in Cloud Logging whether a turn kept calling the model.
+        _LOG.info(
+            "research_call",
+            round=rounds,
+            tokens_in=resp.tokens_in,
+            tokens_out=resp.tokens_out,
+            tool_calls=len(resp.tool_calls),
+            elapsed_ms=ctx.elapsed_ms(),
+        )
         yield _charge(ctx, resp)
         previous_id = resp.response_id or previous_id
         ctx.trace.last_response_id = previous_id
@@ -215,6 +227,9 @@ def run(
             tool_choice = "none"
             continue
 
+        if deps.cancel is not None:
+            # The caller left while the model was answering: run no tools.
+            deps.cancel.raise_if_cancelled()
         remaining = ctx.remaining_tool_calls()
         batch = resp.tool_calls[: max(0, remaining)]
         refused = resp.tool_calls[max(0, remaining) :]

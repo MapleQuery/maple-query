@@ -31,7 +31,8 @@ services/agent-service/
 
 | Method | Path                              | Auth   | Purpose                                                                                              |
 | ------ | --------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| POST   | `/chat`                           | Bearer | SSE stream of the 5.1 loop's typed events (`turn_start`…`done`). One request = one turn.             |
+| POST   | `/chat`                           | Bearer | SSE stream of the 5.1 loop's typed events (`turn_start`…`done`). One request = one turn. A client disconnect cancels the turn (see "Client disconnect"). |
+| POST   | `/chat/cancel`                    | Bearer | `{turn_id}` → `{cancelled}`. Stops a running turn by the `X-MQ-Turn` id the web relay put on its `/chat` request. Idempotent; `false` when the turn isn't running on this instance. |
 | POST   | `/sql/run`                        | Bearer | Public wrap around the loop's `run_sql` tool. Identical guardrails. Powers the "edit this step" UI. |
 | GET    | `/datasets`                       | Bearer | With `q`: VECTOR_SEARCH over `semantic.datasets`. Without: straight scan by `generated_at DESC`.     |
 | GET    | `/datasets/{package_id}`          | Bearer | Single semantic row by exact `package_id` (title, summary, grain, measures, dimensions, coverage). The detail page uses this instead of searching its own UUID via `?q=`, which rarely returned the row. 404 when unknown. |
@@ -43,6 +44,27 @@ services/agent-service/
 | GET    | `/readyz`                         | —      | OpenAI + BQ + snapshot canary. 503 if any fails. Cloud Run startup probe.                            |
 
 `/sql/run`'s `status` widens PRD 5.2 §2.2 to match the loop's actual return surface: `ok | guard_rejected | column_not_in_doc | budget_exceeded | execution_error`. This keeps the model-invoked path and the public endpoint behavioural identical.
+
+## Client disconnect
+
+A turn whose client goes away before `done` (closed tab, Stop, navigation) is cancelled, so it stops spending OpenAI credit. Before Dec 2026 it wasn't, for two reasons:
+
+1. **In the service.** ASGI cancellation stopped only the async byte stream, while the turn kept running on worker threads. A "you"-phrased question, whose research runs on its own thread beside the guard classifier, ran every remaining model and tool round. The log showed `terminal_state="unknown"` and `dollars=0`.
+2. **In front of it.** Cloud Run's front end does not pass a client disconnect on to the container over HTTP/1.1. It keeps reading the SSE stream to the end, so the container never sees the client leave. This was checked live on 2026-12-20: the client dropped 10 s in, the request log shows the full 16 KB response read over 51 s, and the turn ran to `done`.
+
+So a turn is cancelled by either of two signals:
+
+- **Disconnect** (direct clients: local, CLI, anything not behind Cloud Run's HTTP/1.1 front end). `sse.TurnStreamingResponse` calls `on_close` when the response ends, on every path: normal end, Starlette's `http.disconnect` cancellation (uvicorn speaks ASGI 2.3), or a failed send. If the stream did not complete (`StreamState.completed`), the route trips the token. Starlette leaves the body generator suspended after a disconnect, so the cancel can't sit in a `finally` there.
+- **`POST /chat/cancel {turn_id}`** (production). The web relay puts a random `X-MQ-Turn` UUID on each `/chat` request it forwards, never one from the browser. When the browser leaves, it calls `/chat/cancel` with that id. `AppState.turns` (`TurnRegistry`) maps the ids of turns running on this instance to their tokens, and the entry is released when the turn's `turn_finished` is logged. The registry is per instance and in memory, like the replay cache, so a cancel that lands on another instance returns `cancelled: false` and that turn runs on. At current traffic one instance serves nearly everything; Cloud Run session affinity would narrow the gap if that changes. If the stream is still open when the token trips, it ends with one `error` frame, `reason: "turn_cancelled"`.
+
+Mechanics, for both:
+
+- `routes/chat.py` gives each turn a `CancelToken` (`semantic_enrich.clients.turn_cancel`) through `AppState.run_turn(cancel=…)`.
+- Once tripped, no new model or tool call starts, and the OpenAI call in flight is aborted at the socket (see the semantic-enrich doc, "Cancellation").
+- A background thread (`turn-cancel-drain`) steps the turn until it unwinds (`sse.drain_cancelled`). `SerialIterator` serialises the steps, so the drain waits for a step already running on another thread. The drain lets the turn's `finally` blocks run (span closed, research worker stopped) and picks up its last cost reading. The thread then logs `turn_finished` once.
+- A turn that completes is untouched: same events, same `turn_finished` fields, replay cache and idempotency unchanged. A cancelled turn writes nothing to the replay cache.
+
+Tests: `tests/test_chat_cancel.py` runs the app under a real uvicorn server with a scripted model. It covers a dropped connection mid-turn, and `/chat/cancel` while the stream is still being read (the Cloud Run case). For each it checks that the in-flight call is aborted within 1 s, that no further model call follows, and that a single `cancelled` line is logged with cost so far. It also checks that cancel is idempotent and needs the bearer token, and that a completed turn still logs `done` and leaves no registry entry. The relay side is in [web](web.md) and `web/tests/relay.test.ts`.
 
 ## Auth
 
@@ -103,6 +125,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/datasets | jq .
 - `test_sql_route.py` — `SELECT 1` → `ok`; `INSERT` → `guard_rejected` with no BQ dry-run.
 - `test_datasets_route.py` — scan / vector-search / column listing / 404 on unknown package.
 - `test_healthz_readyz.py` — healthz always 200; readyz 503 on any canary failure.
+- `test_chat_cancel.py` — disconnect mid-turn and `/chat/cancel` under a real uvicorn server: in-flight model call aborted, no later calls, one `cancelled` `turn_finished`; cancel idempotent and authenticated; a completed turn still logs `done`.
 - `test_user_header.py` — `X-MQ-User` shape check, PostHog id and log field when valid, fallback when absent or malformed, never in the turn pipeline.
 - `test_startup_config.py` — missing `MQAGENT_OPENAI_API_KEY` / `MQAGENT_GCP_PROJECT_ID` refuses to start.
 
@@ -164,5 +187,7 @@ From that point on, every push to `main` (touching the service trees) triggers t
 ## Observability
 
 - **Cloud Run stdout logs** → Cloud Logging as structlog JSON. `resource.type="cloud_run_revision"`.
-- **Structured event of note**: `turn_finished` at the end of every `/chat`, carrying `{conversation_id, tool_calls, dollars, elapsed_ms, terminal_state, user_id}` (`user_id` is null for anonymous turns). Grep this to spot-check demo sessions.
+- **Structured event of note**: `turn_finished` at the end of every `/chat`, carrying `{conversation_id, tool_calls, dollars, elapsed_ms, terminal_state, user_id}` (`user_id` is null for anonymous turns). Grep this to spot-check demo sessions. `terminal_state` is `done | error | cancelled`. A `cancelled` line adds `cancel_reason` (`client_disconnected`, or `client_cancelled` from `/chat/cancel`), `cancelled_at_ms` (when the client left) and `unwound` (`cancelled`: stopped at its next model or tool call; `completed`: it needed no further call; `error`). Its `dollars` and `tool_calls` are the spend so far: the last `cost_update` reading (v2 emits a final one on cancellation, so web-search spend is included) and the tool results completed. Tokens of the aborted in-flight call aren't known, because OpenAI never returned its usage. PostHog `chat_turn_finished` carries the same `terminal_state` and figures.
+- **`turn_cancel_request {turn_id, found}`**: one per `POST /chat/cancel`.
+- **Per-call lines**: `research_call {round, tokens_in, tokens_out, tool_calls, elapsed_ms}` for each research model call. On a cancelled turn there are two more: `openai_call_aborted {method, call_ms}` when a call in flight was cut off, and `openai_call_refused {method}` when the turn tried to start a call after the token tripped. With `turn_finished`, these show in Cloud Logging whether a turn kept calling the model after its client left.
 - **Cloud Run built-ins**: request count / latency / instance count. No custom metrics for M4.

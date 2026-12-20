@@ -30,6 +30,9 @@ from agent_service.config import AgentServiceSettings
 _log = structlog.get_logger("agent_service.telemetry")
 
 USER_HEADER = "X-MQ-User"
+# Random per-request id the web relay puts on `/chat`, and names again
+# in `POST /chat/cancel` when the browser goes away.
+TURN_HEADER = "X-MQ-Turn"
 
 
 def parse_user_header(value: str | None) -> str | None:
@@ -56,6 +59,12 @@ def parse_user_header(value: str | None) -> str | None:
     if canonical != candidate.lower():
         return None
     return canonical
+
+
+def parse_turn_header(value: str | None) -> str | None:
+    """Return the relay's turn id from `X-MQ-Turn`, or `None`. Same
+    canonical-UUID rule as `X-MQ-User`."""
+    return parse_user_header(value)
 
 
 def build_posthog_client(settings: AgentServiceSettings) -> Any:

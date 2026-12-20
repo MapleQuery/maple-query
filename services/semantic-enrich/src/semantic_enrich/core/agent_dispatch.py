@@ -14,6 +14,7 @@ from typing import Literal
 
 from semantic_enrich.clients.bq import BqClient
 from semantic_enrich.clients.openai import OpenAIClient
+from semantic_enrich.clients.turn_cancel import CancelToken
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import agent_events, agent_loop
 from semantic_enrich.core.agent import memory, phases, pipeline, system_guard
@@ -51,6 +52,7 @@ class LoopHandle:
         request: ChatRequest,
         *,
         session_parent: str | None = None,
+        cancel: CancelToken | None = None,
     ) -> Iterator[agent_events.AgentEvent]:
         return run_turn_traced(
             request=request,
@@ -58,6 +60,7 @@ class LoopHandle:
             session_parent=session_parent,
             run_turn_fn=resolve_run_turn(self.loop_impl),
             loop_impl=self.loop_impl,
+            cancel=cancel,
         )
 
 

@@ -8,6 +8,7 @@ runs a request.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -16,6 +17,7 @@ import structlog
 from fastapi import Request
 from semantic_enrich.clients.bq import BqClient, RealBqClient
 from semantic_enrich.clients.openai import OpenAIClient, RealOpenAIClient
+from semantic_enrich.clients.turn_cancel import CancelToken
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core.agent_dispatch import (
     LoopImpl,
@@ -40,6 +42,42 @@ _log = structlog.get_logger("agent_service.deps")
 
 class ProbeFn(Protocol):
     def __call__(self) -> None: ...
+
+
+class TurnRegistry:
+    """In-flight turns on this instance: relay turn id → `CancelToken`.
+
+    Lets `POST /chat/cancel` stop a turn whose client has gone away.
+    Needed because Cloud Run's front end does not pass a client
+    disconnect through to the container on HTTP/1.1: it keeps reading
+    the stream to the end. Per instance and in memory, like the replay
+    cache; a cancel that lands on another instance finds nothing."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._turns: dict[str, CancelToken] = {}
+
+    def register(self, turn_id: str, token: CancelToken) -> None:
+        with self._lock:
+            self._turns[turn_id] = token
+
+    def release(self, turn_id: str) -> None:
+        with self._lock:
+            self._turns.pop(turn_id, None)
+
+    def cancel(self, turn_id: str, reason: str) -> bool:
+        """Trip the turn's token; False when the turn is not running
+        here (finished, never seen, or on another instance)."""
+        with self._lock:
+            token = self._turns.get(turn_id)
+        if token is None:
+            return False
+        token.cancel(reason)
+        return True
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._turns)
 
 
 @dataclass
@@ -69,21 +107,26 @@ class AppState:
             max_entries=1000, ttl_seconds=86_400
         )
     )
+    # Turns running on this instance, by the relay's `X-MQ-Turn` id.
+    turns: TurnRegistry = field(default_factory=TurnRegistry)
 
     def run_turn(
         self,
         request: ChatRequest,
         *,
         session_parent: str | None = None,
+        cancel: CancelToken | None = None,
     ) -> Iterator[AgentEvent]:
         """The traced turn driver for the configured loop. Routes call
-        this instead of importing an orchestrator module."""
+        this instead of importing an orchestrator module. `cancel` is
+        tripped when the client disconnects (see `routes/chat.py`)."""
         events: Iterator[AgentEvent] = run_turn_traced(
             request=request,
             deps=self.loop_deps,
             session_parent=session_parent,
             run_turn_fn=resolve_run_turn(self.loop_impl),
             loop_impl=self.loop_impl,
+            cancel=cancel,
         )
         return events
 
