@@ -258,3 +258,21 @@ def test_completed_turn_logs_done_as_before(
     assert "cancel_reason" not in entry
     assert entry["tool_calls"] == 1
     assert entry["dollars"] > 0
+
+
+def test_serial_iterator_keeps_the_turns_exception() -> None:
+    # The step that raises TurnCancelled may run on an executor thread
+    # whose result nobody reads; the drain must still see it.
+    from semantic_enrich.clients.turn_cancel import TurnCancelled
+
+    from agent_service.sse import SerialIterator, drain_cancelled
+
+    def turn() -> Iterator[Any]:
+        yield "first"
+        raise TurnCancelled("client_disconnected")
+
+    serial = SerialIterator(turn())
+    assert next(serial) == "first"
+    with pytest.raises(TurnCancelled):
+        next(serial)  # the orphaned step
+    assert drain_cancelled(serial) == "cancelled"

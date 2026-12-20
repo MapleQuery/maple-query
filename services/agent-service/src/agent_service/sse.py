@@ -53,13 +53,26 @@ class SerialIterator:
     def __init__(self, inner: Iterator[AgentEvent]) -> None:
         self._inner = inner
         self._lock = threading.Lock()
+        self._error: BaseException | None = None
 
     def __iter__(self) -> SerialIterator:
         return self
 
     def __next__(self) -> AgentEvent:
         with self._lock:
-            return next(self._inner)
+            # A generator that raised is finished, and a later `next()`
+            # would just say StopIteration. Keep the exception, so the
+            # drain still learns the turn was cancelled when the step
+            # that raised it ran on a thread nobody was waiting on any more.
+            if self._error is not None:
+                raise self._error
+            try:
+                return next(self._inner)
+            except StopIteration:
+                raise
+            except BaseException as exc:
+                self._error = exc
+                raise
 
     def close(self) -> None:
         close = getattr(self._inner, "close", None)

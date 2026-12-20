@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any, TypeVar
@@ -153,8 +154,11 @@ class CancellableOpenAIClient:
     def cancel_token(self) -> CancelToken:
         return self._token
 
-    def _call(self, fn: Callable[[], T]) -> T:
-        self._token.raise_if_cancelled()
+    def _call(self, method: str, fn: Callable[[], T]) -> T:
+        if self._token.cancelled:
+            _LOG.info("openai_call_refused", method=method, reason=self._token.reason)
+            raise TurnCancelled(self._token.reason or "cancelled")
+        started = time.monotonic()
         with bound(self._token):
             try:
                 return fn()
@@ -162,21 +166,28 @@ class CancellableOpenAIClient:
                 raise
             except Exception as exc:
                 if self._token.cancelled:
+                    _LOG.info(
+                        "openai_call_aborted",
+                        method=method,
+                        call_ms=int((time.monotonic() - started) * 1000),
+                        reason=self._token.reason,
+                        error=type(exc).__name__,
+                    )
                     raise TurnCancelled(self._token.reason or "cancelled") from exc
                 raise
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        result: list[list[float]] = self._call(lambda: self._inner.embed(texts))
+        result: list[list[float]] = self._call("embed", lambda: self._inner.embed(texts))
         return result
 
     def generate_structured(self, *args: Any, **kwargs: Any) -> Any:
-        return self._call(lambda: self._inner.generate_structured(*args, **kwargs))
+        return self._call("generate_structured", lambda: self._inner.generate_structured(*args, **kwargs))
 
     def chat_with_tools(self, *args: Any, **kwargs: Any) -> Any:
-        return self._call(lambda: self._inner.chat_with_tools(*args, **kwargs))
+        return self._call("chat_with_tools", lambda: self._inner.chat_with_tools(*args, **kwargs))
 
     def respond(self, *args: Any, **kwargs: Any) -> Any:
-        return self._call(lambda: self._inner.respond(*args, **kwargs))
+        return self._call("respond", lambda: self._inner.respond(*args, **kwargs))
 
     def __getattr__(self, name: str) -> Any:
         # Anything else (test-fake bookkeeping, SDK passthroughs) is the
