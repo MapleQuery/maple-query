@@ -78,7 +78,7 @@ export async function relay(req: Request, path: string[], deps: RelayDeps): Prom
     signal: req.signal,
   };
 
-  if (joined === "chat") return chatStream(`${deps.base}/chat${search}`, init, deps.fetch);
+  if (joined === "chat") return chatStream(`${deps.base}/chat${search}`, init, deps.fetch, req.signal);
 
   const upstream = await deps.fetch(`${deps.base}/${joined}${search}`, init);
 
@@ -104,18 +104,38 @@ export async function relay(req: Request, path: string[], deps: RelayDeps): Prom
  * event, which the chat already renders, since the status line has been
  * sent by then. On the Node runtime the whole stream may run up to the
  * route's `maxDuration` (300 s on Hobby), well past the agent's ceiling.
+ *
+ * When the browser goes away (tab closed, Stop, navigation), the upstream
+ * fetch is aborted, so agent-service sees the disconnect and cancels the
+ * turn instead of paying for the rest of it. Two signals can carry that:
+ * Next cancels this response body (`cancel` below), and `req.signal`
+ * aborts. Either one aborts the upstream request.
  */
-function chatStream(url: string, init: RequestInit, fetchImpl: typeof fetch): Response {
+function chatStream(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch,
+  clientSignal: AbortSignal,
+): Response {
   const encoder = new TextEncoder();
+  const upstreamAbort = new AbortController();
+  let beat: ReturnType<typeof setInterval> | undefined;
+  const abortUpstream = () => {
+    clearInterval(beat);
+    upstreamAbort.abort();
+  };
+  if (clientSignal.aborted) abortUpstream();
+  else clientSignal.addEventListener("abort", abortUpstream, { once: true });
+
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       controller.enqueue(encoder.encode(": connecting\n\n"));
       // Keep the connection visibly alive through a slow cold start.
-      const beat = setInterval(() => {
+      beat = setInterval(() => {
         controller.enqueue(encoder.encode(": waiting\n\n"));
       }, 10_000);
       try {
-        const upstream = await fetchImpl(url, init);
+        const upstream = await fetchImpl(url, { ...init, signal: upstreamAbort.signal });
         clearInterval(beat);
         if (!upstream.ok || !upstream.body) {
           const detail = (await upstream.text()).slice(0, 300);
@@ -128,6 +148,15 @@ function chatStream(url: string, init: RequestInit, fetchImpl: typeof fetch): Re
           return;
         }
         const reader = upstream.body.getReader();
+        // Aborting the fetch errors its body in undici; cancelling the
+        // reader too closes the upstream connection on any fetch.
+        upstreamAbort.signal.addEventListener(
+          "abort",
+          () => {
+            reader.cancel().catch(() => undefined);
+          },
+          { once: true },
+        );
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -136,6 +165,9 @@ function chatStream(url: string, init: RequestInit, fetchImpl: typeof fetch): Re
         controller.close();
       } catch (err) {
         clearInterval(beat);
+        // The browser left and the upstream request was aborted on its
+        // behalf: nobody is listening for an error frame.
+        if (upstreamAbort.signal.aborted) return;
         const frame = { message: `agent-service unreachable: ${String(err)}`, retryable: true };
         try {
           controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify(frame)}\n\n`));
@@ -144,6 +176,9 @@ function chatStream(url: string, init: RequestInit, fetchImpl: typeof fetch): Re
           // The client already went away; nothing is left to tell.
         }
       }
+    },
+    cancel() {
+      abortUpstream();
     },
   });
   return new Response(stream, {

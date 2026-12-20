@@ -104,3 +104,107 @@ test("the route runs on Node with maxDuration 300 and passes the session resolve
   assert.match(src, /userId: currentAppUserId/);
   assert.doesNotMatch(src, /req\.headers\.get\(["']x-mq-user["']\)/i);
 });
+
+// ── browser disconnect reaches agent-service ──────────────────────────
+
+/** An upstream /chat that sends one frame, then holds the stream open. */
+function heldUpstream(record: { signal?: AbortSignal; bodyCancelled: boolean }): RelayDeps["fetch"] {
+  return (async (_url: string | URL | Request, init?: RequestInit) => {
+    record.signal = init?.signal ?? undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new TextEncoder().encode('event: turn_start\ndata: {"type":"turn_start"}\n\n'));
+      },
+      cancel() {
+        record.bodyCancelled = true;
+      },
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  }) as typeof fetch;
+}
+
+async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, needle: string): Promise<void> {
+  let text = "";
+  while (!text.includes(needle)) {
+    const { done, value } = await reader.read();
+    assert.ok(!done, `stream ended before ${needle}`);
+    text += new TextDecoder().decode(value);
+  }
+}
+
+test("/chat: the browser cancelling the body aborts the upstream request", async () => {
+  const record: { signal?: AbortSignal; bodyCancelled: boolean } = { bodyCancelled: false };
+  const res = await relay(forged("chat", "POST"), ["chat"], {
+    ...deps(null, []),
+    fetch: heldUpstream(record),
+  });
+  const reader = res.body!.getReader();
+  await readUntil(reader, "turn_start");
+  assert.ok(record.signal && !record.signal.aborted, "upstream open while the browser reads");
+  await reader.cancel();
+  assert.ok(record.signal.aborted, "upstream fetch aborted");
+  assert.ok(record.bodyCancelled, "upstream body cancelled");
+});
+
+test("/chat: an aborted request signal aborts the upstream request", async () => {
+  const record: { signal?: AbortSignal; bodyCancelled: boolean } = { bodyCancelled: false };
+  const browser = new AbortController();
+  const req = new Request("https://maple-query.vercel.app/api/mq/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ conversation_id: "c", question: "q" }),
+    signal: browser.signal,
+  });
+  const res = await relay(req, ["chat"], { ...deps(null, []), fetch: heldUpstream(record) });
+  const reader = res.body!.getReader();
+  await readUntil(reader, "turn_start");
+  browser.abort();
+  assert.ok(record.signal?.aborted, "upstream fetch aborted");
+  assert.ok(record.bodyCancelled, "upstream body cancelled");
+});
+
+test("/chat: over a real socket, agent-service sees the disconnect", async () => {
+  const http = await import("node:http");
+  let upstreamClosed!: () => void;
+  const closed = new Promise<void>((resolve) => (upstreamClosed = resolve));
+  let finishedNormally = false;
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write('event: turn_start\ndata: {"type":"turn_start"}\n\n');
+    // Never ends on its own: only a client disconnect closes it.
+    res.on("close", () => {
+      finishedNormally = res.writableFinished;
+      upstreamClosed();
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as { port: number };
+  try {
+    const res = await relay(forged("chat", "POST"), ["chat"], {
+      ...deps(null, []),
+      base: `http://127.0.0.1:${port}`,
+      fetch,
+    });
+    const reader = res.body!.getReader();
+    await readUntil(reader, "turn_start");
+    await reader.cancel();
+    await Promise.race([
+      closed,
+      new Promise((_, reject) => setTimeout(() => reject(new Error("upstream never saw the disconnect")), 3000)),
+    ]);
+    assert.equal(finishedNormally, false, "closed by the client, not completed");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test("/chat: a completed upstream stream passes through unchanged", async () => {
+  const frames = 'event: turn_start\ndata: {}\n\nevent: done\ndata: {"type":"done"}\n\n';
+  const res = await relay(forged("chat", "POST"), ["chat"], {
+    ...deps(null, []),
+    fetch: (async () =>
+      new Response(frames, { headers: { "content-type": "text/event-stream" } })) as typeof fetch,
+  });
+  assert.equal(await res.text(), `: connecting\n\n${frames}`);
+});

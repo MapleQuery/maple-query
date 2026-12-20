@@ -215,6 +215,9 @@ def run(
             tool_choice = "none"
             continue
 
+        if deps.cancel is not None:
+            # The caller left while the model was answering: run no tools.
+            deps.cancel.raise_if_cancelled()
         remaining = ctx.remaining_tool_calls()
         batch = resp.tool_calls[: max(0, remaining)]
         refused = resp.tool_calls[max(0, remaining) :]

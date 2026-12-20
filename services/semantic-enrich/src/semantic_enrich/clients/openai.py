@@ -23,6 +23,7 @@ from typing import Any, Protocol, runtime_checkable
 from openai import OpenAI
 from tenacity import Retrying
 
+from semantic_enrich.clients.turn_cancel import abortable_http_client
 from semantic_enrich.providers.braintrust_tracing import wrap_openai_client
 from semantic_enrich.providers.openai_retry import openai_retry_policy
 
@@ -184,6 +185,7 @@ class RealOpenAIClient:
         request_timeout_s: float,
         max_retries: int,
         retry: Retrying | None = None,
+        base_url: str | None = None,
     ) -> None:
         # `openai.OpenAI` itself supports `max_retries`, but we
         # centralise retry policy in tenacity so the shape matches
@@ -193,11 +195,15 @@ class RealOpenAIClient:
         # Braintrust key was configured at startup. `wrap_openai_client`
         # is a no-op when tracing is disabled, so this call is safe in
         # every environment.
+        # The abortable transport lets a cancelled turn shut the socket
+        # of a call already in flight (see `clients.turn_cancel`).
         self._client = wrap_openai_client(
             OpenAI(
                 api_key=api_key,
                 timeout=request_timeout_s,
                 max_retries=0,
+                base_url=base_url,
+                http_client=abortable_http_client(),
             )
         )
         self._embedding_model = embedding_model

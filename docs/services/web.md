@@ -731,6 +731,11 @@ runtime, `maxDuration = 300`, the Hobby maximum; logic in
 `lib/server/relay.ts`) relays the paths the app uses (`chat`, `sql/run`,
 `corpus/stats`, `datasets/...`) to Cloud Run, adding the bearer token
 server-side and streaming SSE straight through. Anything else is a 404.
+When the browser goes away mid-answer, the `/chat` relay aborts its
+upstream fetch: on Next cancelling the response body, or on `req.signal`
+aborting. agent-service then sees the disconnect and cancels the turn
+instead of paying for the rest of it ([agent-service](agent-service.md#client-disconnect);
+`tests/relay.test.ts` checks it over a real socket).
 The token must never be a `NEXT_PUBLIC_` variable: those are inlined
 into the client bundle. `next.config.js` fails the build if any
 `NEXT_PUBLIC_` variable's name reads like a secret (TOKEN, SECRET,

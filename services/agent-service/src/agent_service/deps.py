@@ -16,6 +16,7 @@ import structlog
 from fastapi import Request
 from semantic_enrich.clients.bq import BqClient, RealBqClient
 from semantic_enrich.clients.openai import OpenAIClient, RealOpenAIClient
+from semantic_enrich.clients.turn_cancel import CancelToken
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core.agent_dispatch import (
     LoopImpl,
@@ -75,15 +76,18 @@ class AppState:
         request: ChatRequest,
         *,
         session_parent: str | None = None,
+        cancel: CancelToken | None = None,
     ) -> Iterator[AgentEvent]:
         """The traced turn driver for the configured loop. Routes call
-        this instead of importing an orchestrator module."""
+        this instead of importing an orchestrator module. `cancel` is
+        tripped when the client disconnects (see `routes/chat.py`)."""
         events: Iterator[AgentEvent] = run_turn_traced(
             request=request,
             deps=self.loop_deps,
             session_parent=session_parent,
             run_turn_fn=resolve_run_turn(self.loop_impl),
             loop_impl=self.loop_impl,
+            cancel=cancel,
         )
         return events
 

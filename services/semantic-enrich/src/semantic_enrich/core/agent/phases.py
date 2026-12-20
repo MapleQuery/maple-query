@@ -24,6 +24,7 @@ from typing import Any, Literal, Protocol
 
 from semantic_enrich.clients.bq import BqClient
 from semantic_enrich.clients.openai import OpenAIClient
+from semantic_enrich.clients.turn_cancel import CancelToken
 from semantic_enrich.config.settings import Settings
 from semantic_enrich.core import agent_events, agent_history, agent_tools
 from semantic_enrich.core.agent.derivation import Derivation
@@ -164,6 +165,10 @@ class PipelineDeps:
     trace_parent: str | None = None
     triage: TriagePhase = field(default_factory=lambda: PassthroughTriage())
     memory: MemoryPhase = field(default_factory=lambda: NoopMemory())
+    # Tripped by the caller (the HTTP route on client disconnect). Set
+    # per turn by `run_turn_traced`, together with a cancel-aware
+    # `openai_client`; None for callers that cannot go away.
+    cancel: CancelToken | None = None
 
 
 @dataclass

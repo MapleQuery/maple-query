@@ -4,23 +4,41 @@ Delegates the whole turn to the flag-selected loop via
 `AppState.run_turn`; the route only marshals the request body, wraps
 the sync event iterator into an async byte stream, and slaps the
 SSE-required response headers on the way out.
+
+A client that disconnects before the turn ends cancels it: the route
+trips the turn's `CancelToken` when the response closes without the
+stream completing, a background thread lets the turn unwind, and one
+`turn_finished` line is logged with `terminal_state="cancelled"` and
+the cost so far.
 """
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
 import structlog
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from semantic_enrich.core.agent_events import Done, ErrorEvent
+from semantic_enrich.clients.turn_cancel import CancelToken
+from semantic_enrich.core.agent_events import (
+    CostUpdate,
+    Done,
+    ErrorEvent,
+    ToolResult,
+)
 from semantic_enrich.core.agent_request import ChatRequest
 from starlette.concurrency import run_in_threadpool
 
 from agent_service.auth import BearerAuth
 from agent_service.deps import AppState, get_app_state
-from agent_service.sse import sse_stream
+from agent_service.sse import (
+    SerialIterator,
+    StreamState,
+    TurnStreamingResponse,
+    drain_cancelled,
+    sse_stream,
+)
 from agent_service.telemetry import USER_HEADER, capture, parse_user_header
 
 router = APIRouter()
@@ -56,7 +74,7 @@ async def chat(
     body: ChatBody,
     request: Request,
     state: AppState = Depends(get_app_state),
-) -> StreamingResponse:
+) -> TurnStreamingResponse:
     chat_request = ChatRequest(
         conversation_id=body.conversation_id,
         history=body.history,
@@ -75,7 +93,13 @@ async def chat(
     session_parent = await run_in_threadpool(
         state.session_spans.get_or_create, body.conversation_id
     )
-    events = state.run_turn(chat_request, session_parent=session_parent)
+    # Tripped when the client goes away before the turn ends: the turn
+    # then starts no new model or tool call, the OpenAI call in flight
+    # is aborted, and the turn unwinds (see `clients.turn_cancel`).
+    cancel = CancelToken()
+    events = state.run_turn(
+        chat_request, session_parent=session_parent, cancel=cancel
+    )
     # Signed-in app user, for analytics and logs only. Deliberately not
     # passed into `ChatRequest`: the turn pipeline behaves the same with
     # or without it, and it never reaches a prompt or a trace.
@@ -83,57 +107,107 @@ async def chat(
 
     started = time.monotonic()
     tool_calls_total = 0
+    tool_results_seen = 0
     dollars_total = 0.0
+    dollars_so_far = 0.0
     terminal_state = "unknown"
+    logged = threading.Lock()
 
     def _observe(chunk_iter: Any) -> Any:
         """Wrap the loop iterator so the route can log a single
-        `turn_finished` event after the SSE stream drains — regardless of
-        whether the client stayed connected."""
-        nonlocal tool_calls_total, dollars_total, terminal_state
+        `turn_finished` event: after the SSE stream drains, or after a
+        cancelled turn unwinds. Cost so far comes from the cumulative
+        `cost_update` readings until `done` gives the final figure."""
+        nonlocal tool_calls_total, tool_results_seen, dollars_total
+        nonlocal dollars_so_far, terminal_state
         for event in chunk_iter:
             if isinstance(event, Done):
                 tool_calls_total = event.total_tool_calls
                 dollars_total = event.total_dollars
+                dollars_so_far = event.total_dollars
                 terminal_state = "done"
+            elif isinstance(event, CostUpdate):
+                dollars_so_far = event.dollars_spent
+            elif isinstance(event, ToolResult):
+                tool_results_seen += 1
             elif isinstance(event, ErrorEvent):
                 terminal_state = "error"
             yield event
 
-    async def stream() -> Any:
-        try:
-            async for chunk in sse_stream(_observe(events), request=request):
-                yield chunk
-        finally:
-            elapsed_ms = int((time.monotonic() - started) * 1000)
-            _log.info(
-                "turn_finished",
-                conversation_id=body.conversation_id,
-                tool_calls=tool_calls_total,
-                dollars=round(dollars_total, 6),
-                elapsed_ms=elapsed_ms,
-                terminal_state=terminal_state,
-                user_id=user_id,
-            )
-            capture(
-                state.posthog,
-                # Anonymous turns keep today's per-conversation id.
-                distinct_id=user_id or body.conversation_id,
-                event="chat_turn_finished",
-                properties={
-                    "conversation_id": body.conversation_id,
-                    "tool_calls": tool_calls_total,
-                    "dollars": round(dollars_total, 6),
-                    "elapsed_ms": elapsed_ms,
-                    "terminal_state": terminal_state,
-                    "question_length": len(body.question),
-                    "history_length": len(body.history),
-                    "signed_in": user_id is not None,
-                },
-            )
+    turn = SerialIterator(_observe(events))
+    stream_state = StreamState()
 
-    return StreamingResponse(
+    def _log_finished(
+        final_state: str, **cancel_fields: Any
+    ) -> None:
+        # Exactly once per request, whichever path ends the turn.
+        if not logged.acquire(blocking=False):
+            return
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        # A finished stream reports exactly what it always did (the
+        # `done` totals); a cancelled one reports what it got through.
+        tool_calls, dollars = tool_calls_total, dollars_total
+        if final_state == "cancelled" and terminal_state != "done":
+            tool_calls, dollars = tool_results_seen, dollars_so_far
+        _log.info(
+            "turn_finished",
+            conversation_id=body.conversation_id,
+            tool_calls=tool_calls,
+            dollars=round(dollars, 6),
+            elapsed_ms=elapsed_ms,
+            terminal_state=final_state,
+            user_id=user_id,
+            **cancel_fields,
+        )
+        capture(
+            state.posthog,
+            # Anonymous turns keep today's per-conversation id.
+            distinct_id=user_id or body.conversation_id,
+            event="chat_turn_finished",
+            properties={
+                "conversation_id": body.conversation_id,
+                "tool_calls": tool_calls,
+                "dollars": round(dollars, 6),
+                "elapsed_ms": elapsed_ms,
+                "terminal_state": final_state,
+                "question_length": len(body.question),
+                "history_length": len(body.history),
+                "signed_in": user_id is not None,
+            },
+        )
+
+    def _drain_and_log() -> None:
+        # Off the event loop: waits for any step still in flight (its
+        # OpenAI call has just been aborted), then lets the turn unwind
+        # so its last cost reading is counted and its spans close.
+        cancelled_at_ms = int((time.monotonic() - started) * 1000)
+        unwound = drain_cancelled(turn)
+        _log_finished(
+            "cancelled",
+            cancel_reason=cancel.reason,
+            # When the client left, and how the turn then ended
+            # (`cancelled`: stopped at its next model/tool call).
+            cancelled_at_ms=cancelled_at_ms,
+            unwound=unwound,
+        )
+
+    def _on_close() -> None:
+        if stream_state.completed:
+            return
+        if cancel.cancel("client_disconnected"):
+            threading.Thread(
+                target=_drain_and_log, name="turn-cancel-drain", daemon=True
+            ).start()
+
+    async def stream() -> Any:
+        async for chunk in sse_stream(turn, request=request, state=stream_state):
+            yield chunk
+        if stream_state.completed:
+            _log_finished(terminal_state)
+
+    return TurnStreamingResponse(
         stream(),
+        on_close=_on_close,
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",

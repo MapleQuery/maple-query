@@ -31,7 +31,7 @@ services/agent-service/
 
 | Method | Path                              | Auth   | Purpose                                                                                              |
 | ------ | --------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| POST   | `/chat`                           | Bearer | SSE stream of the 5.1 loop's typed events (`turn_start`…`done`). One request = one turn.             |
+| POST   | `/chat`                           | Bearer | SSE stream of the 5.1 loop's typed events (`turn_start`…`done`). One request = one turn. A client disconnect cancels the turn (see "Client disconnect"). |
 | POST   | `/sql/run`                        | Bearer | Public wrap around the loop's `run_sql` tool. Identical guardrails. Powers the "edit this step" UI. |
 | GET    | `/datasets`                       | Bearer | With `q`: VECTOR_SEARCH over `semantic.datasets`. Without: straight scan by `generated_at DESC`.     |
 | GET    | `/datasets/{package_id}`          | Bearer | Single semantic row by exact `package_id` (title, summary, grain, measures, dimensions, coverage). The detail page uses this instead of searching its own UUID via `?q=`, which rarely returned the row. 404 when unknown. |
@@ -43,6 +43,18 @@ services/agent-service/
 | GET    | `/readyz`                         | —      | OpenAI + BQ + snapshot canary. 503 if any fails. Cloud Run startup probe.                            |
 
 `/sql/run`'s `status` widens PRD 5.2 §2.2 to match the loop's actual return surface: `ok | guard_rejected | column_not_in_doc | budget_exceeded | execution_error`. This keeps the model-invoked path and the public endpoint behavioural identical.
+
+## Client disconnect
+
+A caller that closes the `/chat` stream before `done` (closed tab, Stop, the web relay aborting its fetch) cancels the turn, so it stops spending OpenAI credit. Before Dec 2026 it didn't: ASGI cancellation stopped only the async byte stream, while the turn kept running on worker threads. A "you"-phrased question, whose research runs on its own thread beside the guard classifier, ran every remaining model and tool round. The log showed `terminal_state="unknown"` and `dollars=0`.
+
+- `routes/chat.py` gives each turn a `CancelToken` (`semantic_enrich.clients.turn_cancel`) through `AppState.run_turn(cancel=…)`.
+- `sse.TurnStreamingResponse` calls `on_close` when the response ends, on every path: normal end, Starlette's `http.disconnect` cancellation (uvicorn speaks ASGI 2.3), or a failed send. If the stream did not complete (`StreamState.completed`), the route trips the token. Starlette leaves the body generator suspended after a disconnect, so the cancel can't sit in a `finally` there.
+- Once tripped, no new model or tool call starts, and the OpenAI call in flight is aborted at the socket (see the semantic-enrich doc, "Cancellation").
+- A background thread (`turn-cancel-drain`) steps the turn until it unwinds (`sse.drain_cancelled`). `SerialIterator` serialises the steps, so the drain waits for a step already running on another thread. The drain lets the turn's `finally` blocks run (span closed, research worker stopped) and picks up its last cost reading. The thread then logs `turn_finished` once.
+- A turn that completes is untouched: same events, same `turn_finished` fields, replay cache and idempotency unchanged. A cancelled turn writes nothing to the replay cache.
+
+Tests: `tests/test_chat_cancel.py` runs the app under a real uvicorn server with a scripted model and drops the connection mid-turn. It checks that the in-flight call is aborted within 1 s, that no further model call follows, and that a single `cancelled` line is logged with cost so far. It also checks that a completed turn still logs `done`. The relay side is in [web](web.md) and `web/tests/relay.test.ts`.
 
 ## Auth
 
@@ -103,6 +115,7 @@ curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8080/datasets | jq .
 - `test_sql_route.py` — `SELECT 1` → `ok`; `INSERT` → `guard_rejected` with no BQ dry-run.
 - `test_datasets_route.py` — scan / vector-search / column listing / 404 on unknown package.
 - `test_healthz_readyz.py` — healthz always 200; readyz 503 on any canary failure.
+- `test_chat_cancel.py` — client disconnect mid-turn under a real uvicorn server: in-flight model call aborted, no later calls, one `cancelled` `turn_finished`; a completed turn still logs `done`.
 - `test_user_header.py` — `X-MQ-User` shape check, PostHog id and log field when valid, fallback when absent or malformed, never in the turn pipeline.
 - `test_startup_config.py` — missing `MQAGENT_OPENAI_API_KEY` / `MQAGENT_GCP_PROJECT_ID` refuses to start.
 
@@ -164,5 +177,5 @@ From that point on, every push to `main` (touching the service trees) triggers t
 ## Observability
 
 - **Cloud Run stdout logs** → Cloud Logging as structlog JSON. `resource.type="cloud_run_revision"`.
-- **Structured event of note**: `turn_finished` at the end of every `/chat`, carrying `{conversation_id, tool_calls, dollars, elapsed_ms, terminal_state, user_id}` (`user_id` is null for anonymous turns). Grep this to spot-check demo sessions.
+- **Structured event of note**: `turn_finished` at the end of every `/chat`, carrying `{conversation_id, tool_calls, dollars, elapsed_ms, terminal_state, user_id}` (`user_id` is null for anonymous turns). Grep this to spot-check demo sessions. `terminal_state` is `done | error | cancelled`. A `cancelled` line (client disconnect) adds `cancel_reason` (`client_disconnected`), `cancelled_at_ms` (when the client left) and `unwound` (`cancelled`: stopped at its next model or tool call; `completed`: it needed no further call; `error`). Its `dollars` and `tool_calls` are the spend so far: the last `cost_update` reading and the tool results completed. Tokens of the aborted in-flight call aren't known, because OpenAI never returned its usage. PostHog `chat_turn_finished` carries the same `terminal_state` and figures.
 - **Cloud Run built-ins**: request count / latency / instance count. No custom metrics for M4.
