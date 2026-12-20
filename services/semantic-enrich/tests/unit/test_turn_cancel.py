@@ -308,13 +308,18 @@ def test_cancel_between_events_stops_model_and_tool_calls() -> None:
     token = CancelToken()
     turn = _turn(model, PLAIN_QUESTION, token)
     tools_run = 0
+    seen: list[agent_events.AgentEvent] = []
     with pytest.raises(TurnCancelled):
         for event in turn:
+            seen.append(event)
             if isinstance(event, agent_events.ToolResult):
                 tools_run += 1
             if isinstance(event, agent_events.CostUpdate) and not token.cancelled:
                 token.cancel("client_disconnected")
                 calls_at_cancel = len(model.research_calls)
+    # The turn's last word is a final meter reading (spend so far).
+    assert isinstance(seen[-1], agent_events.CostUpdate)
+    assert seen[-1].dollars_spent > 0
     # The model asked for a tool in that call; it did not run, and no
     # later model call started.
     assert tools_run == 0

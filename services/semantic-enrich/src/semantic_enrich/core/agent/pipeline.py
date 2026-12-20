@@ -27,6 +27,7 @@ from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from semantic_enrich.clients.turn_cancel import TurnCancelled
 from semantic_enrich.core import agent_events, agent_history
 from semantic_enrich.core.agent import answer_check, records, research, system_guard
 from semantic_enrich.core.agent.phases import (
@@ -82,6 +83,25 @@ def run_turn(
         return
 
     ctx = TurnContext.begin(request=request, deps=deps)
+    try:
+        yield from _drive(ctx)
+    except TurnCancelled:
+        # The caller left (see `clients.turn_cancel`). One last meter
+        # reading, so the spend so far is seen: a tool's own spend (web
+        # search) is otherwise only reported with the next model call,
+        # which a cancelled turn never makes. Not recorded: nothing of a
+        # cancelled turn reaches the replay cache.
+        yield agent_events.CostUpdate(
+            tokens_in_total=ctx.tokens_in_total,
+            tokens_out_total=ctx.tokens_out_total,
+            dollars_spent=round(ctx.dollars_spent, 6),
+        )
+        raise
+
+
+def _drive(ctx: TurnContext) -> Iterator[agent_events.AgentEvent]:
+    request = ctx.request
+    deps = ctx.deps
 
     def record(event: agent_events.AgentEvent) -> agent_events.AgentEvent:
         ctx.events.append(event)
