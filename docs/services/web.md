@@ -731,11 +731,15 @@ runtime, `maxDuration = 300`, the Hobby maximum; logic in
 `lib/server/relay.ts`) relays the paths the app uses (`chat`, `sql/run`,
 `corpus/stats`, `datasets/...`) to Cloud Run, adding the bearer token
 server-side and streaming SSE straight through. Anything else is a 404.
-When the browser goes away mid-answer, the `/chat` relay aborts its
-upstream fetch: on Next cancelling the response body, or on `req.signal`
-aborting. agent-service then sees the disconnect and cancels the turn
-instead of paying for the rest of it ([agent-service](agent-service.md#client-disconnect);
-`tests/relay.test.ts` checks it over a real socket).
+When the browser goes away mid-answer (Next cancels the response body,
+or `req.signal` aborts), the `/chat` relay aborts its upstream fetch and
+calls `POST /chat/cancel` with the random `X-MQ-Turn` id it put on that
+request. The call runs under Next's `after` (Vercel `waitUntil`). The
+cancel call is needed because Cloud Run's front end doesn't pass the
+disconnect on to agent-service, which then stops the turn instead of
+paying for the rest of it ([agent-service](agent-service.md#client-disconnect)).
+`tests/relay.test.ts` checks both over a real socket. The log lines are
+`relay_turn_cancel {status, cancelled}` and `relay_turn_cancel_failed`.
 The token must never be a `NEXT_PUBLIC_` variable: those are inlined
 into the client bundle. `next.config.js` fails the build if any
 `NEXT_PUBLIC_` variable's name reads like a secret (TOKEN, SECRET,
@@ -844,7 +848,8 @@ Everything works signed out. Signed in, notebooks and chats sync (below).
   `X-MQ-User`, `Authorization` or cookie never goes upstream
   (`tests/relay.test.ts`). If the session or database lookup fails, the
   question is still answered, anonymously, and `relay_user_unresolved`
-  is logged. agent-service doesn't read the header yet.
+  is logged. A browser-sent `X-MQ-Turn` is dropped too; the relay sets
+  its own.
 
 ## Database (accounts)
 

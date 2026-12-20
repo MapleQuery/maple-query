@@ -5,11 +5,17 @@ Delegates the whole turn to the flag-selected loop via
 the sync event iterator into an async byte stream, and slaps the
 SSE-required response headers on the way out.
 
-A client that disconnects before the turn ends cancels it: the route
-trips the turn's `CancelToken` when the response closes without the
-stream completing, a background thread lets the turn unwind, and one
-`turn_finished` line is logged with `terminal_state="cancelled"` and
-the cost so far.
+A turn whose client goes away is cancelled, by either of two signals:
+
+- the response closes without the stream completing (a direct client
+  disconnect; uvicorn sees it, Cloud Run's HTTP/1.1 front end does not
+  pass it on), or
+- `POST /chat/cancel` names the turn: the web relay sends it when the
+  browser leaves, with the `X-MQ-Turn` id it put on the `/chat` request.
+
+Either trips the turn's `CancelToken`; a background thread lets the
+turn unwind, and one `turn_finished` line is logged with
+`terminal_state="cancelled"` and the cost so far.
 """
 from __future__ import annotations
 
@@ -39,7 +45,13 @@ from agent_service.sse import (
     drain_cancelled,
     sse_stream,
 )
-from agent_service.telemetry import USER_HEADER, capture, parse_user_header
+from agent_service.telemetry import (
+    TURN_HEADER,
+    USER_HEADER,
+    capture,
+    parse_turn_header,
+    parse_user_header,
+)
 
 router = APIRouter()
 _log = structlog.get_logger("agent_service.routes.chat")
@@ -97,6 +109,11 @@ async def chat(
     # then starts no new model or tool call, the OpenAI call in flight
     # is aborted, and the turn unwinds (see `clients.turn_cancel`).
     cancel = CancelToken()
+    # The relay's id for this request, so `POST /chat/cancel` can find
+    # the turn. Absent for direct callers (CLI, eval): disconnect only.
+    turn_id = parse_turn_header(request.headers.get(TURN_HEADER))
+    if turn_id is not None:
+        state.turns.register(turn_id, cancel)
     events = state.run_turn(
         chat_request, session_parent=session_parent, cancel=cancel
     )
@@ -112,6 +129,7 @@ async def chat(
     dollars_so_far = 0.0
     terminal_state = "unknown"
     logged = threading.Lock()
+    draining = threading.Lock()
 
     def _observe(chunk_iter: Any) -> Any:
         """Wrap the loop iterator so the route can log a single
@@ -143,6 +161,8 @@ async def chat(
         # Exactly once per request, whichever path ends the turn.
         if not logged.acquire(blocking=False):
             return
+        if turn_id is not None:
+            state.turns.release(turn_id)
         elapsed_ms = int((time.monotonic() - started) * 1000)
         # A finished stream reports exactly what it always did (the
         # `done` totals); a cancelled one reports what it got through.
@@ -194,7 +214,9 @@ async def chat(
     def _on_close() -> None:
         if stream_state.completed:
             return
-        if cancel.cancel("client_disconnected"):
+        # A no-op when `/chat/cancel` already tripped the token.
+        cancel.cancel("client_disconnected")
+        if draining.acquire(blocking=False):
             threading.Thread(
                 target=_drain_and_log, name="turn-cancel-drain", daemon=True
             ).start()
@@ -218,3 +240,25 @@ async def chat(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+class CancelBody(BaseModel):
+    """`POST /chat/cancel` body: the `X-MQ-Turn` id of a `/chat` request."""
+
+    turn_id: str = Field(..., min_length=1, max_length=64)
+
+
+@router.post("/chat/cancel", dependencies=[BearerAuth])
+async def cancel_chat(
+    body: CancelBody,
+    state: AppState = Depends(get_app_state),
+) -> dict[str, bool]:
+    """Cancel a running turn by its relay turn id.
+
+    Safe to repeat: a second call, or a call for a turn that already
+    finished, changes nothing. `cancelled: false` also covers a turn on
+    another Cloud Run instance (the registry is per instance)."""
+    turn_id = parse_turn_header(body.turn_id)
+    found = turn_id is not None and state.turns.cancel(turn_id, "client_cancelled")
+    _log.info("turn_cancel_request", turn_id=turn_id, found=found)
+    return {"cancelled": found}

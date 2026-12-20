@@ -8,6 +8,7 @@ runs a request.
 """
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -43,6 +44,42 @@ class ProbeFn(Protocol):
     def __call__(self) -> None: ...
 
 
+class TurnRegistry:
+    """In-flight turns on this instance: relay turn id → `CancelToken`.
+
+    Lets `POST /chat/cancel` stop a turn whose client has gone away.
+    Needed because Cloud Run's front end does not pass a client
+    disconnect through to the container on HTTP/1.1: it keeps reading
+    the stream to the end. Per instance and in memory, like the replay
+    cache; a cancel that lands on another instance finds nothing."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._turns: dict[str, CancelToken] = {}
+
+    def register(self, turn_id: str, token: CancelToken) -> None:
+        with self._lock:
+            self._turns[turn_id] = token
+
+    def release(self, turn_id: str) -> None:
+        with self._lock:
+            self._turns.pop(turn_id, None)
+
+    def cancel(self, turn_id: str, reason: str) -> bool:
+        """Trip the turn's token; False when the turn is not running
+        here (finished, never seen, or on another instance)."""
+        with self._lock:
+            token = self._turns.get(turn_id)
+        if token is None:
+            return False
+        token.cancel(reason)
+        return True
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._turns)
+
+
 @dataclass
 class AppState:
     """Everything the routes need. Attached to `app.state.deps`.
@@ -70,6 +107,8 @@ class AppState:
             max_entries=1000, ttl_seconds=86_400
         )
     )
+    # Turns running on this instance, by the relay's `X-MQ-Turn` id.
+    turns: TurnRegistry = field(default_factory=TurnRegistry)
 
     def run_turn(
         self,

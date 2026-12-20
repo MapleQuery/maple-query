@@ -33,6 +33,14 @@ export interface RelayDeps {
   /** `app_users.id` of the signed-in user, or null. Called once per request. */
   userId: () => Promise<string | null>;
   fetch: typeof fetch;
+  /**
+   * Keeps work alive after the response has ended (Next's `after`, which
+   * uses Vercel's waitUntil). Used for the `/chat/cancel` call. Omitted
+   * in tests, where the promise simply runs.
+   */
+  waitUntil?: (task: Promise<unknown>) => void;
+  /** Fresh id for one `/chat` request (`X-MQ-Turn`). Default: a random UUID. */
+  newTurnId?: () => string;
 }
 
 /** Upstream headers, from scratch. Pure. */
@@ -78,7 +86,7 @@ export async function relay(req: Request, path: string[], deps: RelayDeps): Prom
     signal: req.signal,
   };
 
-  if (joined === "chat") return chatStream(`${deps.base}/chat${search}`, init, deps.fetch, req.signal);
+  if (joined === "chat") return chatStream(`${deps.base}/chat${search}`, init, deps, req.signal);
 
   const upstream = await deps.fetch(`${deps.base}/${joined}${search}`, init);
 
@@ -105,24 +113,35 @@ export async function relay(req: Request, path: string[], deps: RelayDeps): Prom
  * sent by then. On the Node runtime the whole stream may run up to the
  * route's `maxDuration` (300 s on Hobby), well past the agent's ceiling.
  *
- * When the browser goes away (tab closed, Stop, navigation), the upstream
- * fetch is aborted, so agent-service sees the disconnect and cancels the
- * turn instead of paying for the rest of it. Two signals can carry that:
- * Next cancels this response body (`cancel` below), and `req.signal`
- * aborts. Either one aborts the upstream request.
+ * When the browser goes away (tab closed, Stop, navigation), agent-service
+ * must stop the turn instead of paying for the rest of it. Two signals
+ * say the browser left: Next cancels this response body (`cancel`
+ * below), or `req.signal` aborts. Either one
+ *  - aborts the upstream fetch, which is enough for a directly reachable
+ *    agent-service; and
+ *  - sends `POST /chat/cancel` naming this request's `X-MQ-Turn` id,
+ *    because Cloud Run's front end does not pass the disconnect on to the
+ *    container (it keeps reading the stream to the end). The call runs
+ *    under `waitUntil`, after the response is over.
  */
-function chatStream(
-  url: string,
-  init: RequestInit,
-  fetchImpl: typeof fetch,
-  clientSignal: AbortSignal,
-): Response {
+function chatStream(url: string, init: RequestInit, deps: RelayDeps, clientSignal: AbortSignal): Response {
+  const fetchImpl = deps.fetch;
   const encoder = new TextEncoder();
   const upstreamAbort = new AbortController();
+  const turnId = (deps.newTurnId ?? (() => crypto.randomUUID()))();
+  const headers = { ...(init.headers as Record<string, string>), "X-MQ-Turn": turnId };
+
+  // Resolves once: true when the browser left before the stream ended.
+  let settle: (browserLeft: boolean) => void = () => undefined;
+  const settled = new Promise<boolean>((resolve) => (settle = resolve));
+  const cancelTask = settled.then((browserLeft) => (browserLeft ? cancelTurn(deps, turnId) : undefined));
+  if (deps.waitUntil) deps.waitUntil(cancelTask);
+
   let beat: ReturnType<typeof setInterval> | undefined;
   const abortUpstream = () => {
     clearInterval(beat);
     upstreamAbort.abort();
+    settle(true);
   };
   if (clientSignal.aborted) abortUpstream();
   else clientSignal.addEventListener("abort", abortUpstream, { once: true });
@@ -135,7 +154,7 @@ function chatStream(
         controller.enqueue(encoder.encode(": waiting\n\n"));
       }, 10_000);
       try {
-        const upstream = await fetchImpl(url, { ...init, signal: upstreamAbort.signal });
+        const upstream = await fetchImpl(url, { ...init, headers, signal: upstreamAbort.signal });
         clearInterval(beat);
         if (!upstream.ok || !upstream.body) {
           const detail = (await upstream.text()).slice(0, 300);
@@ -145,6 +164,7 @@ function chatStream(
           };
           controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify(frame)}\n\n`));
           controller.close();
+          settle(false);
           return;
         }
         const reader = upstream.body.getReader();
@@ -163,11 +183,13 @@ function chatStream(
           controller.enqueue(value);
         }
         controller.close();
+        settle(false);
       } catch (err) {
         clearInterval(beat);
         // The browser left and the upstream request was aborted on its
         // behalf: nobody is listening for an error frame.
         if (upstreamAbort.signal.aborted) return;
+        settle(false);
         const frame = { message: `agent-service unreachable: ${String(err)}`, retryable: true };
         try {
           controller.enqueue(encoder.encode(`event: error\ndata: ${JSON.stringify(frame)}\n\n`));
@@ -189,4 +211,30 @@ function chatStream(
       "x-accel-buffering": "no",
     },
   });
+}
+
+/**
+ * Tell agent-service to stop a turn whose browser left. Best effort: the
+ * call can land on another Cloud Run instance than the turn (the turn
+ * registry is per instance), and a failure only costs the rest of that
+ * turn. Logged either way.
+ */
+async function cancelTurn(deps: RelayDeps, turnId: string): Promise<void> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (deps.token) headers["Authorization"] = `Bearer ${deps.token}`;
+  try {
+    const res = await deps.fetch(`${deps.base}/chat/cancel`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ turn_id: turnId }),
+    });
+    const body = res.ok ? ((await res.json()) as { cancelled?: boolean }) : null;
+    console.info(
+      JSON.stringify({ event: "relay_turn_cancel", status: res.status, cancelled: body?.cancelled ?? null }),
+    );
+  } catch (err) {
+    console.warn(
+      JSON.stringify({ event: "relay_turn_cancel_failed", error: err instanceof Error ? err.name : "unknown" }),
+    );
+  }
 }

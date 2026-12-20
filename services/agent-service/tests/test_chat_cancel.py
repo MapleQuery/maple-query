@@ -276,3 +276,88 @@ def test_serial_iterator_keeps_the_turns_exception() -> None:
     with pytest.raises(TurnCancelled):
         next(serial)  # the orphaned step
     assert drain_cancelled(serial) == "cancelled"
+
+
+TURN = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b"
+
+
+def test_cancel_endpoint_stops_a_turn_whose_stream_is_still_read(
+    service_settings: AgentServiceSettings, log: RecordingLog
+) -> None:
+    # Cloud Run's front end keeps reading the stream after the browser
+    # leaves, so the container never sees a disconnect. The relay then
+    # names the turn in POST /chat/cancel.
+    model = ScriptedModel(rounds=6, hold=True)
+    app = create_app(service_settings=service_settings, app_state=_state(model, service_settings))
+    auth = {"Authorization": f"Bearer {FIXED_TOKEN}"}
+    with _serve(app) as base, httpx.Client(timeout=30) as http:
+        frames: list[str] = []
+
+        def read_all() -> None:
+            with http.stream(
+                "POST",
+                f"{base}/chat",
+                json={"conversation_id": "conv-proxy", "question": YOU_QUESTION},
+                headers={**auth, "X-MQ-Turn": TURN},
+            ) as r:
+                frames.extend(r.iter_lines())
+
+        reader = threading.Thread(target=read_all, daemon=True)
+        reader.start()
+        assert model.call_started.wait(5)
+        cancelled_at = time.monotonic()
+        first = http.post(f"{base}/chat/cancel", json={"turn_id": TURN}, headers=auth)
+        reader.join(5)
+        finished = log.wait_finished()
+        again = http.post(f"{base}/chat/cancel", json={"turn_id": TURN}, headers=auth)
+        unknown = http.post(
+            f"{base}/chat/cancel", json={"turn_id": "not-a-uuid"}, headers=auth
+        )
+        unauthenticated = http.post(f"{base}/chat/cancel", json={"turn_id": TURN})
+
+    assert first.json() == {"cancelled": True}
+    # Repeating it, or naming a turn not running here, changes nothing.
+    assert again.json() == {"cancelled": False}
+    assert unknown.json() == {"cancelled": False}
+    assert unauthenticated.status_code == 401
+    # The in-flight call was aborted and nothing followed it.
+    assert model.aborted_at and model.aborted_at[0] - cancelled_at < 1.0
+    time.sleep(0.3)
+    assert len(model.research_calls) == 1
+    # The open stream ended with one terminal frame.
+    assert not reader.is_alive()
+    events = [ln[len("event: "):] for ln in frames if ln.startswith("event: ")]
+    assert events[-1] == "error"
+    assert '"reason": "turn_cancelled"' in frames[-1] or any(
+        '"turn_cancelled"' in ln for ln in frames
+    )
+    assert "done" not in events
+    assert len(finished) == 1
+    assert finished[0]["terminal_state"] == "cancelled"
+    assert finished[0]["cancel_reason"] == "client_cancelled"
+    assert finished[0]["unwound"] == "cancelled"
+
+
+def test_completed_turn_leaves_no_registry_entry(
+    service_settings: AgentServiceSettings, log: RecordingLog
+) -> None:
+    model = ScriptedModel(rounds=0)
+    state = _state(model, service_settings)
+    app = create_app(service_settings=service_settings, app_state=state)
+    with _serve(app) as base, httpx.Client(timeout=30) as http:
+        with http.stream(
+            "POST",
+            f"{base}/chat",
+            json={"conversation_id": "conv-reg", "question": PLAIN_QUESTION},
+            headers={"Authorization": f"Bearer {FIXED_TOKEN}", "X-MQ-Turn": TURN},
+        ) as r:
+            assert [ln for ln in r.iter_lines() if ln.startswith("event: ")][-1] == "event: done"
+        log.wait_finished()
+        late = http.post(
+            f"{base}/chat/cancel",
+            json={"turn_id": TURN},
+            headers={"Authorization": f"Bearer {FIXED_TOKEN}"},
+        )
+    assert late.json() == {"cancelled": False}
+    assert len(state.turns) == 0
+    assert log.finished()[0]["terminal_state"] == "done"

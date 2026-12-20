@@ -84,10 +84,12 @@ class SerialIterator:
 
 @dataclass
 class StreamState:
-    """Set by `sse_stream`: True once the turn iterator was exhausted
-    (or failed and the error frame was sent)."""
+    """Set by `sse_stream`. `completed`: the turn iterator was exhausted
+    (or failed and the error frame was sent). `cancelled`: the turn was
+    cancelled while the client was still reading (`POST /chat/cancel`)."""
 
     completed: bool = False
+    cancelled: bool = False
 
 
 async def sse_stream(
@@ -120,6 +122,15 @@ async def sse_stream(
             event = await loop.run_in_executor(
                 None, lambda: next(iterator, sentinel)
             )
+        except TurnCancelled as cancelled:
+            # Cancelled from outside while this stream was still open:
+            # end it with one terminal frame. The route logs the turn.
+            if state is not None:
+                state.cancelled = True
+            yield _error_frame(
+                "turn cancelled", reason="turn_cancelled", detail=cancelled.reason
+            )
+            return
         except Exception as exc:  # pragma: no cover - defensive
             # A raw exception escaping the loop iterator is exceptional;
             # surface it to the client as a synthetic error frame rather
@@ -189,20 +200,28 @@ def drain_cancelled(turn: SerialIterator) -> str:
     return "completed"
 
 
-def _error_frame(message: str) -> bytes:
-    """Fallback SSE frame for the "raw exception escaped the loop" path.
+def _error_frame(
+    message: str,
+    *,
+    reason: str = "stream_internal_error",
+    detail: str | None = None,
+) -> bytes:
+    """Fallback SSE frame for a turn that ended outside the loop's own
+    terminal events (a raw exception, or a cancellation).
 
     Mirrors `ErrorEvent` shape so a client parser can consume it the
     same way as a loop-emitted terminal error.
     """
     import json
 
-    payload = {
+    payload: dict[str, Any] = {
         "type": "error",
         "message": message,
         "retryable": True,
-        "reason": "stream_internal_error",
+        "reason": reason,
     }
+    if detail is not None:
+        payload["detail"] = detail
     return (
         "event: error\n"
         f"data: {json.dumps(payload)}\n\n"

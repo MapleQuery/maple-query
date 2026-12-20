@@ -8,6 +8,7 @@
  * research turn. The stream still opens at once with `: connecting`, so a
  * cold agent doesn't leave the browser waiting on the first byte.
  */
+import { after } from "next/server";
 import { relay } from "@/lib/server/relay";
 import { currentAppUserId } from "@/lib/server/auth";
 
@@ -26,6 +27,8 @@ async function handler(
     token: process.env.MAPLEQUERY_API_TOKEN ?? "",
     userId: currentAppUserId,
     fetch,
+    // Runs the `/chat/cancel` call after a browser leaves mid-answer.
+    waitUntil: (task) => after(task),
   });
 }
 
